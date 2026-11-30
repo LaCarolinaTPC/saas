@@ -7,8 +7,8 @@
  */
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback } from "react";
-import { X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { Loader2, X } from "lucide-react";
 
 type Opcion = { value: string; label: string };
 
@@ -57,21 +57,55 @@ export default function FiltrosAccidentes({
   const router = useRouter();
   const params = useSearchParams();
 
+  const [cargando, startTransition] = useTransition();
+
+  // Lo elegido vive en estado local y no solo en la URL: la URL cambia cuando el
+  // servidor termina de consultar, y mientras tanto los campos volvían al valor
+  // anterior y un segundo filtro se armaba sobre la URL vieja, borrando el
+  // primero (parecía que la barra no aceptaba cambios).
+  const desdeUrl = useCallback(
+    () => Object.fromEntries(CLAVES.map((k) => [k, params.get(k) ?? ""])) as Record<string, string>,
+    [params]
+  );
+  const [valores, setValores] = useState<Record<string, string>>(desdeUrl);
+  const valoresRef = useRef(valores);
+  const [texto, setTexto] = useState(() => params.get("q") ?? "");
+
+  // Al terminar la navegación (o con atrás/adelante) se toma lo que diga la URL.
+  const paramsKey = params.toString();
+  useEffect(() => {
+    if (cargando) return;
+    const v = desdeUrl();
+    valoresRef.current = v;
+    setValores(v);
+    setTexto(v.q);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paramsKey, cargando]);
+
   const push = useCallback(
     (cambios: Record<string, string | undefined>) => {
+      const v = { ...valoresRef.current };
+      for (const [k, val] of Object.entries(cambios)) v[k] = val ?? "";
+      valoresRef.current = v;
+      setValores(v);
+      // Conserva lo que no es de esta barra (estado, origen).
       const next = new URLSearchParams(params.toString());
-      for (const [k, v] of Object.entries(cambios)) {
-        if (v == null || v === "") next.delete(k);
-        else next.set(k, v);
+      for (const k of CLAVES) {
+        if (v[k]) next.set(k, v[k]);
+        else next.delete(k);
       }
       const qs = next.toString();
-      router.push(qs ? `${basePath}?${qs}` : basePath);
+      startTransition(() => router.push(qs ? `${basePath}?${qs}` : basePath));
     },
     [params, router, basePath]
   );
 
-  const g = (k: string) => params.get(k) ?? "";
+  const g = (k: string) => valores[k] ?? "";
   const activos = CLAVES.filter((k) => g(k) !== "").length;
+  const buscar = () => {
+    const q = texto.trim();
+    if (q !== g("q")) push({ q });
+  };
 
   return (
     <div className="mb-4 rounded-xl border border-[#E2E8F0] bg-white p-4">
@@ -98,27 +132,38 @@ export default function FiltrosAccidentes({
         <Campo label="Buscar (conductor / placa / código)">
           <input
             type="search"
-            defaultValue={g("q")}
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") push({ q: (e.target as HTMLInputElement).value });
+              if (e.key === "Enter") buscar();
             }}
-            onBlur={(e) => push({ q: e.target.value })}
+            onBlur={buscar}
             placeholder="Cédula, nombre, placa…"
             className={inp}
           />
         </Campo>
       </div>
 
-      {activos > 0 && (
+      {(activos > 0 || cargando) && (
         <div className="mt-3 flex items-center justify-between">
-          <p className="text-xs text-gray-500">{activos} filtro(s) activo(s)</p>
-          <button
+          <p className="inline-flex items-center gap-1.5 text-xs text-gray-500" aria-live="polite">
+            {activos > 0 && `${activos} filtro(s) activo(s)`}
+            {cargando && (
+              <span className="inline-flex items-center gap-1 text-[#4F46E5]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Actualizando…
+              </span>
+            )}
+          </p>
+          {activos > 0 && <button
             type="button"
-            onClick={() => push(Object.fromEntries(CLAVES.map((k) => [k, undefined])))}
+            onClick={() => {
+              setTexto("");
+              push(Object.fromEntries(CLAVES.map((k) => [k, undefined])));
+            }}
             className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-[#F8FAFC]"
           >
             <X className="h-3.5 w-3.5" /> Limpiar filtros
-          </button>
+          </button>}
         </div>
       )}
     </div>
