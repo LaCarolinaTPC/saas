@@ -3,13 +3,14 @@
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { FileSpreadsheet, RefreshCw, X } from "lucide-react";
+import { FileSpreadsheet, FileText, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Paginador, usePaginacion } from "@/components/shared/paginacion";
 import { formatDateBogota } from "@/lib/utils";
 import { BENEFICIARIO_LABEL, VISTAS_HITOS, estadoHito, type FiltrosHitos, type HitoFila } from "@/lib/padrino/hitos";
-import { decidirHito, evaluarHitosAhora, marcarPagados } from "@/lib/padrino/actions";
+import { decidirHito, evaluarHitosAhora, hitosParaPdf, marcarPagados } from "@/lib/padrino/actions";
+import { descargarPdfHitos } from "@/lib/padrino/hitos-pdf";
 
 const COP = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 const inputCls =
@@ -45,6 +46,7 @@ export function HitosClient({
   const [decidiendo, setDecidiendo] = useState<HitoFila | null>(null);
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [pagando, setPagando] = useState(false);
+  const [generandoPdf, setGenerandoPdf] = useState(false);
   const pag = usePaginacion(hitos, { reiniciar: `${filtros.vista}|${filtros.desde}|${filtros.hasta}|${filtros.q}` });
   const ancla = useRef<HTMLDivElement>(null);
 
@@ -126,6 +128,26 @@ export function HitosClient({
             <a href={`/api/candidatos/plan-padrino/hitos/export?${exportar}`} className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm font-medium text-gray-700 hover:border-[#4F46E5] hover:text-[#4F46E5]">
               <FileSpreadsheet className="h-4 w-4" /> Exportar Excel
             </a>
+          )}
+          {puedeExportar && (
+            <Button
+              variant="outline"
+              disabled={generandoPdf}
+              onClick={async () => {
+                setGenerandoPdf(true);
+                try {
+                  const r = await hitosParaPdf(filtros);
+                  if (!r.ok) return void toast.error(r.error);
+                  await descargarPdfHitos(r.hitos, filtros);
+                } catch {
+                  toast.error("No se pudo generar el PDF.");
+                } finally {
+                  setGenerandoPdf(false);
+                }
+              }}
+            >
+              <FileText className="h-4 w-4" /> {generandoPdf ? "Generando…" : "Descargar PDF"}
+            </Button>
           )}
         </div>
       </div>

@@ -6,14 +6,14 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canAccessSub, getCurrentPermissions, puedeAdministrarPoliticaPadrino, tienePermiso } from "@/lib/permissions";
 import {
-  BUCKET_PADRINO, cedulaDelUsuario, fechaRegistro, getPoliticaPorId, getPoliticas, getPoliticaVigente, hoyBogota, referidoVigente, validar,
+  BUCKET_PADRINO, cedulaDelUsuario, fechaRegistro, getPoliticaPorId, getPoliticas, getPoliticaVigente, hoyBogota, listarHitos, referidoVigente, validar,
 } from "./datos";
 import { esquemasLegadoDe, parsearParametros, siguienteVersion, totalesEsquema, validarPublicacion } from "./politica";
-import { actualizarEstadoReferido, bitacora, bitacoraHito, evaluarHitos, sincronizarIncentivos } from "./servidor";
+import { actualizarEstadoReferido, bitacora, bitacoraHito, bitacoraHitosLote, evaluarHitos, sincronizarIncentivos } from "./servidor";
 import { CERT_MAX, CERT_MIMES, firmaCoincide } from "./archivos";
 import ExcelJS from "exceljs";
 import { leerTablaHistorico, resumenLectura, tablaDeCsv } from "./historico";
-import { validarAprobacionHito, validarPago } from "./hitos";
+import { validarAprobacionHito, validarPago, VISTAS_HITOS, type FiltrosHitos, type HitoFila } from "./hitos";
 import { aplicarRetroactivo, calcularRetroactivo } from "./retroactivo-servidor";
 import { aprobarHitosPorExcepcionNucleo, decidirElegibilidadNucleo, leerReferido, registrarReferidoNucleo } from "./registro-servidor";
 import type { SimulacionRetroactiva } from "./retroactivo";
@@ -409,6 +409,35 @@ export async function evaluarHitosAhora(): Promise<Resultado<{ resumen: Awaited<
     const resumen = await evaluarHitos(hoyBogota(), perms);
     revalidatePath(`${RUTA}/hitos`);
     return ok({ resumen });
+  } catch (e) {
+    return falla(e);
+  }
+}
+
+/**
+ * Datos del PDF de hitos: mismos permisos, filtros y constancia en bitácora
+ * que el Excel (api/candidatos/plan-padrino/hitos/export). El PDF se arma en
+ * el navegador con estas filas, no con las de la pantalla.
+ */
+export async function hitosParaPdf(f: FiltrosHitos): Promise<Resultado<{ hitos: HitoFila[] }>> {
+  try {
+    const perms = await getCurrentPermissions();
+    const puede =
+      canAccessSub(perms, "candidatos", "padrino_consulta") &&
+      (canAccessSub(perms, "candidatos", "padrino_pago") || canAccessSub(perms, "candidatos", "padrino_aprobacion"));
+    if (!puede) throw new Error("No tienes permiso para exportar los hitos del Plan Padrino.");
+    const fecha = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+    const vista = VISTAS_HITOS.some((v) => v.value === f.vista) ? f.vista : "aprobado";
+    const filtros = { vista, desde: fecha(f.desde), hasta: fecha(f.hasta), q: String(f.q ?? "").slice(0, 120) };
+    const cedula = await cedulaDelUsuario(perms.userId, perms.userEmail);
+    const hitos = await listarHitos(filtros, cedula);
+    await bitacoraHitosLote(
+      hitos.map((h) => ({ referidoId: h.referido_id, hitoId: h.id })),
+      "hito_exportado",
+      { formato: "pdf", vista, desde: filtros.desde, hasta: filtros.hasta, hitos: hitos.length },
+      perms,
+    );
+    return ok({ hitos });
   } catch (e) {
     return falla(e);
   }
