@@ -162,7 +162,10 @@ export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoSe
                   <p className="mt-0.5 pl-4 text-text-tertiary">
                     Inicio de sesión en el SMTP (sin enviar nada):{" "}
                     <span className={`font-medium ${s.smtp.ok ? "text-emerald-700" : "text-red-700"}`}>{s.smtp.ok ? "aceptado" : `rechazado (${s.smtp.error ?? "sin detalle"})`}</span> · revisado{" "}
-                    {haceCuanto(s.smtp.at)}
+                    {haceCuanto(s.smtp.at)} ·{" "}
+                    <Link href="/candidatos/seleccion?pestana=tiempos#probar-correo" className="font-medium text-primary hover:underline">
+                      Probar el correo
+                    </Link>
                   </p>
                 )}
                 {s.paginaEstado && (

@@ -27,6 +27,7 @@
     "biometrico:verificar-llave": "npx tsx --tsconfig tsconfig.json scripts/biometrico-verificar-llave-natural.mts",
     "conductores:revisar-altas": "npx tsx --tsconfig tsconfig.json scripts/conductores-revisar-altas.mts",
     "conductores:espejo": "npx tsx --tsconfig tsconfig.json scripts/conductores-espejo-gema.mts",
+    "correo:diagnostico": "npx tsx --env-file=.env.local --tsconfig tsconfig.json scripts/correo-diagnostico.mts",
     "mcp:verificar-catalogo": "npx tsx scripts/verificar-catalogo-mcp.ts",
     "mcp:probar": "npx tsx scripts/probar-mcp.ts",
     "test:mcp": "npx tsx --tsconfig tsconfig.json --test src/lib/external/acceso.test.ts",

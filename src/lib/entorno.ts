@@ -56,7 +56,9 @@ export function entornoActual(): Entorno | null {
   if (valor === "desarrollo") {
     return {
       tipo: "desarrollo",
-      etiqueta: "DESARROLLO · copia de producción · WhatsApp y correo solo a destinos de prueba",
+      etiqueta: /^(si|sí|1|true)$/i.test(process.env.CORREO_ENVIAR_TODO_DESARROLLO?.trim() ?? "")
+        ? "DESARROLLO · copia de producción · WhatsApp solo a destinos de prueba · el correo sale a todos"
+        : "DESARROLLO · copia de producción · WhatsApp y correo solo a destinos de prueba",
       prefijoTitulo: "[DEV] ",
       baseDatos,
       // Crema: se nota que no es producción sin cansar la vista.

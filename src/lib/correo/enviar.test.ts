@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { destinoEnDesarrollo } from "./enviar";
+import { destinoEnDesarrollo, enviarTodoEnDesarrollo } from "./enviar";
 
 const correo = { para: ["recepcion@laboratorio.test"], copia: ["rrhh@empresa.test"], asunto: "Orden de exámenes" };
 
@@ -43,4 +43,14 @@ test("correo: en desarrollo sale a las direcciones de prueba permitidas y quita 
   assert.ok(desviado.desviar && "para" in desviado && desviado.para[0] === "bandeja@empresa.test");
   // Fuera de desarrollo la lista no cambia nada.
   assert.deepEqual(destinoEnDesarrollo(lab, { entorno: "produccion", permitidos: "pruebas.lab@gmail.com" }), { desviar: false });
+});
+
+test("con CORREO_ENVIAR_TODO_DESARROLLO=si, en desarrollo todo sale a sus destinatarios", () => {
+  const correo = { para: ["recepcion@laboratorio.com"], copia: ["gh@lacarolina.com.co"], asunto: "Orden" };
+  assert.deepEqual(destinoEnDesarrollo(correo, { entorno: "desarrollo", todo: "si" }), { desviar: false });
+  assert.deepEqual(destinoEnDesarrollo(correo, { entorno: "desarrollo", todo: " Sí ", desvio: "bandeja@empresa.test" }), { desviar: false });
+  const apagado = destinoEnDesarrollo(correo, { entorno: "desarrollo", todo: "no" });
+  assert.ok(apagado.desviar && "bloqueado" in apagado);
+  assert.equal(enviarTodoEnDesarrollo("1"), true);
+  assert.equal(enviarTodoEnDesarrollo(undefined), false);
 });

@@ -55,23 +55,33 @@
     "soloAdmin": false
   },
   {
+    "href": "/candidatos/examenes-fase2",
+    "titulo": "Examenes fase2",
+    "soloAdmin": false
+  },
+  {
     "href": "/candidatos/ia",
     "titulo": "Ia",
     "soloAdmin": false
   },
   {
     "href": "/candidatos/indicadores",
-    "titulo": "Indicadores",
+    "titulo": "Indicadores de selección",
+    "soloAdmin": false
+  },
+  {
+    "href": "/candidatos/indicadores/examenes",
+    "titulo": "Exámenes médicos de ingreso",
     "soloAdmin": false
   },
   {
     "href": "/candidatos/indicadores/proveedores",
-    "titulo": "Croma, por fuente",
+    "titulo": "Proveedores",
     "soloAdmin": false
   },
   {
     "href": "/candidatos/indicadores/whatsapp",
-    "titulo": "Whatsapp",
+    "titulo": "Atención del WhatsApp",
     "soloAdmin": false
   },
   {
@@ -92,6 +102,11 @@
   {
     "href": "/candidatos/psicotecnica",
     "titulo": "Psicotecnica",
+    "soloAdmin": false
+  },
+  {
+    "href": "/candidatos/reconocimiento",
+    "titulo": "Reconocimiento",
     "soloAdmin": false
   },
   {

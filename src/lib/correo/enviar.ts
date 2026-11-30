@@ -19,6 +19,8 @@
  * que va a esas direcciones: por ejemplo, un laboratorio con un correo de prueba.
  * Las demás direcciones del mismo correo se quitan. Y el correo para que el
  * aspirante confirme su dirección sale siempre (salirEnDesarrollo).
+ * Desde el 30-nov-2026, CORREO_ENVIAR_TODO_DESARROLLO=si en .env.local quita
+ * todo lo anterior: en desarrollo los correos salen a sus destinatarios reales.
  */
 import nodemailer from "nodemailer";
 
@@ -47,15 +49,22 @@ export function correoConfigurado(): boolean {
   return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS && process.env.SMTP_FROM);
 }
 
+/** «Enviar todo» en desarrollo: CORREO_ENVIAR_TODO_DESARROLLO=si (o 1, true). PURO. */
+export function enviarTodoEnDesarrollo(valor: string | undefined = process.env.CORREO_ENVIAR_TODO_DESARROLLO): boolean {
+  return /^(si|sí|1|true)$/i.test(valor?.trim() ?? "");
+}
+
 /**
  * En desarrollo, a dónde va el correo en vez de a sus destinatarios. PURO
  * (recibe el entorno) para poder probarlo.
  */
 export function destinoEnDesarrollo(
   c: Pick<CorreoSaliente, "para" | "copia" | "asunto" | "salirEnDesarrollo">,
-  env: { entorno?: string; desvio?: string; permitidos?: string }
+  env: { entorno?: string; desvio?: string; permitidos?: string; todo?: string }
 ): { desviar: false } | { desviar: true; para: string[]; copia?: string[]; asunto: string } | { desviar: true; bloqueado: string } {
   if (env.entorno?.trim().toLowerCase() !== "desarrollo" || c.salirEnDesarrollo) return { desviar: false };
+  // CORREO_ENVIAR_TODO_DESARROLLO=si (30-nov-2026): en desarrollo todo sale a sus destinatarios reales, como en producción.
+  if (enviarTodoEnDesarrollo(env.todo)) return { desviar: false };
   // Direcciones de prueba permitidas: sale a ellas; las demás se quitan.
   const lista = (env.permitidos ?? "")
     .split(/[,;\s]+/)
@@ -103,6 +112,7 @@ export async function enviarCorreo(c: CorreoSaliente): Promise<{ ok: true; id: s
     entorno: process.env.GESTIVO_ENTORNO,
     desvio: process.env.CORREO_DESVIO_DESARROLLO,
     permitidos: await correosDePrueba(),
+    todo: process.env.CORREO_ENVIAR_TODO_DESARROLLO,
   });
   if (dev.desviar && "bloqueado" in dev) return { ok: false, error: dev.bloqueado };
   if (dev.desviar) c = { ...c, para: dev.para, copia: dev.copia, asunto: dev.asunto };

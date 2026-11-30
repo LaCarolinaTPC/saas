@@ -10,6 +10,7 @@ import { RefreshCw } from "lucide-react";
 import { alertaDePruebaAccion, estadoServiciosAccion } from "@/app/(dashboard)/candidatos/estado-servicios-actions";
 import type { EstadoServicio } from "@/lib/estado-servicios";
 import { ETIQUETA_NIVEL, TONO_NIVEL, haceCuanto } from "./comun";
+import { DiagnosticoCorreoPanel } from "./diagnostico-correo";
 
 export function PanelServicios() {
   const [datos, setDatos] = useState<EstadoServicio[] | { error: string } | null>(null);
@@ -101,6 +102,7 @@ export function PanelServicios() {
         </button>
         {prueba && <span className={`text-xs ${prueba.ok ? "text-emerald-700" : "text-red-700"}`}>{prueba.texto}</span>}
       </div>
+      <DiagnosticoCorreoPanel />
     </div>
   );
 }
