@@ -59,6 +59,8 @@ export async function pausarAgente(conversacionId: string, motivo: MotivoPausa, 
       requiere_humano: requiereHumano,
     })
     .eq("id", conversacionId);
+  // 30-nov-2026: lo que contesta la IA queda leído; lo que pasa a una persona vuelve a «sin leer».
+  if (requiereHumano) await db.from("wa_conversaciones").update({ no_leidos: 1 }).eq("id", conversacionId).eq("no_leidos", 0);
 }
 
 async function registrarEjecucion(fila: {

@@ -272,6 +272,12 @@ export interface FilaRetroactiva {
   estado: string;
   estadoNuevo: string;
   fechaIngreso: string | null;
+  /**
+   * Su proceso ya está «Contratado», pero el referido sigue sin decidir (un requisito
+   * bloquea y Gestión Humana no ha resuelto): no tiene fecha de ingreso en el plan.
+   * Trae la fecha de contrato del proceso, o "" si no la tiene. null = no aplica. (30-nov-2026)
+   */
+  contratadoSinDecidir?: string | null;
   versionActual: string | null;
   esquemaActual: string;
   esquemaNuevo: string;

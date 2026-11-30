@@ -19,7 +19,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *
  * `?n=` cuántas conversaciones recientes cargar (de 200 en 200) y `?q=` una
  * búsqueda sobre todas; se conservan en la URL para que el refresco
- * automático no las pierda.
+ * automático no las pierda. `?cerrados=1` (30-nov-2026) muestra los chats cerrados
+ * (proceso contratado o cerrado), que no salen en la bandeja normal.
  *
  * Rendimiento: la bandeja, el hilo, la ficha y las vacantes se piden a la vez,
  * y lo que no hace falta para pintar (archivar medios pendientes de Meta,
@@ -30,14 +31,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default async function ComunicacionesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ c?: string; n?: string; q?: string }>;
+  searchParams: Promise<{ c?: string; n?: string; q?: string; cerrados?: string }>;
 }) {
-  const { c, n, q } = await searchParams;
+  const { c, n, q, cerrados } = await searchParams;
   const limite = Math.max(LOTE_CONVERSACIONES, Number(n) || LOTE_CONVERSACIONES);
   const pedida = c && UUID.test(c) ? c : null;
 
   const [bandeja, agente, mensajes, ficha, vacantes] = await Promise.all([
-    getBandeja({ limite, q, incluir: pedida }),
+    getBandeja({ limite, q, incluir: pedida, cerradas: cerrados === "1" }),
     getAgenteConfig(),
     pedida ? getMensajes(pedida) : Promise.resolve([]),
     pedida ? getFichaContacto(pedida) : Promise.resolve(null),
@@ -65,7 +66,8 @@ export default async function ComunicacionesPage({
     <BandejaClient
       aviso={<AvisoServicios />}
       conversaciones={conversaciones}
-      totales={{ total: bandeja.total, sinLeer, paraHumano: bandeja.paraHumano, pendientes: bandeja.pendientes }}
+      totales={{ total: bandeja.total, sinLeer, paraHumano: bandeja.paraHumano, pendientes: bandeja.pendientes, cerradas: bandeja.cerradas }}
+      soloCerradas={bandeja.soloCerradas}
       hayMas={bandeja.hayMas}
       limite={limite}
       busquedaServidor={bandeja.busqueda}

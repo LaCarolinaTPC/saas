@@ -22,6 +22,8 @@ export interface ConversacionResumen {
    * agente y no ha atendido no cuentan como "a cargo de la IA".
    */
   iaRespondio: boolean;
+  /** Chat cerrado (30-nov-2026): su proceso terminó (contratado o cierre). Se reabre solo si la persona escribe. */
+  cerrada: boolean;
   /** Alguien del equipo lo marcó como pendiente por responder (no se borra al abrirlo). */
   pendiente: boolean;
   /** Correo de quien lo marcó como pendiente. */
@@ -73,6 +75,10 @@ export interface Bandeja {
   paraHumano: number;
   /** Marcadas como pendientes por responder. */
   pendientes: number;
+  /** Chats cerrados (no cuentan en `total` ni salen en la lista, salvo con `cerradas`). */
+  cerradas: number;
+  /** La lista trae solo los chats cerrados (?cerrados=1). */
+  soloCerradas: boolean;
   /** Hay conversaciones más antiguas sin cargar. */
   hayMas: boolean;
   /** Búsqueda hecha en el servidor sobre todas las conversaciones (null = sin búsqueda). */
@@ -80,7 +86,7 @@ export interface Bandeja {
 }
 
 const SELECT_BASE =
-  "id, ultimo_mensaje_at, ultimo_entrante_at, no_leidos, proceso_id, agente_pausado, requiere_humano, wa_contactos(telefono, nombre)";
+  "id, estado, ultimo_mensaje_at, ultimo_entrante_at, no_leidos, proceso_id, agente_pausado, requiere_humano, wa_contactos(telefono, nombre)";
 const SELECT_CONVERSACION = `${SELECT_BASE}, pendiente_at, pendiente_por`;
 /** Con la selección de conductores (migración 20261113205625): reactivación y mensaje sugerido. */
 const SELECT_SELECCION = `${SELECT_CONVERSACION}, reactivacion_paso, borrador_sugerido, prefiltro`;
@@ -107,8 +113,11 @@ async function conMarca(armar: (select: string) => PromiseLike<Resultado>): Prom
  * - `limite`: cuántas de las más recientes cargar (de 200 en 200);
  * - `q`: busca por nombre o teléfono en TODAS las conversaciones;
  * - `incluir`: la conversación abierta aparece aunque sea más antigua que el lote.
+ * - `cerradas` (30-nov-2026): la lista trae solo los chats cerrados (proceso contratado
+ *   o cerrado). Sin ella no salen ni cuentan: la bandeja queda con lo que está vivo. La
+ *   búsqueda sí los encuentra siempre.
  */
-export async function getBandeja(opciones: { limite?: number; q?: string | null; incluir?: string | null } = {}): Promise<Bandeja> {
+export async function getBandeja(opciones: { limite?: number; q?: string | null; incluir?: string | null; cerradas?: boolean } = {}): Promise<Bandeja> {
   const db = createAdminClient();
   const limite = Math.min(MAX_CONVERSACIONES, Math.max(LOTE_CONVERSACIONES, opciones.limite ?? LOTE_CONVERSACIONES));
   // Caracteres que romperían el filtro .or() de PostgREST.
@@ -122,11 +131,14 @@ export async function getBandeja(opciones: { limite?: number; q?: string | null;
   };
   // Los totales no dependen de la lista: arrancan ya, en paralelo.
   // Sin la migración de la marca, el conteo de pendientes falla y queda en 0.
+  const soloCerradas = Boolean(opciones.cerradas);
+  const vivas = (x: any) => x.neq("estado", "cerrada"); // eslint-disable-line @typescript-eslint/no-explicit-any
   const totales = Promise.all([
-    contar(),
-    contar((x) => x.gt("no_leidos", 0)),
-    contar((x) => x.eq("requiere_humano", true)),
+    contar(vivas),
+    contar((x) => vivas(x).gt("no_leidos", 0)),
+    contar((x) => vivas(x).eq("requiere_humano", true)),
     contar((x) => x.not("pendiente_at", "is", null)),
+    contar((x) => x.eq("estado", "cerrada")),
   ]);
 
   let filas: Fila[];
@@ -150,14 +162,13 @@ export async function getBandeja(opciones: { limite?: number; q?: string | null;
     // marca existe justamente para que un chat sin responder no se pierda.
     const [lote, pendientes] = await Promise.all([
       conMarca((sel) =>
-        db
-          .from("wa_conversaciones")
-          .select(sel)
+        (soloCerradas ? db.from("wa_conversaciones").select(sel).eq("estado", "cerrada") : db.from("wa_conversaciones").select(sel).neq("estado", "cerrada"))
           .order("ultimo_mensaje_at", { ascending: false })
           .order("id", { ascending: true })
           .range(0, limite - 1)
       ),
-      db.from("wa_conversaciones").select(SELECT_CONVERSACION).not("pendiente_at", "is", null).limit(500),
+      // Con «Cerrados» la lista es solo de cerrados: las pendientes no se agregan.
+      soloCerradas ? Promise.resolve({ data: [], error: null }) : db.from("wa_conversaciones").select(SELECT_CONVERSACION).not("pendiente_at", "is", null).limit(500),
     ]);
     if (lote.error) throw new Error(`conversaciones: ${lote.error.message}`);
     filas = (lote.data ?? []) as Fila[];
@@ -175,20 +186,23 @@ export async function getBandeja(opciones: { limite?: number; q?: string | null;
     if (data) filas.push(data as Fila);
   }
 
-  const [conversaciones, [total, sinLeer, paraHumano, pendientes]] = await Promise.all([resumir(filas), totales]);
+  const [conversaciones, [total, sinLeer, paraHumano, pendientes, cerradas]] = await Promise.all([resumir(filas), totales]);
   return {
     conversaciones,
     total,
     sinLeer,
     paraHumano,
     pendientes,
-    hayMas: !q && enLote >= limite && total > limite,
+    cerradas,
+    soloCerradas,
+    hayMas: !q && enLote >= limite && (soloCerradas ? cerradas : total) > limite,
     busqueda: q.length >= 2 ? q : null,
   };
 }
 
 type Fila = {
   id: string;
+  estado?: string | null;
   ultimo_mensaje_at: string;
   ultimo_entrante_at: string | null;
   no_leidos: number | null;
@@ -278,6 +292,7 @@ async function resumir(data: Fila[]): Promise<ConversacionResumen[]> {
       agentePausado: !!c.agente_pausado,
       requiereHumano: !!c.requiere_humano,
       iaRespondio: conRespuestaIa.has(c.id),
+      cerrada: c.estado === "cerrada",
       pendiente: !!c.pendiente_at,
       pendientePor: c.pendiente_por ?? null,
       paraLlamar: c.reactivacion_paso === 3,

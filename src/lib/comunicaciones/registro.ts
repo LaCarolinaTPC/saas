@@ -97,9 +97,13 @@ export async function registrarSaliente(
     .from("wa_conversaciones")
     .update({
       ultimo_mensaje_at: ahora,
+      // 30-nov-2026 (pedido de GH): si la IA contestó, el chat queda leído; así «Sin leer» son solo
+      // los que esperan a una persona. Si después lo pasa a una persona, pausarAgente lo vuelve a marcar.
+      ...(opciones.porIa && envio.ok ? { no_leidos: 0 } : {}),
       ...(opciones.porIa || opciones.automatico
         ? {}
-        : { agente_pausado: true, agente_motivo_pausa: "humano", agente_pausado_at: ahora, requiere_humano: false }),
+        : // Si una persona le escribe a un chat cerrado (30-nov-2026), vuelve a la bandeja.
+          { agente_pausado: true, agente_motivo_pausa: "humano", agente_pausado_at: ahora, requiere_humano: false, estado: "abierta" }),
     })
     .eq("id", conversacionId);
   // Respondió una persona del equipo: el chat deja de estar pendiente. Va

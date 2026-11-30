@@ -57,6 +57,19 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
     },
   },
   {
+    id: "comunicaciones",
+    titulo: "Comunicaciones",
+    detalle:
+      "La bandeja de WhatsApp. Un chat cerrado sale de la bandeja y queda en «Cerrados» (y en la pestaña Chat de la ficha, si es de un candidato). No se borra nada, y se reabre solo si la persona escribe o si alguien le escribe. Los chats de procesos contratados o cerrados se cierran de una vez.",
+    ajustes: {
+      chat_cierre_inactividad_dias: {
+        etiqueta: "Cerrar los chats sin mensajes",
+        ayuda: "Días sin ningún mensaje (de la persona ni nuestro). 0 = no cerrar por inactividad. No se cierran los marcados como pendientes ni los que van a mitad de la reactivación.",
+        sufijo: "días",
+      },
+    },
+  },
+  {
     id: "requisitos",
     titulo: "Requisitos de la preselección",
     detalle:
