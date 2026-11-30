@@ -55,6 +55,36 @@
     "soloAdmin": false
   },
   {
+    "href": "/candidatos/examenes-fase2",
+    "titulo": "Examenes fase2",
+    "soloAdmin": false
+  },
+  {
+    "href": "/candidatos/ia",
+    "titulo": "Ia",
+    "soloAdmin": false
+  },
+  {
+    "href": "/candidatos/indicadores",
+    "titulo": "Indicadores de selección",
+    "soloAdmin": false
+  },
+  {
+    "href": "/candidatos/indicadores/examenes",
+    "titulo": "Exámenes médicos de ingreso",
+    "soloAdmin": false
+  },
+  {
+    "href": "/candidatos/indicadores/proveedores",
+    "titulo": "Proveedores",
+    "soloAdmin": false
+  },
+  {
+    "href": "/candidatos/indicadores/whatsapp",
+    "titulo": "Atención del WhatsApp",
+    "soloAdmin": false
+  },
+  {
     "href": "/candidatos/plan-padrino",
     "titulo": "Plan Padrino",
     "soloAdmin": false
@@ -70,6 +100,21 @@
     "soloAdmin": false
   },
   {
+    "href": "/candidatos/psicotecnica",
+    "titulo": "Psicotecnica",
+    "soloAdmin": false
+  },
+  {
+    "href": "/candidatos/reconocimiento",
+    "titulo": "Reconocimiento",
+    "soloAdmin": false
+  },
+  {
+    "href": "/candidatos/seleccion",
+    "titulo": "Seleccion",
+    "soloAdmin": false
+  },
+  {
     "href": "/comunicaciones",
     "titulo": "Comunicaciones",
     "soloAdmin": false
@@ -77,12 +122,17 @@
   {
     "href": "/comunicaciones/agente",
     "titulo": "Agente",
-    "soloAdmin": true
+    "soloAdmin": false
   },
   {
     "href": "/comunicaciones/configuracion",
     "titulo": "Configuracion",
-    "soloAdmin": true
+    "soloAdmin": false
+  },
+  {
+    "href": "/comunicaciones/indicadores",
+    "titulo": "Indicadores",
+    "soloAdmin": false
   },
   {
     "href": "/conductores",
@@ -362,6 +412,16 @@
   {
     "href": "/produccion-conductor",
     "titulo": "Producción conductor",
+    "soloAdmin": false
+  },
+  {
+    "href": "/profesor",
+    "titulo": "Profesor",
+    "soloAdmin": false
+  },
+  {
+    "href": "/reconocimiento",
+    "titulo": "Reconocimiento",
     "soloAdmin": false
   },
   {
