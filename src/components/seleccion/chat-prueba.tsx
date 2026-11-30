@@ -329,8 +329,8 @@ export function ChatPrueba({
   // candidato, con «Reiniciado» en la línea de tiempo) y Croma se consulta de nuevo.
   // Así se prueban casos distintos con la misma cédula.
   // (18-nov-2026) Ya no hay casilla: el candidato siempre se reinicia en una conversación
-  // nueva, pero Croma no se vuelve a consultar: se reutiliza lo consultado bien en los
-  // últimos días (ajuste «croma_cache_dias»). Lo que había dado error sí se consulta.
+  // nueva. Desde el 30-nov-2026 no hay caché de Croma: al reiniciarse, Croma se
+  // consulta de nuevo (y cobra cada consulta).
   const reconsultar = true;
   const cedulasReconsultadas = useRef<Set<string>>(new Set());
   // Ficha guardada desde el chat (con «Guardar en Candidatos»), releída tras cada mensaje.

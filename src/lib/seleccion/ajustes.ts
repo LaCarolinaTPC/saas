@@ -95,7 +95,7 @@ export const OPCIONES_AJUSTE: Record<string, Record<string, string>> = {
 };
 
 /** Listas que pueden quedar vacías (lo normal es que una lista vacía sea un error). */
-const LISTAS_OPCIONALES = new Set(["notif_defecto_correos", "notif_defecto_copia", "notif_examenes_correos", "notif_examenes_copia", "notif_laboratorio_correos", "notif_laboratorio_copia", "notif_documentos_correos", "notif_documentos_copia", "notif_chats_correos", "notif_chats_copia", "notif_listo_copia", "antecedentes_alerta_correos", "antecedentes_alerta_copia", "reporte_diario_correos", "reporte_diario_copia", "ant_rnmc_palabras_revision", "ant_rnmc_palabras_toleradas", "ant_policia_palabras_revision", "ant_procuraduria_palabras_revision", "ant_contraloria_palabras_revision", "correos_prueba_desarrollo", "whatsapp_prueba_desarrollo", "alerta_servicios_correos", "alerta_servicios_copia", "listo_contratar_correos"]);
+const LISTAS_OPCIONALES = new Set(["notif_defecto_correos", "notif_defecto_copia", "notif_examenes_correos", "notif_examenes_copia", "notif_laboratorio_correos", "notif_laboratorio_copia", "notif_documentos_correos", "notif_documentos_copia", "notif_chats_correos", "notif_chats_copia", "notif_listo_copia", "antecedentes_alerta_correos", "antecedentes_alerta_copia", "reporte_diario_correos", "reporte_diario_copia", "ant_rnmc_palabras_revision", "ant_rnmc_palabras_toleradas", "ant_policia_palabras_revision", "ant_procuraduria_palabras_revision", "ant_contraloria_palabras_revision", "whatsapp_prueba_desarrollo", "alerta_servicios_correos", "alerta_servicios_copia", "listo_contratar_correos"]);
 
 export type ValidacionAjuste = { ok: true; valor: unknown } | { ok: false; error: string };
 
@@ -173,11 +173,6 @@ export function validarAjuste(a: Pick<AjusteSeleccion, "clave" | "unidad" | "nom
       if (a.clave === "alerta_servicios_correos" || a.clave === "alerta_servicios_copia" || a.clave === "listo_contratar_correos") {
         const malos = lista.filter((l) => !/^[^\s@]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(l));
         if (malos.length) return { ok: false, error: `Correos no válidos: ${malos.join(", ")}.` };
-        return { ok: true, valor: [...new Set(lista.map((l) => l.toLowerCase()))] };
-      }
-      if (a.clave === "correos_prueba_desarrollo") {
-        const malos = lista.filter((l) => !/^([^\s@]+@)?@?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(l) || !l.includes("@"));
-        if (malos.length) return { ok: false, error: `Correos no válidos: ${malos.join(", ")}. Escriba correos (pruebas@empresa.com) o dominios con @ (@empresa.com).` };
         return { ok: true, valor: [...new Set(lista.map((l) => l.toLowerCase()))] };
       }
       return { ok: true, valor: [...new Set(lista)] };

@@ -13,9 +13,9 @@
  * laboratorios y aspirantes son reales: nada sale a sus correos. Con
  * CORREO_DESVIO_DESARROLLO (una bandeja de prueba) todo va ahí, con los
  * destinatarios originales en el asunto; sin ella, no se envía (23-nov-2026).
- * Desde el 24-nov-2026, la lista de correos de prueba (ajuste
- * correos_prueba_desarrollo, en Selección › Tiempos y reglas › Entorno de
- * pruebas, más CORREO_PERMITIDOS_DESARROLLO si está) deja salir tal cual lo
+ * Desde el 24-nov-2026, la lista de correos de prueba
+ * (CORREO_PERMITIDOS_DESARROLLO; el ajuste de Selección se quitó el
+ * 30-nov-2026) deja salir tal cual lo
  * que va a esas direcciones: por ejemplo, un laboratorio con un correo de prueba.
  * Las demás direcciones del mismo correo se quitan. Y el correo para que el
  * aspirante confirme su dirección sale siempre (salirEnDesarrollo).

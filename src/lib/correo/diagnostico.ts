@@ -83,8 +83,8 @@ export async function diagnosticarCorreo(opciones: { para?: string | null } = {}
     const { listasDePrueba } = await import("@/lib/entorno-pruebas");
     const correos = (await listasDePrueba()).correos;
     const desvio = process.env.CORREO_DESVIO_DESARROLLO?.trim();
-    conf.info(`Correos de prueba: ${correos.join(", ") || "(ninguno)"}${desvio ? ` · desvío: ${desvio}` : ""}`);
-    if (!desvio) conf.aviso("En desarrollo solo salen los correos a los correos de prueba (Entorno de pruebas, más abajo). Los demás se bloquean a propósito y no quedan en la bitácora.");
+    conf.info(`Correos de prueba (CORREO_PERMITIDOS_DESARROLLO): ${correos.join(", ") || "(ninguno)"}${desvio ? ` · desvío: ${desvio}` : ""}`);
+    if (!desvio) conf.aviso("En desarrollo solo salen los correos a los correos de prueba. Los demás se bloquean a propósito y no quedan en la bitácora. Para que salgan todos: CORREO_ENVIAR_TODO_DESARROLLO=si en .env.local.");
   }
 
   // 2. DNS y conexión ─────────────────────────────────────────────────────────
@@ -247,7 +247,7 @@ export async function diagnosticarCorreo(opciones: { para?: string | null } = {}
       } else if (/^En desarrollo/.test(r.error)) {
         // El bloqueo de desarrollo no es una falla del correo.
         env.aviso(`No se envió: en desarrollo solo salen los correos a los correos de prueba, y ${para} no está en la lista.`);
-        env.info("Para probar con esa dirección, agréguela en «Correos de prueba que sí reciben» (Entorno de pruebas, en esta misma pestaña), o escriba aquí uno de los que ya están.");
+        env.info("Para que salgan todos los correos en desarrollo, ponga CORREO_ENVIAR_TODO_DESARROLLO=si en .env.local; para una sola dirección, agréguela a CORREO_PERMITIDOS_DESARROLLO.");
       } else {
         env.error(r.error);
         if (/sender|not (valid|verified|allowed)/i.test(r.error)) env.info(`El remitente ${remitente} no está verificado en Brevo › Senders.`);

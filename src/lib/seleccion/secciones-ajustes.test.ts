@@ -12,13 +12,17 @@ const ajuste = (clave: string, unidad = "numero", orden = 0): AjusteSeleccion =>
 test("cada ajuste sembrado en las migraciones tiene sección", () => {
   const dir = join(process.cwd(), "supabase", "migrations");
   const claves = new Set<string>();
-  for (const f of readdirSync(dir).filter((x) => x.endsWith(".sql"))) {
+  const borradas = new Set<string>();
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".sql")).sort()) {
     const sql = readFileSync(join(dir, f), "utf8");
     for (const bloque of sql.split(/INSERT INTO seleccion_ajustes/i).slice(1)) {
       const valores = bloque.split(/ON CONFLICT|;\s*\n/i)[0];
       for (const m of valores.matchAll(/\(\s*'([a-z0-9_]+)',\s*'(tiempo|regla|dato)'/g)) claves.add(m[1]);
     }
+    // Los que una migración posterior borra (por ejemplo croma_cache_dias, 30-nov-2026) ya no necesitan sección.
+    for (const m of sql.matchAll(/DELETE FROM (?:public\.)?seleccion_ajustes WHERE clave = '([a-z0-9_]+)'/gi)) borradas.add(m[1]);
   }
+  for (const c of borradas) claves.delete(c);
   assert.ok(claves.size > 20, "debería encontrar los ajustes sembrados");
   // Los que se manejan en otra pantalla (la carta del banco, en Laboratorios) también cuentan.
   const conSeccion = new Set([...SECCIONES_AJUSTES.flatMap((s) => Object.keys(s.ajustes)), ...EN_OTRA_PANTALLA]);

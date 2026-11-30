@@ -4,9 +4,12 @@
  * La base de desarrollo es copia de producción: aspirantes y laboratorios son
  * reales, así que en desarrollo ni el WhatsApp ni el correo salen. Lo que va a
  * un destino de prueba sí sale de verdad: los correos y números de las listas
- * de Selección › Tiempos y reglas › Entorno de pruebas (ajustes
- * correos_prueba_desarrollo y whatsapp_prueba_desarrollo), más las variables
- * CORREO_PERMITIDOS_DESARROLLO y WHATSAPP_PERMITIDOS_DESARROLLO si existen.
+ * de Selección › Tiempos y reglas › Entorno de pruebas (ajuste
+ * whatsapp_prueba_desarrollo), más las variables CORREO_PERMITIDOS_DESARROLLO
+ * y WHATSAPP_PERMITIDOS_DESARROLLO si existen. Desde el 30-nov-2026 la lista
+ * de correos solo sale de la variable (se quitó el ajuste
+ * correos_prueba_desarrollo): con CORREO_ENVIAR_TODO_DESARROLLO=si el correo
+ * sale a todos y la lista sobra.
  * En producción no se lee nada y todo sale normal.
  */
 
@@ -52,7 +55,7 @@ export async function listasDePrueba(): Promise<{ correos: string[]; whatsapp: s
       const { leerAjustes, valorAjuste } = await import("@/lib/seleccion/servidor");
       const ajustes = await leerAjustes();
       return {
-        correos: [...envCorreos, ...separar(valorAjuste<unknown>(ajustes, "correos_prueba_desarrollo", []))],
+        correos: envCorreos,
         whatsapp: [...envWhatsapp, ...separar(valorAjuste<unknown>(ajustes, "whatsapp_prueba_desarrollo", []))],
       };
     } catch {
@@ -78,6 +81,9 @@ export async function destinoDePrueba(lab: { canal: string; correos: string[]; w
   if (!enDesarrollo()) return null;
   const { correos, whatsapp } = await listasDePrueba();
   if (lab.canal === "correo") {
+    // Con «enviar todo» (CORREO_ENVIAR_TODO_DESARROLLO) el correo sale a cualquier laboratorio.
+    const { enviarTodoEnDesarrollo } = await import("@/lib/correo/enviar");
+    if (enviarTodoEnDesarrollo()) return lab.correos.length ? lab.correos.join(", ") : null;
     return lab.correos.length && lab.correos.every((c) => esCorreoDePrueba(correos, c)) ? lab.correos.join(", ") : null;
   }
   return lab.whatsapp && esWhatsappDePrueba(whatsapp, lab.whatsapp) ? lab.whatsapp : null;

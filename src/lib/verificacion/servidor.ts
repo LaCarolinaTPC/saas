@@ -35,10 +35,8 @@ import { ESCENARIO_BASE, type EscenarioCroma } from "@/lib/seleccion/escenario-c
 import { cedulaLeidaDeProceso } from "@/lib/seleccion/lectura-fotos";
 import {
   consultarRuntConIdentidad,
-  interpretarPoliciaCroma,
   interpretarRnmcCroma,
   interpretarRuntCroma,
-  interpretarSimitCroma,
   nombresCoinciden,
   proveedorAntecedentes,
   proveedorPolicia,
@@ -57,16 +55,12 @@ import {
   type ResumenRunt,
 } from "./proveedores";
 
-/**
- * Días que se reutiliza una respuesta buena de Croma para la misma cédula
- * (ajuste `croma_cache_dias`, migración 20261118230056; sin el ajuste, 3).
- * 0 = consultar siempre.
+/*
+ * Sin caché de Croma (30-nov-2026): reutilizar una consulta buena de otro
+ * proceso (ajuste `croma_cache_dias`) traía problemas con las reconsultas;
+ * cada consulta va de nuevo a Croma. Lo que sí sigue: no repetir en el mismo
+ * proceso una fuente que ya respondió bien o sigue en curso.
  */
-async function diasCacheCroma(): Promise<number> {
-  const { data } = await createAdminClient().from("seleccion_ajustes").select("valor").eq("clave", "croma_cache_dias").maybeSingle();
-  const n = Number(data?.valor);
-  return data && Number.isFinite(n) && n >= 0 ? Math.min(n, 365) : 3;
-}
 
 /**
  * Reintenta hasta dos veces una consulta a Croma que falló por algo pasajero
@@ -88,42 +82,6 @@ async function conReintentos<T extends { estado: string; error?: string | null }
   return r;
 }
 
-type FuenteCache = "simit" | "runt" | "policia" | "procuraduria" | "contraloria";
-
-/**
- * Última respuesta buena de Croma para esa cédula y fuente dentro del caché,
- * en cualquier proceso (pedido de GH del 18-nov-2026: no repetir consultas ya
- * hechas). Nunca una que dio error ni una en curso. Cuentan también las de un
- * candidato de prueba reiniciado, si habían salido bien.
- */
-async function consultaReciente(fuente: FuenteCache, cedula: string): Promise<{ resultado: Record<string, unknown>; proveedor: string; del: string } | null> {
-  const dias = await diasCacheCroma();
-  if (dias <= 0) return null;
-  const limpia = cedula.replace(/\D/g, "");
-  const { data, error } = await createAdminClient()
-    .from("verificaciones_externas")
-    .select("resultado, proveedor, created_at, cedula")
-    .eq("fuente", fuente)
-    // Solo respuestas de verdad: ni las simuladas del chat de prueba ni las revisiones manuales.
-    .not("proveedor", "in", "(simulado,manual)")
-    .in("cedula", [...new Set([cedula, limpia])])
-    .in("estado", ["ok", "hallazgo", "reiniciada"])
-    .is("error", null)
-    .gte("created_at", new Date(Date.now() - dias * 24 * 3_600_000).toISOString())
-    .order("created_at", { ascending: false })
-    .limit(5);
-  if (error) return null;
-  for (const f of data ?? []) {
-    const r = f.resultado as Record<string, unknown> | null;
-    // Una consulta que quedó en curso solo guarda el id del trabajo: no sirve.
-    if (!r || typeof r !== "object" || "trabajo_id" in r) continue;
-    return { resultado: r, proveedor: f.proveedor as string, del: f.created_at as string };
-  }
-  return null;
-}
-
-/** Texto de «consultado por» cuando la respuesta se tomó del caché. */
-const reutilizada = (actor: ActorProceso, del: string) => `${actor.userEmail ?? "Sistema"} (reutilizada de la consulta del ${del.slice(0, 10)})`;
 
 export type ResultadoConsultaSimit =
   | { modo: "manual"; mensaje: string }
@@ -177,21 +135,18 @@ export async function consultarSimitProceso(
     .maybeSingle();
   if (enCurso) return { modo: "pendiente", mensaje: "La consulta del SIMIT sigue en curso en Croma; el resultado llega solo." };
 
-  const cache = opciones.forzar ? null : await consultaReciente("simit", cedula);
-  const enCache = cache ? interpretarSimitCroma(cache.resultado as never) : null;
-  const usaCache = !!cache && !!enCache && enCache.valor != null && (enCache.estado === "ok" || enCache.estado === "hallazgo");
-  const r = usaCache ? enCache! : await conReintentos(() => proveedor.consultarSimit(cedula));
+  const r = await conReintentos(() => proveedor.consultarSimit(cedula));
   await admin.from("verificaciones_externas").insert({
     proceso_id: procesoId,
     cedula,
-    proveedor: usaCache ? cache!.proveedor : proveedor.nombre,
+    proveedor: proveedor.nombre,
     fuente: "simit",
     estado: r.estado,
     valor: r.valor,
     resultado: r.estado === "pendiente" ? { trabajo_id: r.trabajoId ?? null } : (r.crudo ?? null),
-    costo: usaCache ? null : (r.costo ?? null),
+    costo: r.costo ?? null,
     error: r.error ?? null,
-    consultado_por: usaCache ? reutilizada(actor, cache!.del) : actor.userEmail,
+    consultado_por: actor.userEmail,
   });
 
   if (r.estado === "pendiente") return { modo: "pendiente", mensaje: "Croma está consultando el SIMIT; el resultado llega en unos minutos." };
@@ -559,28 +514,6 @@ export async function consultarRuntProceso(
 
   // Con el nombre del registro civil (RNMC) se consulta con su primer apellido.
   const nombreRegistro = opciones.nombreRegistro ?? (await nombreRegistroRnmc(procesoId));
-  // Caché: la misma cédula ya consultada bien hace poco, con el mismo primer apellido si se conoce.
-  const cache = await consultaReciente("runt", cedula);
-  if (cache && cache.resultado.found !== false) {
-    const apellidoCache = String(cache.resultado.first_surname ?? "").trim().toUpperCase();
-    const apellido = (opciones.apellido ?? "").trim().toUpperCase();
-    const enCache = interpretarRuntCroma(cache.resultado as never);
-    if (enCache.estado === "ok" && enCache.resumen && (!apellido || !apellidoCache || apellido.split(/\s+/)[0] === apellidoCache.split(/\s+/)[0])) {
-      await admin.from("verificaciones_externas").insert({
-        proceso_id: procesoId,
-        cedula,
-        proveedor: cache.proveedor,
-        fuente: "runt",
-        estado: "ok",
-        valor: null,
-        resultado: cache.resultado,
-        error: null,
-        consultado_por: reutilizada(actor, cache.del),
-      });
-      await aplicarRunt(procesoId, enCache, cache.proveedor, actor, cedula, nombreRegistro);
-      return { modo: "consultado", tieneLicencia: enCache.resumen.tieneLicencia };
-    }
-  }
   const { resultado: r, intentos } = await consultarRuntConIdentidad(proveedor, cedula, nombreRegistro, opciones.apellido ?? null);
   for (const i of intentos) {
     await admin.from("verificaciones_externas").insert({
@@ -709,21 +642,17 @@ export async function consultarPoliciaProceso(procesoId: string, actor: ActorPro
     .maybeSingle();
   if (previa && !opciones.forzar) return { modo: "omitida", mensaje: "La Policía ya se consultó para esta cédula." };
 
-  // «Reintentar en Croma» (forzar): de nuevo en Croma, sin la caché.
-  const cache = opciones.forzar ? null : await consultaReciente("policia", cedula);
-  const enCache = cache ? interpretarPoliciaCroma(cache.resultado as never) : null;
-  const usaCache = !!cache && enCache?.estado === "ok" && !!enCache.resumen;
-  const r = usaCache ? enCache! : await conReintentos(() => proveedor.consultarPolicia(cedula));
+  const r = await conReintentos(() => proveedor.consultarPolicia(cedula));
   await admin.from("verificaciones_externas").insert({
     proceso_id: procesoId,
     cedula,
-    proveedor: usaCache ? cache!.proveedor : proveedor.nombre,
+    proveedor: proveedor.nombre,
     fuente: "policia",
     estado: r.estado,
     valor: null,
     resultado: r.estado === "pendiente" ? { trabajo_id: r.trabajoId ?? null } : (r.crudo ?? null),
     error: r.error ?? null,
-    consultado_por: usaCache ? reutilizada(actor, cache!.del) : actor.userEmail,
+    consultado_por: actor.userEmail,
   });
   if (r.estado === "pendiente") return { modo: "pendiente", mensaje: "Croma está consultando la Policía; el resultado llega en unos minutos." };
   if (r.estado === "error" || !r.resumen) return { modo: "error", mensaje: r.error ?? "La consulta de la Policía falló." };
@@ -1106,55 +1035,6 @@ async function aplicarRnmc(
  */
 const ERROR_RNMC_SIN_NOMBRE = "El RNMC respondió sin el nombre de la persona y el RUNT no la ha confirmado (la fuente no respondió bien para confirmarla); se reintenta.";
 
-
-/**
- * Respuesta del RNMC de los últimos días para esa cédula y fecha de
- * expedición, en cualquier proceso: buena (con su nombre y medidas) o con la
- * fecha rechazada. La fecha se lee de lo guardado con la consulta o, en las
- * anteriores a este cambio, de la fecha del proceso. Las «reiniciada» del chat
- * de prueba no cuentan (así «Reconsultar en Croma» sí vuelve a consultar).
- */
-async function rnmcReciente(
-  cedula: string,
-  fecha: string,
-  identidadConfirmada = false
-): Promise<{ r: ResultadoRnmc; crudo: unknown; noCoincide: boolean; proveedor: string; del: string } | null> {
-  const admin = createAdminClient();
-  const dias = await diasCacheCroma();
-  if (dias <= 0) return null;
-  const desde = new Date(Date.now() - dias * 24 * 3_600_000).toISOString();
-  const { data } = await admin
-    .from("verificaciones_externas")
-    .select("proceso_id, estado, error, resultado, proveedor, created_at")
-    .eq("fuente", "rnmc")
-    .eq("cedula", cedula)
-    .not("proveedor", "in", "(simulado,manual)")
-    .in("estado", ["ok", "error", "reiniciada"])
-    .gte("created_at", desde)
-    .order("created_at", { ascending: false })
-    .limit(10);
-  for (const f of data ?? []) {
-    const error = String(f.error ?? "");
-    // Una «reiniciada» (candidato de prueba reiniciado) vale como lo que era: buena si no guardó error.
-    if (f.estado === "error" || (f.estado === "reiniciada" && error)) {
-      // Solo el rechazo de esta misma fecha; los errores de Croma no se reutilizan.
-      if (/no coincide/i.test(error) && error.includes(fecha)) {
-        return { r: interpretarRnmcCroma(f.resultado as never), crudo: f.resultado, noCoincide: true, proveedor: f.proveedor as string, del: f.created_at as string };
-      }
-      continue;
-    }
-    const res = f.resultado as { fecha_expedicion_consultada?: string; found?: boolean } | null;
-    const fechaFila = res?.fecha_expedicion_consultada ?? (f.proceso_id ? await fechaExpedicionDe(f.proceso_id as string) : null);
-    if (fechaFila !== fecha || res?.found === false) continue;
-    const r = interpretarRnmcCroma(res as never);
-    // Sin nombre solo se reutiliza si el RUNT ya confirmó a la persona (el registro responde cualquier número).
-    if (r.estado === "ok" && r.resumen?.fechaCoincide && (r.resumen.nombre || identidadConfirmada)) {
-      return { r, crudo: f.resultado, noCoincide: false, proveedor: f.proveedor as string, del: f.created_at as string };
-    }
-  }
-  return null;
-}
-
 /** Fecha de expedición guardada en el proceso; null si no hay o falta la migración 20261117214219. */
 async function fechaExpedicionDe(procesoId: string): Promise<string | null> {
   const { data, error } = await createAdminClient().from("procesos_contratacion").select("cedula_fecha_expedicion").eq("id", procesoId).maybeSingle();
@@ -1211,27 +1091,6 @@ export async function consultarRnmcProceso(
     return { modo: "omitida", mensaje: "El RNMC ya se intentó con esa fecha de expedición." };
   }
 
-  // Pedido de GH del 18-nov-2026: si la misma cédula con la misma fecha se
-  // consultó hace poco (hasta 3 días, en cualquier proceso), se reutiliza: el
-  // RNMC se demora y puede bloquear consultas repetidas.
-  const reciente = opciones.forzar ? null : await rnmcReciente(cedula, fecha, await identidadConfirmadaRunt(procesoId).catch(() => false));
-  if (reciente) {
-    await admin.from("verificaciones_externas").insert({
-      proceso_id: procesoId,
-      cedula,
-      proveedor: reciente.proveedor,
-      fuente: "rnmc",
-      estado: reciente.noCoincide ? "error" : "ok",
-      valor: reciente.r.resumen?.cantidad ?? null,
-      resultado: reciente.noCoincide ? reciente.crudo : { ...((await completarConductaRnmc(reciente.crudo)) as object), fecha_expedicion_consultada: fecha },
-      error: reciente.noCoincide ? errorFechaNoCoincide(fecha) : null,
-      consultado_por: `${actor.userEmail ?? "Sistema"} (reutilizada de la consulta del ${reciente.del.slice(0, 10)})`,
-    });
-    if (reciente.noCoincide) return { modo: "consultado", medidasPendientes: null, fechaCoincide: false };
-    await aplicarRnmc(procesoId, reciente.r, reciente.proveedor, actor, { consultarRuntSiFalta: opciones.consultarRuntSiFalta });
-    return { modo: "consultado", medidasPendientes: reciente.r.resumen?.medidasPendientes ?? null, fechaCoincide: true };
-  }
-
   const hasta = Date.now() + (opciones.esperarMs ?? 0);
   // En el panel de Croma (18-nov-2026) el RNMC responde en línea: no respeta
   // `Prefer: wait` ni devuelve un trabajo; las buenas tardan de 7 a 25 s y,
@@ -1284,7 +1143,7 @@ export async function consultarRnmcProceso(
     // Fecha que no coincide: queda como error para poder reintentar con otra.
     estado: noCoincide || sinNombre ? "error" : r.estado,
     valor: r.resumen?.cantidad ?? null,
-    // Con la fecha consultada, para reutilizar la respuesta (rnmcReciente).
+    // Con la fecha consultada (queda en el registro).
     resultado:
       r.estado === "pendiente"
         ? { trabajo_id: r.trabajoId ?? null, fecha_expedicion_consultada: fecha }
@@ -1390,20 +1249,17 @@ async function consultarFuenteAntecedentes(procesoId: string, cedula: string, fu
     .limit(1)
     .maybeSingle();
   if (previa && !forzar) return;
-  // Caché: solo una respuesta con veredicto (con o sin hallazgo). «Reintentar en Croma»: sin caché.
-  const cache = forzar ? null : await consultaReciente(fuente, cedula);
-  const usaCache = !!cache && hallazgoDe(fuente, cache.resultado) != null;
-  const r = usaCache ? { estado: "ok" as const, crudo: cache!.resultado, error: null, trabajoId: null } : await conReintentos(() => proveedor.consultar(fuente, cedula));
+  const r = await conReintentos(() => proveedor.consultar(fuente, cedula));
   await admin.from("verificaciones_externas").insert({
     proceso_id: procesoId,
     cedula,
-    proveedor: usaCache ? cache!.proveedor : proveedor.nombre,
+    proveedor: proveedor.nombre,
     fuente,
     estado: r.estado,
     valor: null,
     resultado: r.estado === "pendiente" ? { trabajo_id: r.trabajoId ?? null } : (r.crudo ?? null),
     error: r.error ?? null,
-    consultado_por: usaCache ? reutilizada(actor, cache!.del) : actor.userEmail,
+    consultado_por: actor.userEmail,
   });
   if (r.estado === "ok") {
     await registrarEvento(procesoId, { tipo: "dato", detalle: { antecedente: { fuente, hallazgo: hallazgoDe(fuente, r.crudo) } } }, actor);

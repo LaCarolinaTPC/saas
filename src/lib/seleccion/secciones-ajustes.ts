@@ -98,11 +98,7 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
         ayuda: "Para pasar a antecedentes. No: si Croma no responde el RUNT, el asistente pide la categoría y una foto de la licencia, y vale la que dice el aspirante (con la observación). Sí: hace falta el RUNT o que una persona verifique la licencia a mano.",
       },
       simit_obligatorio: { etiqueta: "SIMIT obligatorio", ayuda: "Para pasar a antecedentes." },
-      croma_cache_dias: {
-        etiqueta: "Reutilizar una consulta de Croma",
-        ayuda: "Días que vale una consulta buena para la misma cédula. 0 = consultar siempre.",
-        sufijo: "días",
-      },
+      // croma_cache_dias se quitó el 30-nov-2026 (sin caché de Croma; migración 20261130144452).
     },
   },
   {
@@ -256,12 +252,9 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
   {
     id: "pruebas",
     titulo: "Entorno de pruebas",
-    detalle: "Solo cuenta en el entorno de pruebas (copia de producción), donde los correos no salen a sus destinatarios reales. En producción no hace nada.",
+    detalle: "Solo cuenta en el entorno de pruebas (copia de producción), donde el WhatsApp no sale a sus destinatarios reales. En producción no hace nada.",
     ajustes: {
-      correos_prueba_desarrollo: {
-        etiqueta: "Correos de prueba que sí reciben",
-        ayuda: "Separados por comas. Lo que va a estas direcciones sale de verdad (por ejemplo, un laboratorio al que se le puso un correo de prueba); las demás se quitan del envío. También vale un dominio: @lacarolina.com.co.",
-      },
+      // correos_prueba_desarrollo se quitó el 30-nov-2026 (migración 20261130145032): el correo sale a todos en desarrollo.
       whatsapp_prueba_desarrollo: {
         etiqueta: "Números de WhatsApp de prueba que sí reciben",
         ayuda: "Separados por comas. Lo que va a estos números sale de verdad (por ejemplo, un laboratorio al que se le puso un número de prueba). Lo que respondan desde allí llega a producción, no aquí: la respuesta del laboratorio se escribe en el chat de prueba.",
