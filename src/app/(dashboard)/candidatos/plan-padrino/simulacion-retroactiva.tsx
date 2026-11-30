@@ -180,7 +180,18 @@ export function ResultadoRetroactivo({ sim }: { sim: SimulacionRetroactiva }) {
                         <span className="font-medium text-gray-900">{f.referido.nombre ?? f.referido.cedula}</span>
                         <span className="block text-[10px] text-gray-400">{f.referido.cedula} · padrino {f.padrino.nombre ?? f.padrino.cedula}</span>
                       </td>
-                      <td className="whitespace-nowrap py-1.5 pr-3 text-gray-600">{f.fechaIngreso ? formatDateBogota(f.fechaIngreso) : "sin contratar"}</td>
+                      <td className="whitespace-nowrap py-1.5 pr-3 text-gray-600">
+                        {f.fechaIngreso ? (
+                          formatDateBogota(f.fechaIngreso)
+                        ) : f.contratadoSinDecidir != null ? (
+                          <span title="Su proceso de selección ya está en «Contratado», pero el referido no tiene fecha de ingreso en el plan: falta que Gestión Humana decida la elegibilidad (un requisito bloquea).">
+                            {f.contratadoSinDecidir ? `contratado el ${formatDateBogota(f.contratadoSinDecidir)}` : "contratado"}
+                            <span className="block text-[10px] text-amber-700">falta decidir la elegibilidad</span>
+                          </span>
+                        ) : (
+                          "sin contratar"
+                        )}
+                      </td>
                       <td className="py-1.5 pr-3">
                         <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${a.cls}`}>{a.label}</span>
                         {f.error && <span className="block text-[10px] text-red-600">{f.error}</span>}

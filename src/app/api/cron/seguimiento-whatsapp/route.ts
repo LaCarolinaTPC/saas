@@ -23,6 +23,7 @@ import { avisosReconocimientoPendientes } from "@/lib/seleccion/respuestas-exame
 import { topeAlcanzado } from "@/lib/seleccion/consumos-servidor";
 import { leerDocumentosPendientesCron, pedirReenvioIlegibles } from "@/lib/seleccion/lectura/ejecutar";
 import { transcribirAudiosPendientesCron } from "@/lib/seleccion/audios";
+import { cerrarChatsInactivos } from "@/lib/comunicaciones/cierre-inactividad";
 import { sincronizarListosPendientes } from "@/lib/seleccion/listo-contratar-servidor";
 import { enviarOrdenesDelDia } from "@/lib/seleccion/laboratorios-servidor";
 import { notificarChatsHumano } from "@/lib/seleccion/notificaciones-servidor";
@@ -111,7 +112,9 @@ export async function GET(request: NextRequest) {
     const reenvios = await intentar(() => pedirReenvioIlegibles());
     // R4: audios de chats que el asistente no atiende (pausados o tomados por una persona): la bandeja los muestra transcritos.
     const audios = sinGasto ? porTope : await intentar(() => transcribirAudiosPendientesCron());
-    return NextResponse.json({ ok: true, ...r, seleccion: { plantillas, reactivacion, simit, simitRelanzado, runt, policia, rnmc, antecedentes, lanzados, cierres, agenda, ordenes, documentos, reconocimiento, correos, certificado, alertas, lecturas, reenvios, audios, listos, chatsHumano } });
+    // 30-nov-2026: los chats sin mensajes hace más días que el ajuste se cierran (salen de la bandeja; no se borra nada).
+    const chatsCerrados = await intentar(() => cerrarChatsInactivos());
+    return NextResponse.json({ ok: true, ...r, seleccion: { plantillas, reactivacion, simit, simitRelanzado, runt, policia, rnmc, antecedentes, lanzados, cierres, agenda, ordenes, documentos, reconocimiento, correos, certificado, alertas, lecturas, reenvios, audios, listos, chatsHumano, chatsCerrados } });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[cron seguimiento-whatsapp]", e);

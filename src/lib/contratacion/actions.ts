@@ -891,3 +891,42 @@ export async function reintentarFuenteEnCroma(procesoId: string, fuente: "polici
     return { ok: false, mensaje: e instanceof Error ? e.message : "No se pudo consultar Croma." };
   }
 }
+
+/** El chat de WhatsApp del candidato, para verlo en su ficha (30-nov-2026). */
+export interface ChatDeProceso {
+  conversacionId: string;
+  cerrada: boolean;
+  mensajes: { id: string; entrante: boolean; texto: string; fecha: string; autor: string | null; tipo: string | null; archivo: string | null; url: string | null; transcripcion: string | null }[];
+}
+
+/**
+ * El historial del chat ligado al proceso (los últimos 500 mensajes), de solo
+ * lectura: aunque el chat esté cerrado y ya no salga en Comunicaciones, se ve aquí.
+ */
+export async function chatDeProceso(id: string): Promise<ChatDeProceso | null> {
+  const perms = await getCurrentPermissions();
+  if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver candidatos.");
+  const db = createAdminClient();
+  const { data: conv } = await db.from("wa_conversaciones").select("id, estado").eq("proceso_id", id).order("ultimo_mensaje_at", { ascending: false }).limit(1).maybeSingle();
+  if (!conv) return null;
+  const { getMensajes } = await import("@/lib/comunicaciones/data");
+  const mensajes = await getMensajes(conv.id as string);
+  return {
+    conversacionId: conv.id as string,
+    cerrada: conv.estado === "cerrada",
+    mensajes: mensajes.map((m) => {
+      const x = m as typeof m & { timestamp?: string; transcripcion?: string | null; generadoPorIa?: boolean; enviadoPor?: string | null };
+      return {
+        id: m.id,
+        entrante: m.direccion === "entrante",
+        texto: m.contenido,
+        fecha: String(x.timestamp ?? ""),
+        autor: m.direccion === "entrante" ? null : x.generadoPorIa ? "Asistente" : (x.enviadoPor ?? "Gestivo"),
+        tipo: m.mediaTipo,
+        archivo: m.nombreArchivo,
+        url: m.mediaUrl,
+        transcripcion: x.transcripcion ?? null,
+      };
+    }),
+  };
+}

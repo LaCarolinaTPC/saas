@@ -305,3 +305,22 @@ export async function marcarPendiente(
   revalidatePath("/comunicaciones");
   return { ok: true };
 }
+
+/**
+ * Cierra o reabre un chat a mano (30-nov-2026). Cerrado sale de la bandeja y
+ * queda en «Cerrados» y en la ficha del candidato, si tiene proceso; no se
+ * borra nada. Se reabre solo si la persona escribe o si alguien le escribe.
+ */
+export async function cerrarConversacion(conversacionId: string, cerrar: boolean): Promise<{ ok: boolean; error?: string }> {
+  const permiso = await permisoComunicaciones();
+  if (!permiso.ok) return permiso;
+  const { error } = await createAdminClient()
+    .from("wa_conversaciones")
+    .update(cerrar ? { estado: "cerrada", no_leidos: 0, requiere_humano: false } : { estado: "abierta" })
+    .eq("id", conversacionId);
+  if (error) return { ok: false, error: `No se pudo ${cerrar ? "cerrar" : "reabrir"} el chat: ${error.message}` };
+  // Sin la marca de pendiente: un chat cerrado no debe seguir saliendo como «pendiente» (si falta la columna, no pasa nada).
+  if (cerrar) await createAdminClient().from("wa_conversaciones").update({ pendiente_at: null, pendiente_por: null }).eq("id", conversacionId);
+  revalidatePath("/comunicaciones");
+  return { ok: true };
+}

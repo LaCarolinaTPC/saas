@@ -74,6 +74,14 @@ export async function calcularRetroactivo(politica: Politica, fecha: string, hoy
     }
   }
   const permanencia = await cargarPermanencia(afectados.map((r) => r.cedula_referido as string), afectados.map((r) => r.cedula_padrino as string), admin);
+  // Procesos ya contratados de referidos que siguen sin fecha de ingreso en el plan (30-nov-2026):
+  // la simulación decía «sin contratar» de quien ya trabaja y solo espera la decisión de elegibilidad.
+  const contratos = new Map<string, string>();
+  const sinIngreso = afectados.filter((r) => !r.fecha_ingreso && r.proceso_id).map((r) => r.proceso_id as string);
+  for (const lote of enLotes(sinIngreso)) {
+    const { data } = await admin.from("procesos_contratacion").select("id, fecha_contrato").in("id", lote).eq("estado", "contratado");
+    for (const x of data ?? []) contratos.set(x.id as string, (x.fecha_contrato as string | null) ?? "");
+  }
   const p = politica.parametros;
   const opcionesNuevas = { modoEmpleados: p.padrino.modo_empleados, padrinoDebeSeguirActivo: p.padrino.debe_seguir_activo_para_cobrar };
 
@@ -90,6 +98,7 @@ export async function calcularRetroactivo(politica: Politica, fecha: string, hoy
       estado: r.estado as string,
       estadoNuevo: r.estado as string,
       fechaIngreso,
+      contratadoSinDecidir: fechaIngreso ? null : (contratos.get((r.proceso_id as string | null) ?? "") ?? null),
       versionActual: actualPol?.version ?? null,
       esquemaActual: r.esquema as string,
       esquemaNuevo: r.esquema as string,

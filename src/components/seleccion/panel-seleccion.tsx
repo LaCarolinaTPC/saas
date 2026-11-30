@@ -20,6 +20,7 @@ import { PasoTablero, pestanaDeEtapa } from "./paso-tablero";
 import type { EtapaConPaso } from "@/lib/seleccion/mover-tablero";
 import { SeccionDiaContratacion, SeccionDocumentosLeidos } from "./seccion-entrega4";
 import { SeccionExperiencia } from "./seccion-experiencia";
+import { SeccionChat } from "./seccion-chat";
 import { fechaEnTexto, horaEnTexto } from "@/lib/seleccion/agenda";
 import { interpretarConsulta } from "@/lib/verificacion/interpretacion";
 import { evaluarAntecedentes, NOMBRE_FUENTE, hallazgoDe, type ConsultaGuardada } from "@/lib/seleccion/antecedentes";
@@ -356,7 +357,7 @@ function resumirConsulta(c: ConsultaExternaVista): string {
   return c.estado;
 }
 
-type Pestana = "resumen" | "citas" | "croma" | "documentos" | "contratacion" | "historial";
+type Pestana = "resumen" | "citas" | "croma" | "documentos" | "contratacion" | "chat" | "historial";
 
 export function PanelSeleccion({
   proceso,
@@ -521,6 +522,8 @@ export function PanelSeleccion({
     { id: "documentos", texto: "Carpeta" },
     // Entrega 4: psicotécnica, entrevista e inducción.
     ...(sinCitas ? [] : [{ id: "contratacion" as Pestana, texto: "Día de contratación" }]),
+    // 30-nov-2026: el chat de WhatsApp del candidato (sigue aquí aunque se cierre en Comunicaciones).
+    ...(modoCitas === "prueba" ? [] : [{ id: "chat" as Pestana, texto: "Chat" }]),
     { id: "historial", texto: `Historial${eventos ? ` (${eventos.length})` : ""}` },
   ];
 
@@ -879,6 +882,8 @@ export function PanelSeleccion({
           </ul>
         </section>
       )}
+
+      {conPestanas && pestana === "chat" && <SeccionChat procesoId={proceso.id} version={recarga + version} />}
 
       {ver("historial") && (
       <section>

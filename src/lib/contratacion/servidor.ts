@@ -342,6 +342,20 @@ export async function cambiarEstadoProceso(
     // Sin la migración de la entrega 2 la tabla no existe: no impide el cambio de estado.
     if (eCitas && !/seleccion_citas/.test(eCitas.message)) console.error("[contratacion] no se cancelaron las citas:", eCitas.message);
   }
+  // 30-nov-2026: con el proceso terminado, su chat se cierra y sale de la bandeja de
+  // Comunicaciones (queda en «Cerrados» y en la ficha del candidato). No se borra nada.
+  // Se reabre solo si la persona escribe (webhook), si alguien le escribe, o al reabrir el proceso.
+  // Lo que quede por salir enseguida (el aviso de «no seleccionado») no lo reabre: es automático.
+  if (nuevo === "cierre" || nuevo === "contratado" || anterior === "cierre" || anterior === "contratado") {
+    const cerrar = nuevo === "cierre" || nuevo === "contratado";
+    const { error: eChat } = await admin
+      .from("wa_conversaciones")
+      .update(cerrar ? { estado: "cerrada", no_leidos: 0, requiere_humano: false } : { estado: "abierta" })
+      .eq("proceso_id", id);
+    if (eChat) console.error("[contratacion] no se actualizó el chat del proceso:", eChat.message);
+    // Un chat cerrado no sigue saliendo como «pendiente» (sin la columna de la marca, no pasa nada).
+    if (cerrar) await admin.from("wa_conversaciones").update({ pendiente_at: null, pendiente_por: null }).eq("proceso_id", id);
+  }
   if (nuevo === "contratado") {
     await asegurarAltaContratado(proc);
     await sincronizarConProceso(id, opciones.actor);

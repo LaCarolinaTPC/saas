@@ -26,6 +26,8 @@ const RANGOS: Record<string, [number, number]> = {
   reactivacion_aviso2_horas: [1, 336],
   reactivacion_llamar_horas: [1, 336],
   incomunicado_dias: [1, 60],
+  // 0 = no cerrar los chats por inactividad (30-nov-2026).
+  chat_cierre_inactividad_dias: [0, 365],
   tolerancia_inasistencia_minutos: [0, 240],
   preseleccion_cierre_minutos: [5, 1440],
   reprogramaciones_max: [0, 10],

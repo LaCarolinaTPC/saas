@@ -5,14 +5,14 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   MessageCircle, Search, Send, Loader2, CheckCheck, Check, TriangleAlert,
-  Paperclip, Clock, LayoutTemplate, MessageSquarePlus, FileText, X, Download, PanelRightOpen, PanelRightClose,
+  Paperclip, Clock, LayoutTemplate, Archive, ArchiveRestore, MessageSquarePlus, FileText, X, Download, PanelRightOpen, PanelRightClose,
   UserPlus, Mail, Bot, Hand, ArrowLeft, Flag, PhoneCall, Lightbulb,
 } from "lucide-react";
 import type { ConversacionResumen, MensajeChat } from "@/lib/comunicaciones/data";
 import { leerTranscripcionGuardada } from "@/lib/seleccion/calidad-audio";
 import { LOTE_CONVERSACIONES } from "@/lib/comunicaciones/constantes";
 import {
-  enviarMensaje, vincularProcesoAConversacion, marcarNoLeida, marcarPendiente, enviarBorradorComoPlantilla, descartarBorrador,
+  enviarMensaje, vincularProcesoAConversacion, marcarNoLeida, marcarPendiente, cerrarConversacion, enviarBorradorComoPlantilla, descartarBorrador,
 } from "@/lib/comunicaciones/actions";
 import { alternarAgenteConversacion } from "@/lib/comunicaciones/agente/actions";
 import { fechaRelativa, etiquetaDia, claveDia, horaCorta, iniciales, tonoAvatar, telefonoBonito } from "@/lib/comunicaciones/formato";
@@ -207,6 +207,7 @@ export default function BandejaClient({
   hayMas,
   limite,
   busquedaServidor,
+  soloCerradas = false,
   activa,
   mensajes,
   ficha,
@@ -216,7 +217,9 @@ export default function BandejaClient({
 }: {
   conversaciones: ConversacionResumen[];
   /** Totales de TODAS las conversaciones (la lista trae solo un lote). */
-  totales: { total: number; sinLeer: number; paraHumano: number; pendientes: number };
+  totales: { total: number; sinLeer: number; paraHumano: number; pendientes: number; cerradas?: number };
+  /** La lista trae solo los chats cerrados (?cerrados=1). */
+  soloCerradas?: boolean;
   /** Hay conversaciones más antiguas sin cargar. */
   hayMas: boolean;
   /** Cuántas de las más recientes se cargaron (?n=). */
@@ -255,9 +258,10 @@ export default function BandejaClient({
   const [isPending, startTransition] = useTransition();
   const [busqueda, setBusqueda] = useState(busquedaServidor ?? "");
   /** URL de la bandeja conservando lo cargado (?n=) y la búsqueda (?q=). */
-  const urlBandeja = (c: string | null, cambios: { n?: number; q?: string | null } = {}) => {
+  const urlBandeja = (c: string | null, cambios: { n?: number; q?: string | null; cerrados?: boolean } = {}) => {
     const p = new URLSearchParams();
     if (c) p.set("c", c);
+    if (cambios.cerrados ?? soloCerradas) p.set("cerrados", "1");
     const n = cambios.n ?? limite;
     if (n > LOTE_CONVERSACIONES) p.set("n", String(n));
     const q = cambios.q === undefined ? busquedaServidor : cambios.q;
@@ -640,6 +644,15 @@ export default function BandejaClient({
               />
             </div>
             <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Filtrar conversaciones">
+              {soloCerradas && (
+                <button
+                  onClick={() => router.push(urlBandeja(null, { cerrados: false, n: LOTE_CONVERSACIONES }), { scroll: false })}
+                  className="flex items-center gap-1.5 rounded-full bg-text-primary px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer"
+                  title="Chats de candidatos contratados o con el proceso cerrado. Clic para volver a la bandeja."
+                >
+                  Cerrados <span className="tabular-nums text-white/70">{totales.cerradas ?? 0}</span> ✕
+                </button>
+              )}
               {(
                 [
                   { valor: "todas", etiqueta: "Todas", n: busquedaServidor ? conversaciones.length : totales.total },
@@ -669,6 +682,16 @@ export default function BandejaClient({
                   </button>
                 );
               })}
+              {/* 30-nov-2026: los chats de procesos terminados salen de la bandeja; se ven aquí. */}
+              {!soloCerradas && (totales.cerradas ?? 0) > 0 && (
+                <button
+                  onClick={() => router.push(urlBandeja(null, { cerrados: true, n: LOTE_CONVERSACIONES, q: null }), { scroll: false })}
+                  className="flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-text-secondary hover:bg-slate-200 cursor-pointer"
+                  title="Chats de candidatos contratados o con el proceso cerrado. No salen en la bandeja; se reabren solos si la persona escribe."
+                >
+                  Cerrados <span className="tabular-nums text-text-muted">{totales.cerradas}</span>
+                </button>
+              )}
             </div>
             {/* Con un chat abierto el error sale sobre la caja de texto; sin él, aquí. */}
             {error && !conv && (
@@ -712,14 +735,14 @@ export default function BandejaClient({
                     }}
                     aria-current={seleccionada ? "true" : undefined}
                     className={`group relative flex w-full cursor-pointer items-center gap-3 border-b border-border/60 py-2.5 pl-3 pr-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${
-                      seleccionada ? "bg-primary/5" : "hover:bg-slate-50"
+                      seleccionada ? "bg-primary/5" : c.requiereHumano ? "bg-amber-50/70 hover:bg-amber-50" : "hover:bg-slate-50"
                     }`}
                   >
-                    {/* Barra izquierda: verde = sin leer, ámbar = pendiente, primario = abierta */}
+                    {/* Barra izquierda: naranja gruesa = requiere humano (30-nov-2026), verde = sin leer, ámbar = pendiente, primario = abierta */}
                     <span
                       aria-hidden
-                      className={`absolute inset-y-0 left-0 w-0.5 ${
-                        noLeida ? "bg-emerald-500" : pendiente ? "bg-amber-500" : seleccionada ? "bg-primary" : "bg-transparent"
+                      className={`absolute inset-y-0 left-0 ${c.requiereHumano ? "w-1" : "w-0.5"} ${
+                        c.requiereHumano ? "bg-orange-500" : noLeida ? "bg-emerald-500" : pendiente ? "bg-amber-500" : seleccionada ? "bg-primary" : "bg-transparent"
                       }`}
                     />
                     <span
@@ -771,10 +794,10 @@ export default function BandejaClient({
                           ) : (
                             c.requiereHumano && (
                               <span
-                                className="shrink-0 rounded-full bg-amber-50 px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide text-amber-700"
-                                title="El agente de IA pasó esta conversación a una persona del equipo"
+                                className="flex shrink-0 items-center gap-0.5 rounded-full bg-orange-500 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white"
+                                title="El agente de IA pasó esta conversación a una persona del equipo: hay que atenderla"
                               >
-                                Humano
+                                <Hand className="h-2.5 w-2.5" /> Humano
                               </span>
                             )
                           )}
@@ -971,6 +994,26 @@ export default function BandejaClient({
                     aria-label="Enviar una plantilla"
                   >
                     <LayoutTemplate className="h-3.5 w-3.5" /> <span className="hidden @xl:inline">Plantilla</span>
+                  </button>
+                  {/* 30-nov-2026: cerrar el chat a mano (sale de la bandeja; el historial queda en «Cerrados» y en la ficha). */}
+                  <button
+                    onClick={async () => {
+                      const cerrar = !conv.cerrada;
+                      const r = await cerrarConversacion(conv.id, cerrar);
+                      if (!r.ok) return setError(r.error ?? "No se pudo cambiar el chat.");
+                      if (cerrar) router.push(urlBandeja(null), { scroll: false });
+                      else router.refresh();
+                    }}
+                    className={`${BOTON_HILO} border border-border bg-white text-text-secondary hover:bg-slate-50`}
+                    aria-label={conv.cerrada ? "Reabrir el chat" : "Cerrar el chat"}
+                    title={
+                      conv.cerrada
+                        ? "Vuelve a la bandeja"
+                        : "Sale de la bandeja y queda en «Cerrados» (y en la ficha del candidato, si tiene). No se borra nada; se reabre solo si la persona escribe."
+                    }
+                  >
+                    {conv.cerrada ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}{" "}
+                    <span className="hidden @xl:inline">{conv.cerrada ? "Reabrir" : "Cerrar chat"}</span>
                   </button>
                   <button
                     onClick={(e) => onMarcarNoLeida(e, conv.id)}
