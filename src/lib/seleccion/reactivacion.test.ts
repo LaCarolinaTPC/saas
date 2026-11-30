@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TIEMPOS_REACTIVACION_POR_DEFECTO as T, accionReactivacion, tiemposDesdeAjustes, type ConversacionReactivacion } from "./reactivacion";
+import { TIEMPOS_REACTIVACION_POR_DEFECTO as T, accionReactivacion, desdeReactivable, tiemposDesdeAjustes, type ConversacionReactivacion } from "./reactivacion";
 
 // 10:00 a. m. en Bogotá (UTC-5).
 const AHORA = new Date("2026-11-13T15:00:00Z");
@@ -17,6 +17,7 @@ const conv = (extra: Partial<ConversacionReactivacion> = {}): ConversacionReacti
   procesoEstado: null,
   buscaTrabajo: true,
   esAspirante: true,
+  conPersona: false,
   ...extra,
 });
 
@@ -64,4 +65,20 @@ test("tiempos desde los ajustes, con respaldo por defecto", () => {
   assert.equal(t.aviso1Horas, 12);
   assert.equal(t.incomunicadoDias, 7);
   assert.equal(t.horaDesde, "08:00");
+});
+
+test("no se reactiva un chat que tiene una persona (30-nov-2026)", () => {
+  assert.equal(accionReactivacion(conv({ conPersona: true }), AHORA, T), null);
+  assert.equal(accionReactivacion(conv({ conPersona: true, paso: 1, ultimoPasoAt: haceH(80), ultimoMensajeAt: haceH(80), ultimoEntranteAt: haceH(90) }), AHORA, T), null);
+  // Si responde, la secuencia igual vuelve a cero (para cuando le devuelvan el chat a la IA).
+  assert.equal(accionReactivacion(conv({ conPersona: true, paso: 1, ultimoPasoAt: haceH(5), ultimoEntranteAt: haceH(1) }), AHORA, T), "reiniciar");
+});
+
+test("un chat quieto más que el plazo de «Incomunicado» no empieza la reactivación (30-nov-2026)", () => {
+  // 7 días por defecto: a los 6 días sí, a los 8 ya no.
+  assert.equal(accionReactivacion(conv({ ultimoMensajeAt: haceH(6 * 24), ultimoEntranteAt: haceH(6 * 24 + 1) }), AHORA, T), "aviso1");
+  assert.equal(accionReactivacion(conv({ ultimoMensajeAt: haceH(8 * 24), ultimoEntranteAt: haceH(8 * 24 + 1) }), AHORA, T), null);
+  // La que ya empezó sigue su curso aunque pasen los días.
+  assert.equal(accionReactivacion(conv({ paso: 3, ultimoPasoAt: haceH(9 * 24), ultimoMensajeAt: haceH(10 * 24), ultimoEntranteAt: haceH(10 * 24) }), AHORA, T), "incomunicado");
+  assert.equal(desdeReactivable(AHORA, T).toISOString(), haceH(7 * 24));
 });

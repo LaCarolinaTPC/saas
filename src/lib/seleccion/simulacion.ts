@@ -176,6 +176,7 @@ export function simularSilencio(p: {
         procesoEstado: p.procesoEstado,
         buscaTrabajo: p.buscaTrabajo,
         esAspirante: true,
+        conPersona: false,
       },
       ahora,
       p.tiempos

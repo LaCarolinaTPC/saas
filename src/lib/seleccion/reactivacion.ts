@@ -43,6 +43,8 @@ export interface ConversacionReactivacion {
   buscaTrabajo: boolean;
   /** La conversación pasó por el asistente de selección (hay prefiltro o proceso). */
   esAspirante: boolean;
+  /** La tiene una persona (agente_pausado): la reactivación no le escribe. */
+  conPersona: boolean;
 }
 
 export type AccionReactivacion = "reiniciar" | "aviso1" | "aviso2" | "llamar" | "incomunicado" | null;
@@ -58,10 +60,24 @@ export function respondioDespues(c: Pick<ConversacionReactivacion, "ultimoEntran
   return Number.isFinite(ent) && Number.isFinite(paso) && ent > paso;
 }
 
+/**
+ * Primera fecha que todavía puede empezar la reactivación: un chat sin movimiento
+ * desde antes ya pasó el plazo de «Incomunicado» y no se le escribe (30-nov-2026).
+ */
+export function desdeReactivable(ahora: Date, t: Pick<TiemposReactivacion, "incomunicadoDias">): Date {
+  return new Date(ahora.getTime() - t.incomunicadoDias * 24 * HORA);
+}
+
+function demasiadoViejo(iso: string, ahora: Date, t: Pick<TiemposReactivacion, "incomunicadoDias">): boolean {
+  return ms(iso) < desdeReactivable(ahora, t).getTime();
+}
+
 /** Siguiente acción de la reactivación para esta conversación, o null si no toca nada. */
 export function accionReactivacion(c: ConversacionReactivacion, ahora: Date, t: TiemposReactivacion): AccionReactivacion {
   if (respondioDespues(c)) return "reiniciar";
   if (c.cerrada || !c.esAspirante || !c.buscaTrabajo || c.hojaVidaRecibida) return null;
+  // Una persona lleva el chat (30-nov-2026): ella decide si le escribe.
+  if (c.conPersona) return null;
   // Solo en preselección: más adelante el proceso lo lleva Gestión Humana.
   if (c.procesoEstado && c.procesoEstado !== "pendiente") return null;
 
@@ -72,6 +88,9 @@ export function accionReactivacion(c: ConversacionReactivacion, ahora: Date, t: 
     case 0:
       // 24 h sin respuesta a lo último que le dijimos.
       if (!c.ultimoEsNuestro || !enHora) return null;
+      // Un chat quieto más tiempo que el plazo de «Incomunicado» ya no se reactiva (30-nov-2026):
+      // al publicar la reactivación, los chats viejos de producción no reciben avisos ni se cierran.
+      if (demasiadoViejo(c.ultimoMensajeAt, ahora, t)) return null;
       return transcurrido(c.ultimoMensajeAt) >= t.aviso1Horas * HORA ? "aviso1" : null;
     case 1:
       if (!enHora) return null;

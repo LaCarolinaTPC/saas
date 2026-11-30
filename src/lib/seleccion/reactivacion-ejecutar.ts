@@ -11,7 +11,7 @@ import { CAUSAS_NO_CONTRATO } from "@/lib/contratacion/constants";
 import { primerNombre } from "./mensajes";
 import { leerAjustes, leerMensajes, valoresFijos } from "./servidor";
 import { enviarMensajeSeleccion } from "./envio";
-import { accionReactivacion, tiemposDesdeAjustes, type ConversacionReactivacion } from "./reactivacion";
+import { accionReactivacion, desdeReactivable, tiemposDesdeAjustes, type ConversacionReactivacion } from "./reactivacion";
 import { topeAlcanzado } from "./consumos-servidor";
 import { conversacionesDeLaboratorio } from "./laboratorio-servidor";
 import type { DatosPrefiltro } from "./extraccion";
@@ -34,6 +34,7 @@ export interface ResultadoReactivacion {
 interface Fila {
   id: string;
   estado: string | null;
+  agente_pausado: boolean | null;
   ultimo_mensaje_at: string;
   ultimo_entrante_at: string | null;
   reactivacion_paso: number;
@@ -57,13 +58,18 @@ export async function ejecutarReactivacion(ahora: Date = new Date()): Promise<Re
   const db = createAdminClient();
 
   const limite = new Date(ahora.getTime() - tiempos.aviso1Horas * 3_600_000).toISOString();
+  // Sin empezar, solo los quietos entre 24 h y el plazo de «Incomunicado» (30-nov-2026): los
+  // chats viejos (miles en producción) llenaban el tope de 500 y los nuevos nunca entraban.
+  const desde = desdeReactivable(ahora, tiempos).toISOString();
   const { data, error } = await db
     .from("wa_conversaciones")
     .select(
-      "id, estado, ultimo_mensaje_at, ultimo_entrante_at, reactivacion_paso, reactivacion_ultimo_at, prefiltro, proceso_id, wa_contactos(telefono, nombre), procesos_contratacion(estado, nombre, hoja_vida_recibida_at)"
+      "id, estado, agente_pausado, ultimo_mensaje_at, ultimo_entrante_at, reactivacion_paso, reactivacion_ultimo_at, prefiltro, proceso_id, wa_contactos(telefono, nombre), procesos_contratacion(estado, nombre, hoja_vida_recibida_at)"
     )
     .lt("reactivacion_paso", 4)
-    .or(`reactivacion_paso.gt.0,ultimo_mensaje_at.lte.${limite}`)
+    // Los que tiene una persona no entran: ella decide (vuelven al devolverle el chat a la IA).
+    .eq("agente_pausado", false)
+    .or(`reactivacion_paso.gt.0,and(ultimo_mensaje_at.lte.${limite},ultimo_mensaje_at.gte.${desde})`)
     .order("ultimo_mensaje_at", { ascending: true })
     .limit(500);
   if (error) return { ...r, omitida: `consulta: ${error.message}` };
@@ -88,6 +94,7 @@ export async function ejecutarReactivacion(ahora: Date = new Date()): Promise<Re
       procesoEstado: proceso?.estado ?? null,
       buscaTrabajo: f.prefiltro?.busca_trabajo !== false,
       esAspirante: Boolean(f.prefiltro) || Boolean(f.proceso_id),
+      conPersona: Boolean(f.agente_pausado),
     };
     const accion = accionReactivacion(c, ahora, tiempos);
     if (!accion) continue;
