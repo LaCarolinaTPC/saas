@@ -161,3 +161,46 @@ export function movimientoListo(estado: string | null | undefined, exigir: boole
 /** Mensaje para quien intenta contratar sin cumplir. */
 export const mensajeFaltan = (faltan: readonly string[]): string =>
   `Para contratar falta: ${faltan.join("; ")}. Quien tiene el permiso «contratar con excepción» puede hacerlo con una justificación.`;
+
+/** Días hacia adelante y hacia atrás que se aceptan en la fecha de contratación. */
+export const FECHA_CONTRATO_DIAS_ADELANTE = 60;
+export const FECHA_CONTRATO_DIAS_ATRAS = 365;
+
+/**
+ * La fecha de contratación que se escribe al contratar (pedido de GH del
+ * 1-dic-2026: puede no ser hoy). AAAA-MM-DD, una fecha real, hasta 60 días
+ * adelante y hasta un año atrás. Devuelve el error, o null si sirve.
+ * `correccion`: al corregir la de un proceso ya contratado no hay tope hacia
+ * atrás (puede ser un contrato viejo), pero sí desde el año 2000.
+ */
+export function validarFechaContrato(fecha: string, hoy: string, correccion = false): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
+  const d = m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
+  if (!m || !d || d.toISOString().slice(0, 10) !== fecha) return "La fecha de contratación no es válida.";
+  const dias = Math.round((d.getTime() - Date.parse(`${hoy}T00:00:00Z`)) / 86_400_000);
+  if (dias > FECHA_CONTRATO_DIAS_ADELANTE) return `La fecha de contratación no puede ser más de ${FECHA_CONTRATO_DIAS_ADELANTE} días después de hoy.`;
+  if (correccion) return fecha < "2000-01-01" ? "La fecha de contratación no es válida." : null;
+  if (-dias > FECHA_CONTRATO_DIAS_ATRAS) return "La fecha de contratación no puede ser de hace más de un año.";
+  return null;
+}
+
+/**
+ * Cambio de la fecha de contratación de un proceso que ya está contratado
+ * (pedido de GH del 1-dic-2026): exige la causa, que queda en el historial.
+ * Devuelve el error, null si no hay cambio, o el cambio para registrarlo.
+ */
+export function revisarCambioFechaContrato(
+  p: { estado: string | null; antes: string | null; despues: string | null; motivo: string | null | undefined },
+  hoy: string
+): { error: string } | { antes: string | null; despues: string; motivo: string } | null {
+  if (p.estado !== "contratado") return null;
+  const antes = p.antes || null;
+  const despues = p.despues || null;
+  if (antes === despues) return null;
+  if (!despues) return { error: "Un proceso contratado debe tener fecha de contratación: no se puede dejar vacía." };
+  const mal = validarFechaContrato(despues, hoy, true);
+  if (mal) return { error: mal };
+  const motivo = String(p.motivo ?? "").trim();
+  if (motivo.length < 10) return { error: "El proceso ya está contratado: escriba la causa del cambio de la fecha de contratación (queda en el historial)." };
+  return { antes, despues, motivo: motivo.slice(0, 500) };
+}

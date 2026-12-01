@@ -15,7 +15,8 @@ import {
   FILTRO_APADRINADOS,
   FILTRO_PSICO_INSCRIBIR,
 } from "@/lib/contratacion/constants";
-import { createProceso, updateProceso, updateProcesoEstado, deleteProceso, exportarProcesos, type ProcesoInput } from "@/lib/contratacion/actions";
+import { createProceso, ingresoDeContratado, updateProceso, updateProcesoEstado, deleteProceso, exportarProcesos, type ProcesoInput } from "@/lib/contratacion/actions";
+import type { IngresoContratado } from "@/lib/contratacion/servidor";
 import { toast } from "sonner";
 import { usePermisos } from "@/components/permisos/permisos-provider";
 import { PanelSeleccion } from "@/components/seleccion/panel-seleccion";
@@ -751,12 +752,31 @@ export function ProcesoFormDialog({
     recomendado: proceso?.recomendado ?? null,
     recomendado_por: proceso?.recomendado_por ?? "",
     recomendado_motivo: "",
+    fecha_contrato_motivo: "",
+    actualizar_ingreso: null,
   }));
   const permisos = usePermisos();
   const puedeEditar = permisos("candidatos.editar");
   // «Viene recomendado» lo responde el candidato; solo un administrador lo corrige (21-nov-2026).
   const puedeCorregirRecomendado = permisos("candidatos.padrino_aprobacion");
   const cambiaRecomendado = puedeCorregirRecomendado && (form.recomendado ?? null) !== (proceso?.recomendado ?? null);
+  // 1-dic-2026 (GH): ya contratado, cambiar la fecha de contratación pide la causa (queda en el historial).
+  const cambiaFechaContrato = proceso?.estado === "contratado" && (form.fecha_contrato || "") !== (proceso?.fecha_contrato || "");
+  // Ya contratado, la fecha la cambia solo quien tiene el permiso especial.
+  const fechaContratoBloqueada = proceso?.estado === "contratado" && !permisos("candidatos.cambiar_fecha_contrato");
+  // La fecha de ingreso del conductor o empleado y si viene de GEMA (se pregunta si también se cambia).
+  const [ingreso, setIngreso] = useState<IngresoContratado | null>(null);
+  const procesoId = proceso?.id ?? null;
+  useEffect(() => {
+    if (!cambiaFechaContrato || !procesoId || ingreso) return;
+    let vivo = true;
+    ingresoDeContratado(procesoId)
+      .then((r) => vivo && setIngreso(r))
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, [cambiaFechaContrato, procesoId, ingreso]);
 
   function set<K extends keyof ProcesoInput>(key: K, value: ProcesoInput[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -1111,8 +1131,56 @@ export function ProcesoFormDialog({
                 <input type="date" value={form.fecha_examenes_fase2 ?? ""} onChange={(e) => set("fecha_examenes_fase2", e.target.value)} className={inputCls} />
               </Field>
               <Field label="Fecha de contrato">
-                <input type="date" value={form.fecha_contrato ?? ""} onChange={(e) => set("fecha_contrato", e.target.value)} className={inputCls} />
+                <input
+                  type="date"
+                  value={form.fecha_contrato ?? ""}
+                  onChange={(e) => set("fecha_contrato", e.target.value)}
+                  disabled={fechaContratoBloqueada}
+                  title={fechaContratoBloqueada ? "Ya está contratado: la cambia quien tiene «Selección · cambiar la fecha de contratación»." : undefined}
+                  className={inputCls}
+                />
+                {fechaContratoBloqueada && <p className="mt-1 text-[11px] text-gray-500">Ya contratado: la cambia quien tiene el permiso «cambiar la fecha de contratación».</p>}
               </Field>
+              {cambiaFechaContrato && (
+                <div className="sm:col-span-2 xl:col-span-3 rounded-md border border-amber-200 bg-amber-50 p-2.5">
+                  <Field label="Causa del cambio de la fecha de contratación (queda en el historial)">
+                    <input
+                      type="text"
+                      value={form.fecha_contrato_motivo ?? ""}
+                      onChange={(e) => set("fecha_contrato_motivo", e.target.value)}
+                      placeholder="Por ejemplo: firmó el contrato el lunes, no el día que se registró"
+                      maxLength={500}
+                      className={inputCls}
+                    />
+                  </Field>
+                  <p className="mt-1 text-[11px] text-amber-800">
+                    El proceso ya está contratado: la fecha pasa de {proceso?.fecha_contrato ? fmtDate(proceso.fecha_contrato) : "—"} a{" "}
+                    {form.fecha_contrato ? fmtDate(form.fecha_contrato) : "vacía (no se permite)"}.
+                  </p>
+                  {ingreso && (ingreso.deGema ? (
+                    <p className="mt-2 text-[12px] text-amber-900">
+                      La fecha de ingreso del {ingreso.tipo} ({ingreso.fecha ? fmtDate(ingreso.fecha) : "sin fecha"}) viene de GEMA: si también cambió, corríjala en GEMA y Gestivo la toma en la siguiente sincronización.
+                    </p>
+                  ) : ingreso.fecha !== form.fecha_contrato ? (
+                    <fieldset className="mt-2 text-[12px] text-amber-900">
+                      <legend>
+                        ¿Cambiar también la fecha de {ingreso.campo === "fecha_reingreso" ? "reingreso" : "ingreso"} del {ingreso.tipo} en Gestivo (hoy {ingreso.fecha ? fmtDate(ingreso.fecha) : "sin fecha"})?
+                        {ingreso.tipo === "conductor" && " Es provisional: cuando GEMA lo registre, manda la de GEMA."}
+                      </legend>
+                      <div className="mt-1 flex gap-4">
+                        <label className="flex items-center gap-1">
+                          <input type="radio" name="actualizar_ingreso" checked={form.actualizar_ingreso === true} onChange={() => set("actualizar_ingreso", true)} />
+                          Sí, a {form.fecha_contrato ? fmtDate(form.fecha_contrato) : "la nueva fecha"}
+                        </label>
+                        <label className="flex items-center gap-1">
+                          <input type="radio" name="actualizar_ingreso" checked={form.actualizar_ingreso === false} onChange={() => set("actualizar_ingreso", false)} />
+                          No, dejarla como está
+                        </label>
+                      </div>
+                    </fieldset>
+                  ) : null)}
+                </div>
+              )}
             </div>
           </details>
 

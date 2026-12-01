@@ -18,7 +18,7 @@ import { aprobarContratacion, condicionesDeProceso, type CondicionesProceso } fr
 import { gastoDelMes, type GastoDelMes } from "@/lib/seleccion/consumos-servidor";
 import { marcarTipoContacto, tipoDeContacto, type TipoContacto } from "@/lib/seleccion/laboratorio-servidor";
 import { avisosPendientes, citasDeExamenes, confirmarAviso, descartarAviso, type CitaExamen } from "@/lib/seleccion/laboratorio-lectura";
-import type { EstadoCarpeta } from "@/lib/seleccion/contratacion";
+import { validarFechaContrato, type EstadoCarpeta } from "@/lib/seleccion/contratacion";
 import type { FaseExamen, ResultadoExamen } from "@/lib/seleccion/examenes";
 
 type Resultado = { ok: boolean; error?: string };
@@ -195,8 +195,9 @@ export async function aprobarContratacionFicha(procesoId: string, aprobar: boole
 /**
  * Pasa el proceso a «Contratado». Con las condiciones cumplidas basta poder
  * editar; con `justificacion`, contrata aunque falten (permiso especial).
+ * `fechaContrato` (1-dic-2026): la fecha de contratación, que puede no ser hoy.
  */
-export async function contratarFicha(procesoId: string, justificacion?: string): Promise<Resultado> {
+export async function contratarFicha(procesoId: string, justificacion?: string, fechaContrato?: string): Promise<Resultado> {
   try {
     const perms = await exigirEdicion();
     const j = String(justificacion ?? "").trim();
@@ -204,7 +205,16 @@ export async function contratarFicha(procesoId: string, justificacion?: string):
       if (!tienePermiso(perms, "candidatos.contratar_con_excepcion")) return { ok: false, error: "No tienes permiso para contratar con excepción." };
       if (j.length < 15) return { ok: false, error: "Escriba la justificación de la excepción (al menos una frase)." };
     }
-    await cambiarEstadoProceso(procesoId, "contratado", { actor: actorUsuario(perms), ...(j ? { excepcion: { justificacion: j.slice(0, 1000) } } : {}) });
+    const fecha = String(fechaContrato ?? "").trim();
+    if (fecha) {
+      const mal = validarFechaContrato(fecha, new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date()));
+      if (mal) return { ok: false, error: mal };
+    }
+    await cambiarEstadoProceso(procesoId, "contratado", {
+      actor: actorUsuario(perms),
+      ...(j ? { excepcion: { justificacion: j.slice(0, 1000) } } : {}),
+      ...(fecha ? { fechaContrato: fecha } : {}),
+    });
     refrescar();
     return { ok: true };
   } catch (e) {

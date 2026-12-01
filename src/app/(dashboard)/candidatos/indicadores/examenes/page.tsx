@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { ArrowLeft, Stethoscope } from "lucide-react";
 import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
 import { pantallaExamenes } from "@/lib/seleccion/estadisticas-examenes-servidor";
+import { leerLaboratorios } from "@/lib/seleccion/laboratorios-servidor";
+import { laboratorioCorto } from "@/lib/seleccion/reporte-examenes";
 import type { ConteoFase, FilaCausa } from "@/lib/seleccion/estadisticas-examenes";
 import { BarrasConPorcentaje } from "@/components/graficos/graficos-comunicaciones";
 import { PestanasIndicadores, periodoDeLaUrl } from "../pestanas-indicadores";
@@ -31,9 +33,15 @@ export default async function IndicadoresExamenesPage({ searchParams }: { search
   const sp = await searchParams;
   const anioUrl = Number(primero(sp.anio));
   const anio = Number.isInteger(anioUrl) && anioUrl > 2000 && anioUrl < 2100 ? anioUrl : new Date().getFullYear();
-  const d = await pantallaExamenes(anio);
+  const [d, labsGestivo] = await Promise.all([pantallaExamenes(anio), leerLaboratorios().catch(() => [])]);
   const e = d.estadisticas;
   const t = e.total;
+  // Reporte por periodo: por defecto el mes en curso; los laboratorios de Gestivo y los del registro.
+  const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+  const inicioMes = `${hoy.slice(0, 7)}-01`;
+  const laboratorios = [...new Set([...labsGestivo.map((l) => laboratorioCorto(l.nombre)), ...e.laboratorios.map((l) => laboratorioCorto(l.laboratorio))])]
+    .filter((l): l is string => !!l && l !== "SIN")
+    .sort();
 
   return (
     <div className="mx-auto w-full max-w-6xl p-4 pb-20 sm:p-6 md:pb-6 lg:p-8">
@@ -71,6 +79,38 @@ export default async function IndicadoresExamenesPage({ searchParams }: { search
           </span>
         )}
       </div>
+
+      {/* 1-dic-2026 (GH): para revisar la prefactura de cada laboratorio, por aspirante y por periodo. */}
+      <form action="/api/seleccion/examenes" method="get" className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-border bg-white p-3 text-sm">
+        <div className="min-w-0 basis-full">
+          <p className="font-medium text-text-primary">Reporte por periodo para la prefactura</p>
+          <p className="text-xs text-text-tertiary">
+            Excel con cada aspirante que hizo la fase 1 o la fase 2 en el periodo: laboratorio, fechas, cuándo salió la orden, resultado de cada fase y hasta dónde llegó (en la fase 1, no apto por columna o por sustancias psicoactivas por separado), con un resumen por laboratorio.
+          </p>
+        </div>
+        <label className="flex flex-col gap-1 text-xs text-text-tertiary">
+          Desde
+          <input type="date" name="desde" defaultValue={inicioMes} required className="rounded-lg border border-border px-2 py-1 text-sm text-text-primary" />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-text-tertiary">
+          Hasta
+          <input type="date" name="hasta" defaultValue={hoy} required className="rounded-lg border border-border px-2 py-1 text-sm text-text-primary" />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-text-tertiary">
+          Laboratorio
+          <select name="laboratorio" defaultValue="" className="rounded-lg border border-border px-2 py-1 text-sm text-text-primary">
+            <option value="">Todos</option>
+            {laboratorios.map((l) => (
+              <option key={l} value={l}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="submit" className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-white hover:opacity-90">
+          Descargar Excel
+        </button>
+      </form>
 
       {d.error && <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{d.error}</p>}
 

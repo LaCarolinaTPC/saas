@@ -219,6 +219,67 @@ export async function asegurarAltaContratado(p: {
   }
 }
 
+/**
+ * La fecha de ingreso del conductor o empleado de un proceso contratado y de
+ * quién es (1-dic-2026). GEMA es el dueño del maestro:
+ * - conductor: la ficha que crea Gestivo al contratar nace «solo informativa»
+ *   (provisional) y la fecha es de Gestivo hasta que GEMA lo conoce; desde ahí
+ *   la sincronización la reescribe con la de GEMA. La fecha de reingreso no
+ *   viene de GEMA: si la puso Gestivo al contratar, es de Gestivo.
+ * - empleado: la fila que crea Gestivo no tiene código de GEMA y GEMA no la
+ *   toca; las filas con código de GEMA son de GEMA.
+ * `fechaContrato`: la fecha de contratación actual del proceso (para saber si la
+ * fecha de reingreso la puso Gestivo). null si no hay conductor ni empleado.
+ */
+export interface IngresoContratado {
+  tipo: "conductor" | "empleado";
+  tabla: "conductores" | "employees";
+  campo: "fecha_ingreso" | "fecha_reingreso" | "hire_date";
+  id: string;
+  fecha: string | null;
+  /** La fecha viene de GEMA: se corrige allá, Gestivo no la cambia. */
+  deGema: boolean;
+}
+
+export async function ingresoDelContratado(procesoId: string, fechaContrato: string | null): Promise<IngresoContratado | null> {
+  const admin = createAdminClient();
+  const { data: p } = await admin.from("procesos_contratacion").select("cedula, vacancy_id").eq("id", procesoId).maybeSingle();
+  if (!p?.cedula) return null;
+  let titulo = "";
+  if (p.vacancy_id) {
+    const { data: vac } = await admin.from("vacancies").select("title").eq("id", p.vacancy_id).maybeSingle();
+    titulo = (vac?.title as string | null) ?? "";
+  }
+  const esConductor = titulo.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().includes("conductor");
+  if (esConductor) {
+    const { data: c } = await admin.from("conductores").select("id, fecha_ingreso, fecha_reingreso, solo_informativo").eq("cedula", p.cedula).maybeSingle();
+    if (!c) return null;
+    const base = { tipo: "conductor" as const, tabla: "conductores" as const, id: String(c.id) };
+    if (c.solo_informativo === true) return { ...base, campo: "fecha_ingreso", fecha: (c.fecha_ingreso as string | null) ?? null, deGema: false };
+    if (c.fecha_reingreso && fechaContrato && c.fecha_reingreso === fechaContrato) return { ...base, campo: "fecha_reingreso", fecha: c.fecha_reingreso as string, deGema: false };
+    return { ...base, campo: "fecha_ingreso", fecha: (c.fecha_ingreso as string | null) ?? null, deGema: true };
+  }
+  const { data: filas } = await admin.from("employees").select("id, hire_date, gema_codigo").eq("document_number", p.cedula);
+  const propia = (filas ?? []).find((f) => !f.gema_codigo);
+  const deGema = (filas ?? []).find((f) => !!f.gema_codigo);
+  const fila = propia ?? deGema;
+  if (!fila) return null;
+  return { tipo: "empleado", tabla: "employees", campo: "hire_date", id: String(fila.id), fecha: (fila.hire_date as string | null) ?? null, deGema: !propia };
+}
+
+/** Cambia la fecha de ingreso (solo si es de Gestivo). Devuelve lo que cambió, o null. */
+export async function cambiarIngresoContratado(info: IngresoContratado, fecha: string): Promise<{ antes: string | null; despues: string } | null> {
+  if (info.deGema || info.fecha === fecha) return null;
+  const { error } = await createAdminClient().from(info.tabla).update({ [info.campo]: fecha }).eq("id", info.id);
+  if (error) throw new Error(`No se pudo cambiar la fecha de ingreso: ${error.message}`);
+  try {
+    revalidatePath(info.tipo === "conductor" ? "/conductores" : "/empleados");
+  } catch {
+    // Fuera de una petición de Next (scripts) no hay qué refrescar.
+  }
+  return { antes: info.fecha, despues: fecha };
+}
+
 /** Mensaje claro cuando la base rechaza un segundo proceso abierto con la misma cédula. */
 export function errorDuplicado(error: { code?: string; message: string }, cedula: string): Error {
   if (error.code === "23505" && error.message.includes("uq_procesos_cedula_abierto")) {
@@ -262,6 +323,11 @@ export async function cambiarEstadoProceso(
      * permiso `candidatos.contratar_con_excepcion`; la justificación queda en el historial.
      */
     excepcion?: { justificacion: string };
+    /**
+     * Fecha de contratación (AAAA-MM-DD) al pasar a «Contratado» (1-dic-2026): puede no
+     * ser hoy. Quien llama ya la validó. Sin ella, la que ya tenía el proceso o, si no, hoy.
+     */
+    fechaContrato?: string | null;
   }
 ): Promise<{ cambiado: boolean; anterior: string | null }> {
   if (!PROCESO_ESTADOS.some((e) => e.value === nuevo)) throw new Error("Estado inválido.");
@@ -271,7 +337,7 @@ export async function cambiarEstadoProceso(
   const admin = createAdminClient();
   const { data: actual, error: errLectura } = await admin
     .from("procesos_contratacion")
-    .select("estado, observacion")
+    .select("estado, observacion, fecha_contrato")
     .eq("id", id)
     .maybeSingle();
   if (errLectura) throw new Error(errLectura.message);
@@ -309,6 +375,12 @@ export async function cambiarEstadoProceso(
     causa_no_contrato: nuevo === "cierre" ? causa : null,
     updated_by: opciones.actor.userId,
   };
+  // Al contratar siempre queda la fecha de contratación (con ella se crea el conductor o el empleado).
+  if (nuevo === "contratado") {
+    const previa = (actual as { fecha_contrato?: string | null }).fecha_contrato ?? null;
+    patch.fecha_contrato = opciones.fechaContrato || previa || new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+    if (opciones.fechaContrato && opciones.fechaContrato !== previa) detalle = { ...(detalle ?? {}), fecha_contrato: opciones.fechaContrato };
+  }
   // 27-nov-2026 (pedido de GH): al cerrar, el porqué queda también en la observación (se ve en la
   // lista de Candidatos y en el Excel), sin borrar lo que ya hubiera escrito.
   if (nuevo === "cierre" && causa) {

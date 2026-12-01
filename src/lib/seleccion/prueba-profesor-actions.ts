@@ -24,7 +24,9 @@ import {
   marcarLlegada,
   marcarNoAsistio,
   pedirOtraFecha,
+  propuestaPendiente,
   quitarDisponibilidad,
+  responderPropuesta,
   reprogramarCita,
   reprogramarCitasDelDia,
   vistaCitacion,
@@ -176,7 +178,15 @@ export async function respuestaCitaPrueba(procesoId: string, texto: string): Pro
   const cita = (await citasDeProceso(procesoId))
     .filter((c) => TIPOS_CON_SEGUIMIENTO.includes(c.tipo) && citaVigente(c))
     .sort((x, y) => `${x.fecha} ${x.hora}`.localeCompare(`${y.fecha} ${y.hora}`))[0];
-  if (!cita) return { nota: null };
+  if (!cita) {
+    // Cita propuesta sin confirmar (1-dic-2026): lo mismo que el webhook.
+    const hecho = await responderPropuesta(procesoId, interpretarRespuestaCita(String(texto ?? "").slice(0, 500)), actor);
+    if (hecho === "confirmada") return { nota: "Gestivo: confirmó la cita propuesta: quedó guardada (confirmada) y el proceso pasó a «Citado»." };
+    if (hecho === "otra_fecha") return { nota: "Gestivo: no puede en la fecha propuesta (la cita sigue sin guardarse). El asistente le pregunta por qué y, si no puede, le ofrece solo el siguiente día hábil." };
+    if (hecho === "vencida") return { nota: "Gestivo: la fecha propuesta ya pasó; el asistente le ofrece el siguiente día hábil." };
+    if (hecho === "no_interesa") return { nota: "Gestivo: dijo que ya no le interesa; el chat pasaría a una persona para cerrar por desistimiento." };
+    return { nota: null };
+  }
   const r = interpretarRespuestaCita(String(texto ?? "").slice(0, 500));
   if (r === "confirma" && cita.estado !== "confirmada") {
     await confirmarCita(cita.id, actor);
@@ -211,6 +221,12 @@ export async function respuestaExamenesPrueba(procesoId: string, texto: string):
 export async function citacionAutomaticaPrueba(procesoId: string): Promise<{ citaId: string; texto: string } | null> {
   await exigirPrueba(false);
   await exigirProcesoDePrueba(procesoId);
+  // Desde el 1-dic-2026 Gestivo solo propone la cita: la citación sale sin cita guardada.
+  const prop = await propuestaPendiente(procesoId);
+  if (prop) {
+    const vista = await vistaCitacion(procesoId, { fecha: prop.fecha, hora: prop.hora }).catch(() => null);
+    return vista?.texto ? { citaId: `propuesta-${prop.at}`, texto: vista.texto } : null;
+  }
   const cita = await citaVigenteDeProceso(procesoId);
   if (!cita || cita.creada_por !== ACTOR_SISTEMA.userEmail) return null;
   const vista = await vistaCitacion(procesoId, { fecha: cita.fecha, hora: cita.hora }).catch(() => null);

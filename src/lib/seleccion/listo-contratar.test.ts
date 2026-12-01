@@ -108,3 +108,34 @@ test("listo para contratar: sección del reporte diario", () => {
   assert.match(con.texto, /LISTOS PARA CONTRATAR \(2\)/);
   assert.match(con.texto, /Luis Díaz \(CC 7654321\) · con visto bueno · desde hoy/);
 });
+
+test("fecha de contratación: puede no ser hoy, hasta 60 días adelante y un año atrás (1-dic-2026)", async () => {
+  const { validarFechaContrato } = await import("./contratacion");
+  const hoy = "2026-12-01";
+  assert.equal(validarFechaContrato("2026-12-01", hoy), null);
+  assert.equal(validarFechaContrato("2026-11-24", hoy), null);
+  assert.equal(validarFechaContrato("2026-12-07", hoy), null);
+  assert.equal(validarFechaContrato("2027-01-30", hoy), null);
+  assert.match(validarFechaContrato("2027-02-15", hoy) ?? "", /60 días/);
+  assert.match(validarFechaContrato("2025-11-01", hoy) ?? "", /más de un año/);
+  assert.match(validarFechaContrato("2026-02-30", hoy) ?? "", /no es válida/);
+  assert.match(validarFechaContrato("01/12/2026", hoy) ?? "", /no es válida/);
+});
+
+test("ya contratado: cambiar la fecha de contratación pide la causa (1-dic-2026)", async () => {
+  const { revisarCambioFechaContrato } = await import("./contratacion");
+  const hoy = "2026-12-01";
+  const base = { estado: "contratado", antes: "2026-11-24", despues: "2026-11-20", motivo: "Firmó el contrato el viernes 20" };
+  assert.deepEqual(revisarCambioFechaContrato(base, hoy), { antes: "2026-11-24", despues: "2026-11-20", motivo: "Firmó el contrato el viernes 20" });
+  // Sin causa (o muy corta): no.
+  assert.match((revisarCambioFechaContrato({ ...base, motivo: "" }, hoy) as { error: string }).error, /causa/);
+  assert.match((revisarCambioFechaContrato({ ...base, motivo: "error" }, hoy) as { error: string }).error, /causa/);
+  // Vacía: no.
+  assert.match((revisarCambioFechaContrato({ ...base, despues: null }, hoy) as { error: string }).error, /no se puede dejar vacía/);
+  // Sin cambio, o sin contratar todavía: no pide nada.
+  assert.equal(revisarCambioFechaContrato({ ...base, despues: "2026-11-24", motivo: "" }, hoy), null);
+  assert.equal(revisarCambioFechaContrato({ ...base, estado: "listo_contratar", motivo: "" }, hoy), null);
+  // Corregir un contrato viejo sí se puede (sin el tope de un año); más de 60 días adelante no.
+  assert.equal("error" in (revisarCambioFechaContrato({ ...base, despues: "2024-03-01" }, hoy) ?? {}), false);
+  assert.match((revisarCambioFechaContrato({ ...base, despues: "2027-06-01" }, hoy) as { error: string }).error, /60 días/);
+});

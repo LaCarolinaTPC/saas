@@ -18,8 +18,10 @@ import {
   marcarLlegada,
   marcarNoAsistio,
   pedirOtraFecha,
+  propuestaPendiente,
   quitarDisponibilidad,
   reprogramarCita,
+  responderPropuesta,
   reprogramarCitasDelDia,
   reprogramarPorAsistente,
   vistaCitacion,
@@ -389,10 +391,13 @@ try {
   const pa1 = await crear();
   revisar("si falta el RNMC o el SIMIT no cita solo", (await citarAutomaticamente(pa1, { faltaRnmc: true })) === null && (await vigente(pa1)) === null);
   const auto = await citarAutomaticamente(pa1);
-  revisar("cita solo al siguiente cupo y pasa a «Citado»", !!auto?.ok && (await proceso(pa1)).estado === "citado" && !!(await vigente(pa1)), auto);
-  const va = await vigente(pa1);
-  revisar("el cupo es un día con prueba, a su hora", !!va && horaDelDia(va.fecha, a, []) === hhmm(va.hora), va);
-  revisar("y nunca es hoy: desde mañana (27-nov-2026)", !!va && va.fecha > new Date(Date.now() - 5 * 3_600_000).toISOString().slice(0, 10), va?.fecha);
+  // Desde el 1-dic-2026 solo propone: la cita se guarda cuando el aspirante confirme.
+  revisar("propone el siguiente cupo sin guardar la cita ni pasar a «Citado»", !!auto?.ok && (await proceso(pa1)).estado === "antecedentes" && !(await vigente(pa1)), auto);
+  const prAuto = await propuestaPendiente(pa1);
+  revisar("el cupo es un día con prueba, a su hora", !!prAuto && horaDelDia(prAuto.fecha, a, []) === prAuto.hora, prAuto);
+  revisar("y nunca es hoy: desde mañana (27-nov-2026)", !!prAuto && prAuto.fecha > new Date(Date.now() - 5 * 3_600_000).toISOString().slice(0, 10), prAuto?.fecha);
+  revisar("si ya tiene una propuesta no propone otra", (await citarAutomaticamente(pa1)) === null);
+  revisar("«Sí, voy» la guarda confirmada y pasa a «Citado»", (await responderPropuesta(pa1, "confirma", actor)) === "confirmada" && (await vigente(pa1))?.estado === "confirmada" && (await proceso(pa1)).estado === "citado");
   revisar("si ya tiene cita no cita otra vez", (await citarAutomaticamente(pa1)) === null);
   revisar("no cita solo a quien ya pasó la prueba", (await citarAutomaticamente(enEscuela)) === null);
 

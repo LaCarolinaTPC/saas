@@ -11,7 +11,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { enviarPlantilla, enviarTexto, renderizarPlantilla } from "@/lib/comunicaciones/whatsapp";
 import { registrarSaliente } from "@/lib/comunicaciones/registro";
 import { ventanaAbierta } from "@/lib/comunicaciones/seguimiento";
-import { parametrosPlantilla, renderizarConLineas as renderizarMensaje, type MensajeSeleccion } from "./mensajes";
+import { agregarNota, parametrosPlantilla, renderizarConLineas as renderizarMensaje, type MensajeSeleccion } from "./mensajes";
 
 export const FIRMA_SELECCION = "Selección automática";
 
@@ -31,7 +31,7 @@ export function prepararMensaje(m: MensajeSeleccion, valores: Record<string, str
   const base = renderizarMensaje(m.texto, valores);
   const aprobada = m.plantilla_nombre && m.plantilla_estado === "APPROVED" ? m.plantilla_nombre : null;
   const parametros = aprobada ? parametrosPlantilla(m.plantilla_variables, valores) : null;
-  return { texto: nota ? `${base} ${nota}` : base, aprobada, parametros };
+  return { texto: agregarNota(base, nota), aprobada, parametros };
 }
 
 /** El texto ajustado a mano, si sirve (entre 10 y 1.500 caracteres); null si no. */

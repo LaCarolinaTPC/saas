@@ -368,7 +368,7 @@ test("selección: recomendado, ciudad, edad, cédula y autorización, experienci
   assert.ok(s.includes("pídeselo primero (o la foto del otro lado) y la autorización en el mensaje siguiente"));
   assert.ok(s.includes("No preguntes el nombre"));
   assert.ok(s.includes("pide la fecha de nacimiento"));
-  assert.ok(s.includes("Orden: primero la ciudad (o si puede trasladarse y cuándo estaría en la ciudad), después la edad, después la cédula con el primer apellido y la fecha de expedición (o la foto por ambos lados), enseguida si viene recomendado y después la autorización"));
+  assert.ok(s.includes("Orden: primero la ciudad (y, si vive fuera, que acepte trasladarse por su cuenta y cuándo estaría en la ciudad), después la edad, después la cédula con el primer apellido y la fecha de expedición (o la foto por ambos lados), enseguida si viene recomendado y después la autorización"));
   assert.ok(!s.includes("incluidos su nombre completo y su cédula"));
   // El recordatorio no activa la red de seguridad (no repite el texto legal).
   const recordatorio = "Recuerda responderme la autorización que te envié arriba para poder revisar tus requisitos.";
@@ -614,6 +614,47 @@ test("cita: la marca de reprogramar se quita del mensaje y trae el día; las reg
   assert.doesNotMatch(s4, /zapatos cerrados/);
   // Sin cita, nada de esto.
   assert.doesNotMatch(construirSistema("", null, new Date("2026-11-18T15:00:00Z"), base), /Cita a la prueba de manejo/);
+});
+
+test("cita propuesta (GH, 1-dic-2026): no está guardada; la marca con la fecha propuesta la guarda; traslado por su cuenta", () => {
+  const base = reglasSeleccion(CONFIG_POR_DEFECTO, "");
+  const propuesta = {
+    fecha: "jueves 3 de diciembre",
+    hora: "1:00 p. m.",
+    direccion: "Calle 1",
+    confirmada: false,
+    pideOtraFecha: false,
+    noAsistio: false,
+    opciones: [{ fecha: "2026-12-04", texto: "viernes 4 de diciembre", hora: "1:00 p. m." }],
+    puedeReprogramar: true,
+    propuesta: true,
+    fechaIso: "2026-12-03",
+  };
+  const ahora = new Date("2026-12-01T15:00:00Z");
+  const s = construirSistema("", null, ahora, { ...base, cita: propuesta });
+  assert.match(s, /Cita propuesta a la prueba de manejo \(sin confirmar\)/);
+  assert.match(s, /La cita no queda guardada hasta que confirme/);
+  assert.match(s, /\[\[REPROGRAMAR:2026-12-03\]\]/);
+  assert.match(s, /\[\[REPROGRAMAR:2026-12-04\]\]/);
+  assert.match(s, /vive en otra ciudad y no puede trasladarse, no le ofrezcas otra fecha/);
+  assert.doesNotMatch(s, /Esta persona está citada/);
+  assert.doesNotMatch(s, /corre completamente por su cuenta: la empresa no tiene nada que ver/);
+  // Vencida: solo el siguiente día.
+  const v = construirSistema("", null, ahora, { ...base, cita: { ...propuesta, propuestaVencida: true } });
+  assert.match(v, /esa fecha ya pasó sin que confirmara/);
+  assert.doesNotMatch(v, /\[\[REPROGRAMAR:2026-12-03\]\]/);
+  // Vive fuera y se traslada: se le dice que corre por su cuenta (también con la cita ya guardada).
+  const t = construirSistema("", null, ahora, { ...base, cita: { ...propuesta, trasladoPorSuCuenta: true } });
+  assert.match(t, /el traslado es decisión suya y corre completamente por su cuenta: la empresa no tiene nada que ver/);
+  const tc = construirSistema("", null, ahora, { ...base, cita: { ...propuesta, propuesta: false, confirmada: true, trasladoPorSuCuenta: true } });
+  assert.match(tc, /Esta persona está citada/);
+  assert.match(tc, /no cubre ni ayuda con transporte, pasajes, alojamiento, alimentación/);
+  // Vive fuera y no ha aceptado trasladarse por su cuenta: eso primero, sin pedir nada más.
+  const e = construirSistema("", null, ahora, { ...base, esperaTraslado: "Valledupar" });
+  assert.match(e, /Traslado por su cuenta \(antes que todo lo demás\)/);
+  assert.match(e, /vive en Valledupar .*todavía no ha aceptado trasladarse por su cuenta/);
+  assert.match(e, /ni si viene recomendado, ni la autorización/);
+  assert.doesNotMatch(construirSistema("", null, ahora, base), /antes que todo lo demás/);
 });
 
 test("bienvenida: el saludo del catálogo va en la primera respuesta, con sus saltos de línea y el nombre", () => {

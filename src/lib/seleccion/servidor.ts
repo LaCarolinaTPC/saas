@@ -574,6 +574,10 @@ export async function marcarListoParaCitar(procesoId: string, datos?: DatosPrefi
   // Trabajó antes en la empresa: lo revisa una persona (lista «Reingresos por revisar»).
   if (p.reingreso) return false;
   if ((p.preseleccion as ResultadoPreseleccionGuardado | null)?.global === "no_cumple") return false;
+  // Vive fuera y todavía no se sabe si se traslada (residencia sin verde): no se cita
+  // hasta que lo responda (GH, 1-dic-2026). Con Croma pausado esto antes pasaba de largo.
+  const residencia = (p.preseleccion as ResultadoPreseleccionGuardado | null)?.residencia;
+  if (residencia && residencia.color !== "verde") return false;
   const { data: conv } = await db
     .from("wa_conversaciones")
     .select("id, prefiltro")

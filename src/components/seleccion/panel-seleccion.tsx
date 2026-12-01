@@ -85,6 +85,8 @@ function describirEvento(e: EventoProcesoVista): string {
         return `${label(e.estado_anterior)} → ${label(e.estado_nuevo)} · dejó de estar listo para contratar${falta ? `: falta ${falta}` : ""}`;
       }
       return `${label(e.estado_anterior)} → ${label(e.estado_nuevo)}${e.causa ? ` (${e.causa})` : ""}${e.detalle?.falta_simit ? " · sin el SIMIT (Croma no respondió): revisarlo a mano" : ""}${
+        typeof e.detalle?.fecha_contrato === "string" ? ` · fecha de contratación ${fechaEnTexto(e.detalle.fecha_contrato)}` : ""
+      }${
         e.detalle?.contratado_con_excepcion
           ? ` · contratado con excepción: ${String(e.detalle.justificacion ?? "")}${
               Array.isArray(e.detalle.faltaban) && e.detalle.faltaban.length ? ` · faltaba: ${(e.detalle.faltaban as unknown[]).map(String).join("; ")}` : ""
@@ -147,6 +149,22 @@ function describirEvento(e: EventoProcesoVista): string {
       if (e.detalle?.certificado_banco === "sin_respuesta") return "No envió el certificado bancario tras los recordatorios: el chat quedó para una persona";
       if (e.detalle?.banco_cuenta) return e.detalle.banco_cuenta === "si" ? "Dijo que tiene cuenta en el Banco de Bogotá: se le pidió el certificado bancario" : "Dijo que no tiene cuenta en el Banco de Bogotá: se le envió la carta para abrirla";
       if (e.detalle && "rutas_declaradas" in e.detalle) return `Dijo que lleva ${Number(e.detalle.rutas_declaradas) >= 99 ? "todas las" : String(e.detalle.rutas_declaradas)} rutas aprendidas`;
+      if (e.detalle?.fecha_contrato_cambiada) {
+        const c = e.detalle.fecha_contrato_cambiada as {
+          antes?: string | null;
+          despues?: string;
+          motivo?: string;
+          ingreso?: { tipo?: string; de_gema?: boolean; cambiada?: boolean } | null;
+        };
+        const ing = c.ingreso
+          ? c.ingreso.de_gema
+            ? ` · la fecha de ingreso del ${c.ingreso.tipo} viene de GEMA (se corrige allá)`
+            : c.ingreso.cambiada
+              ? ` · también se cambió la fecha de ingreso del ${c.ingreso.tipo}`
+              : ` · la fecha de ingreso del ${c.ingreso.tipo} se dejó como estaba`
+          : "";
+        return `Cambió la fecha de contratación (ya contratado): ${c.antes ? fechaEnTexto(c.antes) : "sin fecha"} → ${c.despues ? fechaEnTexto(c.despues) : "—"} · causa: ${String(c.motivo ?? "")}${ing}`;
+      }
       const campos = e.detalle?.campos as string[] | undefined;
       if (campos?.length) return `Editó: ${campos.join(", ").replace(/_/g, " ")}`;
       if (e.detalle?.simit != null) return `SIMIT consultado: $${Number(e.detalle.simit).toLocaleString("es-CO")}`;
@@ -252,7 +270,13 @@ function describirCita(d: Record<string, unknown>): string {
   const envio = ENVIO[String(d.envio ?? "")] ?? "";
   switch (d.accion) {
     case "citado":
-      return `Citado a la prueba de manejo: ${cuando}${envio}`;
+      return d.confirmo ? `Confirmó la cita propuesta: citado a la prueba de manejo el ${cuando}` : `Citado a la prueba de manejo: ${cuando}${envio}`;
+    case "propuesta":
+      return `Se le propuso la prueba de manejo el ${cuando}: la cita se guarda cuando confirme${envio}`;
+    case "propuesta_otra_fecha":
+      return `No puede en la fecha propuesta (${cuando})`;
+    case "propuesta_sin_respuesta":
+      return `No ha confirmado la cita propuesta (${cuando}): llamar`;
     case "reprogramada":
       return `Cita reprogramada por ${d.por === "empresa" ? "la empresa" : "el aspirante"}: ${cuando}${envio}`;
     case "confirmada":

@@ -28,7 +28,7 @@ export interface PantallaExamenes {
 }
 
 /** El histórico cargado del Excel en ese rango de fechas de la fase 1. */
-async function leerHistorico(desde: string, hasta: string): Promise<{ filas: FilaExamen[]; disponible: boolean }> {
+export async function leerHistorico(desde: string, hasta: string): Promise<{ filas: FilaExamen[]; disponible: boolean }> {
   const db = createAdminClient();
   const filas: FilaExamen[] = [];
   for (let desdeFila = 0; ; desdeFila += 1000) {

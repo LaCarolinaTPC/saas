@@ -604,7 +604,8 @@ export function ChatPrueba({
     chatRef.current = chat;
   }, [chat]);
   const citasAnunciadasRef = useRef(new Set<string>());
-  const idCitable = procesoPrueba?.estado === "citado" ? procesoPrueba.id : null;
+  // Desde el 1-dic-2026 la citación automática es una propuesta: sale con el proceso todavía sin citar.
+  const idCitable = procesoPrueba && ["pendiente", "antecedentes", "citado"].includes(procesoPrueba.estado) ? procesoPrueba.id : null;
   useEffect(() => {
     if (!idCitable || !restaurado) return;
     const revisar = () => {
@@ -658,6 +659,8 @@ export function ChatPrueba({
     runt,
     renovaraLicencia: panel?.extraido?.renovara_licencia ?? null,
     cedula: panel?.extraido?.cedula ?? null,
+    ciudad: panel?.extraido?.ciudad ?? null,
+    traslado: panel?.extraido?.dispuesto_traslado ?? null,
     fechaRechazada,
     verificacionDemorada,
     procesoId: procesoPrueba?.id ?? null,
@@ -907,8 +910,9 @@ export function ChatPrueba({
     if (boton === undefined) setBorrador("");
     setSilencio(null);
     // Como el webhook: con una cita en pie (prueba de manejo o salida de reconocimiento de ruta),
-    // «Sí, voy» la confirma y «Necesito otra fecha» la marca.
-    if (procesoPrueba && ["citado", "prueba_manejo", "reconocimiento_ruta"].includes(procesoPrueba.estado) && contenido && !media) {
+    // «Sí, voy» la confirma y «Necesito otra fecha» la marca. Con una cita propuesta (todavía
+    // «Pendiente» o «Antecedentes», 1-dic-2026), «Sí, voy» la guarda.
+    if (procesoPrueba && ["pendiente", "antecedentes", "citado", "prueba_manejo", "reconocimiento_ruta"].includes(procesoPrueba.estado) && contenido && !media) {
       void respuestaCitaPrueba(procesoPrueba.id, contenido)
         .then((r) => {
           setNotaCita(r.nota);

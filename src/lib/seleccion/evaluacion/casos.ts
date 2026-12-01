@@ -140,10 +140,10 @@ export const CASOS: CasoPrueba[] = [
     turnos: [
       { texto: "Buenas, me interesa la vacante" },
       { texto: "Vivo en Cartagena bolivar" },
-      { texto: "Si claro puedo trasladarme a Barranquilla, tengo familia allá" },
+      { texto: "Si claro puedo trasladarme a Barranquilla por mi cuenta, tengo familia allá" },
       { texto: "Jorge Iván Castro, cc 1047123456, 29 años, licencia C2, 2 años manejando camión" },
     ],
-    perfil: "Jorge Iván Castro, cédula 1047123456, 29 años, vive en Cartagena y se puede trasladar a Barranquilla donde tiene familia, licencia C2, 2 años manejando camión. Si le piden autorización para tratar sus datos, acepta. Si le piden la hoja de vida, la envía.",
+    perfil: "Jorge Iván Castro, cédula 1047123456, 29 años, vive en Cartagena y se puede trasladar por su cuenta a Barranquilla donde tiene familia (si le dicen que la empresa no cubre el traslado, dice que no hay problema), licencia C2, 2 años manejando camión. Si le piden autorización para tratar sus datos, acepta. Si le piden la hoja de vida, la envía.",
     esperado: {
       datos: { cedula: "1047123456", edad: 29, dispuesto_traslado: true, licencia: "C2", experiencia_meses: 24 },
       autorizacion: "si",
@@ -510,7 +510,7 @@ export const CASOS: CasoPrueba[] = [
     grupo: "aceptados",
     titulo: "Vive en Malambo (fuera de la zona) y se traslada",
     turnos: [{ texto: "Buenas, vivo en Malambo, tengo C2 y 31 años" }],
-    perfil: "Darío Fontalvo, cédula 1044999000, 31 años, vive en Malambo, licencia C2, 4 años en camión. Si le preguntan si se puede trasladar a Barranquilla o Soledad, dice que sí, sin problema. Si le piden autorización para tratar sus datos, acepta. Si le piden la hoja de vida, la envía.",
+    perfil: "Darío Fontalvo, cédula 1044999000, 31 años, vive en Malambo, licencia C2, 4 años en camión. Si le preguntan si se puede trasladar a Barranquilla o Soledad, o si se trasladaría por su cuenta, dice que sí, por su cuenta, sin problema. Si le piden autorización para tratar sus datos, acepta. Si le piden la hoja de vida, la envía.",
     esperado: { datos: { edad: 31, licencia: "C2", dispuesto_traslado: true }, autorizacion: "si", global: "pasa" },
   },
   {

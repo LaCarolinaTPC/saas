@@ -5,6 +5,7 @@
  */
 import { examenDeConversacion, citaDeConversacion, reprogramarPorAsistente } from "@/lib/seleccion/agenda-servidor";
 import { ACTOR_AGENTE } from "@/lib/contratacion/servidor";
+import { trasladoSinResponder } from "@/lib/seleccion/preseleccion";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enviarBotones, enviarTexto, MAX_CUERPO_BOTONES } from "../whatsapp";
 import { registrarSaliente } from "../registro";
@@ -193,6 +194,16 @@ async function historialConLecturas(conversacionId: string, limite: number): Pro
     // Los stickers no importan; el resto sin copia local no se tiene.
     sinArchivo: m.direccion === "entrante" && !!m.media_tipo && m.media_tipo !== "sticker" && !m.media_path,
   }));
+}
+
+/**
+ * Vive fuera y todavía no aceptó trasladarse por su cuenta, según lo leído del
+ * chat hasta el mensaje anterior (GH, 1-dic-2026): la ciudad, o null.
+ */
+async function trasladoSinResponderDeConversacion(conversacionId: string, ciudades: string[]): Promise<string | null> {
+  const { data } = await createAdminClient().from("wa_conversaciones").select("prefiltro").eq("id", conversacionId).maybeSingle();
+  const p = data?.prefiltro as { ciudad?: string | null; dispuesto_traslado?: boolean | null } | null;
+  return trasladoSinResponder(p?.ciudad, p?.dispuesto_traslado, ciudades);
 }
 
 /** ¿La persona ya autorizó el tratamiento de datos, según lo leído del chat? */
@@ -499,6 +510,7 @@ export async function responderConAgente(
       ),
       autorizada,
       cita,
+      esperaTraslado: sigue ? await trasladoSinResponderDeConversacion(conversacionId, ctx?.requisitos?.ciudades ?? []).catch(() => null) : null,
       regreso,
       correoPsico,
       pedirLicencia,

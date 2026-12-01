@@ -113,6 +113,8 @@ export const MODULOS: ModuloDef[] = [
       { clave: "decidir_antecedentes", etiqueta: "Selección · aprobar o rechazar a un aspirante con hallazgos de antecedentes", nivel: "especial" },
       { clave: "aprobar_contratacion", etiqueta: "Selección · dar el visto bueno para contratar (directora)", nivel: "especial" },
       { clave: "contratar_con_excepcion", etiqueta: "Selección · contratar aunque falten condiciones, con justificación", nivel: "especial" },
+      // 1-dic-2026 (GH): ya contratado, cambiar la fecha de contratación (con la causa).
+      { clave: "cambiar_fecha_contrato", etiqueta: "Selección · cambiar la fecha de contratación de alguien ya contratado, con la causa", nivel: "especial" },
     ],
     funciones: [
       { clave: "padrino_consulta", vieja: "padrino_consulta", etiqueta: "Plan Padrino · consulta (ver referidos, validaciones y bitácora; necesaria para entrar)", rutas: ["/candidatos/plan-padrino"], inicio: "/candidatos/plan-padrino", sensible: true },
