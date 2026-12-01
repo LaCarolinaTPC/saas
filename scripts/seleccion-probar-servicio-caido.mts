@@ -134,6 +134,8 @@ async function estado(id: string) {
     p,
     consultas: (v ?? []) as { fuente: string; estado: string; proveedor: string }[],
     citas: citas ?? [],
+    // Desde el 1-dic-2026 la cita automática es una propuesta: la cita se guarda cuando confirma.
+    propuesta: eventos.some((d) => d.accion === "propuesta"),
     listo: eventos.some((d) => d.listo_para_citar === true),
     revision: eventos.some((d) => Boolean(d.revision_antecedentes) || d.tipo === "revision_antecedentes" || Boolean(d.propone_cierre)),
     manuales: eventos.filter((d) => d.revision_manual).length,
@@ -152,9 +154,9 @@ try {
   revisar("Croma respondió las demás fuentes y el RNMC quedó en error", ultima(e.consultas, "rnmc")?.estado === "error" && ultima(e.consultas, "policia")?.estado === "ok", e.consultas);
   if (rnmcObligatorio) {
     revisar("con el RNMC obligatorio, no queda «Listo para citar»", !e.listo);
-    revisar("y no se cita solo", e.citas.length === 0, e.citas);
+    revisar("y no se cita solo", e.citas.length === 0 && !e.propuesta, e.citas);
   } else {
-    revisar("con el RNMC opcional, queda listo pero sin citar solo (falta el RNMC)", e.listo && e.citas.length === 0, e);
+    revisar("con el RNMC opcional, queda listo pero sin citar solo (falta el RNMC)", e.listo && e.citas.length === 0 && !e.propuesta, e);
   }
   const ev1 = await evaluarAntecedentesProceso(uno.id);
   revisar("las reglas no lo dejan pasar como limpio mientras falta el RNMC", rnmcObligatorio ? !ev1?.permite : (ev1?.faltan ?? []).includes("rnmc"), ev1);
@@ -166,30 +168,30 @@ try {
   const ev1b = await evaluarAntecedentesProceso(uno.id);
   revisar("las reglas ya lo dejan pasar, sin nada pendiente", ev1b?.permite && !(ev1b.faltan ?? []).length, ev1b);
   revisar("queda «Listo para citar»", e.listo);
-  if (citaAutomatica) revisar("y se cita solo, como si Croma hubiera respondido", e.citas.length === 1 && e.p?.estado === "citado", { estado: e.p?.estado, citas: e.citas });
+  if (citaAutomatica) revisar("y se le propone la cita solo, como si Croma hubiera respondido (se guarda cuando confirme)", e.propuesta && e.citas.length === 0 && e.p?.estado === "antecedentes", { estado: e.p?.estado, citas: e.citas });
 
   // ── 2 ────────────────────────────────────────────────────────────────────
   titulo("2. Croma no responde ningún antecedente y se revisan los cuatro a mano");
   const dos = await crear({ ...ESCENARIO_BASE, policia: "error", procuraduria: "error", contraloria: "error", rnmc: "error" });
   e = await estado(dos.id);
-  revisar("no avanza ni se cita solo", !e.listo && e.citas.length === 0, e);
+  revisar("no avanza ni se cita solo", !e.listo && e.citas.length === 0 && !e.propuesta, e);
   for (const f of ["policia", "procuraduria", "contraloria"] as const) {
     const r = await manual(dos.id, f, { hallazgo: false });
     revisar(`${f} revisado a mano`, r.ok, r);
     e = await estado(dos.id);
-    revisar(`con ${f} revisado y el RNMC todavía sin respuesta, sigue sin citarse`, e.citas.length === 0, e.citas);
+    revisar(`con ${f} revisado y el RNMC todavía sin respuesta, sigue sin citarse`, e.citas.length === 0 && !e.propuesta, e.citas);
   }
   await manual(dos.id, "rnmc", { hallazgo: false });
   e = await estado(dos.id);
   revisar("con las cuatro revisadas, queda «Listo para citar»", e.listo);
-  if (citaAutomatica) revisar("y se cita solo", e.citas.length === 1, e.citas);
+  if (citaAutomatica) revisar("y se le propone la cita solo", e.propuesta && e.citas.length === 0, e.citas);
 
   // ── 3 ────────────────────────────────────────────────────────────────────
   titulo("3. Croma no responde el RUNT ni el SIMIT; licencia y SIMIT a mano");
   const tres = await crear({ ...ESCENARIO_BASE, runt: "error", simit: "error" });
   e = await estado(tres.id);
   revisar("sin RUNT la licencia no queda verificada", !e.p?.licencia_verificada_runt, e.p);
-  revisar("no se cita solo", e.citas.length === 0, e.citas);
+  revisar("no se cita solo", e.citas.length === 0 && !e.propuesta, e.citas);
   const rSimit = await manual(tres.id, "simit", { hallazgo: false, valor: 0 });
   revisar("SIMIT a mano en $0", rSimit.ok, rSimit);
   const rRunt = await manual(tres.id, "runt", { hallazgo: false, licencia: { categoria: "C2", vence: "2030-12-31", restricciones: "" } });
@@ -205,7 +207,7 @@ try {
   e = await estado(tres.id);
   revisar("con el siguiente paso se consultan los antecedentes (no repite RUNT ni SIMIT)", ultima(e.consultas, "policia")?.estado === "ok" && ultima(e.consultas, "runt")?.proveedor === "manual", e.consultas);
   revisar("queda «Listo para citar»", e.listo);
-  if (citaAutomatica) revisar("y se cita solo", e.citas.length === 1, e.citas);
+  if (citaAutomatica) revisar("y se le propone la cita solo", e.propuesta && e.citas.length === 0, e.citas);
 
   // ── 4 ────────────────────────────────────────────────────────────────────
   titulo("4. RNMC revisado a mano CON hallazgo");

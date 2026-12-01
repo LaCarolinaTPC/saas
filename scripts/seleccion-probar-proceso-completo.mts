@@ -15,7 +15,7 @@
 //   npx tsx --env-file=.env.local --tsconfig tsconfig.json scripts/seleccion-probar-proceso-completo.mts
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { cambiarEstadoProceso, type ActorProceso } from "@/lib/contratacion/servidor";
+import { cambiarEstadoProceso, cambiarIngresoContratado, ingresoDelContratado, type ActorProceso } from "@/lib/contratacion/servidor";
 import { siguienteDiaHabil } from "@/lib/seleccion/agenda";
 import { citarProceso } from "@/lib/seleccion/agenda-servidor";
 import { enviarAExamenes, registrarClase, registrarPrueba } from "@/lib/seleccion/profesor-servidor";
@@ -298,9 +298,37 @@ try {
   await aprobarContratacion(A.id, true, actor);
   cond = await condicionesDeProceso(A.id);
   revisar("con la carpeta validada y el visto bueno: se puede contratar", cond.ok, cond.faltan);
-  await cambiarEstadoProceso(A.id, "contratado", { actor });
+  // 1-dic-2026: la fecha de contratación puede no ser hoy (la elige quien contrata).
+  const fechaContrato = "2026-11-24";
+  await cambiarEstadoProceso(A.id, "contratado", { actor, fechaContrato });
   revisar("A: CONTRATADO", (await proceso(A.id)).estado === "contratado");
-  revisar("se creó su registro de empleado", ((await db.from("employees").select("id").eq("document_number", A.cedula)).data ?? []).length === 1);
+  revisar("con la fecha de contratación elegida (no la de hoy)", (await proceso(A.id)).fecha_contrato === fechaContrato, (await proceso(A.id)).fecha_contrato);
+  const emp = (await db.from("employees").select("id, hire_date").eq("document_number", A.cedula)).data ?? [];
+  revisar("se creó su registro de empleado", emp.length === 1);
+  revisar("y su fecha de ingreso es la de contratación", emp[0]?.hire_date === fechaContrato, emp[0]?.hire_date);
+  // Ya contratado, cambiar la fecha: la de ingreso solo se toca si es de Gestivo (la de GEMA se corrige en GEMA).
+  const ingA = await ingresoDelContratado(A.id, fechaContrato);
+  revisar("su fecha de ingreso es de Gestivo (empleado creado al contratar, sin código de GEMA)", ingA?.tipo === "empleado" && ingA.deGema === false && ingA.fecha === fechaContrato, ingA);
+  const camA = ingA ? await cambiarIngresoContratado(ingA, "2026-11-20") : null;
+  revisar("se puede cambiar también la fecha de ingreso del empleado", camA?.despues === "2026-11-20" && (await db.from("employees").select("hire_date").eq("id", ingA!.id).single()).data?.hire_date === "2026-11-20", camA);
+  await db.from("employees").update({ gema_codigo: `PRUEBA${A.cedula}` }).eq("id", ingA!.id);
+  const ingGema = await ingresoDelContratado(A.id, fechaContrato);
+  revisar("si es de GEMA (tiene código de GEMA), se avisa y Gestivo no la cambia", ingGema?.deGema === true && (await cambiarIngresoContratado(ingGema, "2026-11-18")) === null, ingGema);
+  // Conductor: la ficha provisional es de Gestivo; cuando GEMA la conoce, manda GEMA.
+  const { data: vacCond } = await db.from("vacancies").select("id").ilike("title", "%conductor%").limit(1).maybeSingle();
+  if (vacCond) {
+    const C = await crear("PRUEBA CONDUCTOR CONTRATADO", { vacancy_id: vacCond.id });
+    await cambiarEstadoProceso(C.id, "contratado", { actor, fechaContrato, excepcion: { justificacion: "Batería: prueba de la fecha de ingreso del conductor" } });
+    const ingC = await ingresoDelContratado(C.id, fechaContrato);
+    revisar("conductor recién contratado: ficha provisional, fecha de Gestivo", ingC?.tipo === "conductor" && ingC.campo === "fecha_ingreso" && ingC.deGema === false && ingC.fecha === fechaContrato, ingC);
+    const camC = ingC ? await cambiarIngresoContratado(ingC, "2026-11-21") : null;
+    revisar("se puede cambiar su fecha de ingreso", camC?.despues === "2026-11-21", camC);
+    await db.from("conductores").update({ solo_informativo: false }).eq("cedula", C.cedula);
+    const ingC2 = await ingresoDelContratado(C.id, fechaContrato);
+    revisar("cuando GEMA ya lo conoce, la fecha de ingreso es de GEMA (no se cambia)", ingC2?.deGema === true, ingC2);
+  } else {
+    console.log("  · sin vacante de conductor en esta base: no se prueba el conductor");
+  }
   revisar("contratado: ya no se reprograma la psicotécnica", !(await reprogramarPsico(A.id, "no_presento", actor)).ok);
 
   titulo("8. Reporte diario con alertas");

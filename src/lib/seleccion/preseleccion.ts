@@ -112,14 +112,40 @@ export function evaluarResidencia(ciudad: string | null, traslado: boolean | nul
   const enZona = c !== "" && r.ciudades.some((z) => nombraCiudad(c, z));
   if (enZona) return { color: "verde", motivo: `Vive en ${ciudad!.trim()}.`, origen: "declarado" };
   if (traslado === true) {
-    return { color: "verde", motivo: `${c ? `Vive en ${ciudad!.trim()}` : "Ciudad sin dato"}; dispuesto a trasladarse.`, origen: "declarado" };
+    return { color: "verde", motivo: `${c ? `Vive en ${ciudad!.trim()}` : "Ciudad sin dato"}; se traslada por su cuenta.`, origen: "declarado" };
   }
   if (c && traslado === false) {
     return { color: "rojo", motivo: `Vive en ${ciudad!.trim()} y no está dispuesto a trasladarse.`, origen: "declarado" };
   }
-  if (c) return { color: "pendiente", motivo: `Vive en ${ciudad!.trim()}: falta saber si se traslada.`, origen: "declarado" };
+  // `traslado` true solo cuando aceptó trasladarse por su cuenta (GH, 1-dic-2026): mientras no, no sigue.
+  if (c) return { color: "pendiente", motivo: `Vive en ${ciudad!.trim()}: falta que acepte trasladarse por su cuenta.`, origen: "declarado" };
   return { color: "pendiente", motivo: "Falta la ciudad donde vive.", origen: null };
 }
+
+/**
+ * Vive fuera de la zona y dijo que se traslada (o que viaja a diario). Pedido de
+ * GH del 1-dic-2026: en ese caso el traslado es completamente por su cuenta y la
+ * empresa no cubre nada (transporte, alojamiento, alimentación…).
+ */
+export function seTrasladaPorSuCuenta(ciudad: string | null | undefined, traslado: boolean | null | undefined, r: Pick<ReglasPreseleccion, "ciudades">): boolean {
+  if (traslado !== true) return false;
+  const c = ciudad?.trim() ? normalizarTexto(ciudad) : "";
+  return !(c !== "" && r.ciudades.some((z) => nombraCiudad(c, z)));
+}
+
+/**
+ * La ciudad donde vive si vive fuera y todavía no ha aceptado trasladarse por
+ * su cuenta (ni dicho que no): el asistente se lo pregunta antes que nada. null si no.
+ */
+export function trasladoSinResponder(ciudad: string | null | undefined, traslado: boolean | null | undefined, ciudades: string[]): string | null {
+  const c = ciudad?.trim() ?? "";
+  if (!c || traslado != null || !ciudades.length) return null;
+  return ciudades.some((z) => nombraCiudad(normalizarTexto(c), z)) ? null : c;
+}
+
+/** Lo que se le recuerda a quien se traslada (en la citación y en el chat). */
+export const NOTA_TRASLADO_POR_SU_CUENTA =
+  "Recuerda que tu traslado corre completamente por tu cuenta: la empresa no cubre transporte, pasajes, alojamiento, alimentación ni ningún otro gasto.";
 
 /** «2025-03-10» → «10 de marzo de 2025». */
 function fechaLarga(iso: string): string {
@@ -380,7 +406,17 @@ export function debeConsultarSimit(
   r: ResultadoPreseleccionGuardado
 ): boolean {
   if (p.autorizacion_datos !== "si" || !p.cedula?.trim() || p.simitConsultado) return false;
+  if (esperaTraslado(r)) return false;
   return r.edad.color !== "rojo" && r.residencia.color !== "rojo" && r.licencia.color !== "rojo";
+}
+
+/**
+ * Vive fuera (la ciudad ya se sabe) y todavía no aceptó trasladarse por su
+ * cuenta: no se gastan consultas en Croma hasta que responda (GH, 1-dic-2026).
+ * Sin la ciudad todavía (la cédula llegó antes) sí se consulta, como antes.
+ */
+export function esperaTraslado(r: Pick<ResultadoPreseleccionGuardado, "residencia">): boolean {
+  return r.residencia.color === "pendiente" && r.residencia.origen === "declarado";
 }
 
 /**
@@ -393,6 +429,7 @@ export function debeConsultarRunt(
   r: ResultadoPreseleccionGuardado
 ): boolean {
   if (p.autorizacion_datos !== "si" || !p.cedula?.trim() || p.runtConsultado) return false;
+  if (esperaTraslado(r)) return false;
   return r.edad.color !== "rojo" && r.residencia.color !== "rojo";
 }
 

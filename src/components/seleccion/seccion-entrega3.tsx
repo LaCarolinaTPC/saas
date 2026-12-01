@@ -17,12 +17,23 @@ import { ETIQUETA_RESULTADO } from "@/lib/seleccion/examenes";
 import { CAUSAS_DESISTIMIENTO, CAUSAS_NO_APTO_EXAMEN } from "@/lib/seleccion/estadisticas-examenes";
 import { LaboratorioFicha } from "./laboratorio-ficha";
 import { CorreoPsicoFicha } from "./correo-psico-ficha";
-import type { EstadoCarpeta } from "@/lib/seleccion/contratacion";
+import { FECHA_CONTRATO_DIAS_ADELANTE, FECHA_CONTRATO_DIAS_ATRAS, type EstadoCarpeta } from "@/lib/seleccion/contratacion";
 import { marcarGuardado } from "@/lib/guardado-reciente";
 import { leerFicha } from "@/lib/lectura-ficha";
 
 /** Tipo de archivo de los certificados de antecedentes (el de carpeta-servidor › tipoDeItem(«Certificados de antecedentes»)). */
 const TIPO_CERTIFICADOS = "carpeta:certificados-de-antecedentes";
+
+/** Hoy (AAAA-MM-DD) en Bogotá, y `n` días antes o después. */
+const hoyBogota = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+const enDiasDesdeHoy = (n: number) => {
+  const d = new Date(`${hoyBogota()}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+/** «2026-12-03» → «3 dic 2026». */
+const fechaLegible = (f: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(f) ? new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${f}T12:00:00Z`)) : f;
 
 export const fechaHora = (iso: string | null) =>
   iso ? new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Bogota" }).format(new Date(iso)) : "—";
@@ -578,9 +589,11 @@ export function SeccionContratacion({ procesoId, estado, version, onCambio }: { 
     onCambio(contratando.current);
     contratando.current = false;
   });
+  // 1-dic-2026 (GH): la fecha de contratación puede no ser hoy; por defecto, hoy.
+  const [fechaContrato, setFechaContrato] = useState(() => hoyBogota());
   const contratar = (justificacion?: string) => {
     contratando.current = true;
-    return contratarFicha(procesoId, justificacion).then((r) => {
+    return contratarFicha(procesoId, justificacion, fechaContrato).then((r) => {
       if (!r.ok) contratando.current = false;
       return r;
     });
@@ -612,6 +625,20 @@ export function SeccionContratacion({ procesoId, estado, version, onCambio }: { 
         ))}
       </ul>
       {c.aprobadaPor && <p className="mt-2 text-xs text-gray-400">Visto bueno de {c.aprobadaPor} · {fechaHora(c.aprobadaAt)}</p>}
+      {datos.puede.editar && (c.ok || datos.puede.excepcion) && (
+        <label className="mt-3 flex flex-wrap items-center gap-2 text-sm text-gray-700">
+          Fecha de contratación
+          <input
+            type="date"
+            className="rounded-md border border-[#E2E8F0] px-2 py-1 text-sm"
+            value={fechaContrato}
+            min={enDiasDesdeHoy(-FECHA_CONTRATO_DIAS_ATRAS)}
+            max={enDiasDesdeHoy(FECHA_CONTRATO_DIAS_ADELANTE)}
+            onChange={(e) => setFechaContrato(e.target.value)}
+          />
+          {fechaContrato !== hoyBogota() && <span className="text-xs text-gray-500">(no es hoy)</span>}
+        </label>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
         {datos.puede.aprobar && (
           <button type="button" disabled={ocupado} className={c.aprobadaAt ? botonSec : botonPri} onClick={() => correr(() => aprobarContratacionFicha(procesoId, !c.aprobadaAt), c.aprobadaAt ? "Visto bueno retirado." : "Visto bueno registrado.")}>
@@ -621,9 +648,12 @@ export function SeccionContratacion({ procesoId, estado, version, onCambio }: { 
         {datos.puede.editar && c.ok && (
           <button
             type="button"
-            disabled={ocupado}
             className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-            onClick={async () => await confirmar("¿Pasar el proceso a «Contratado»? Se crea el conductor (o el empleado, si la vacante no es de conductor) en Gestivo.") && correr(() => contratar(), "Contratado.")}
+            disabled={ocupado || !fechaContrato}
+            onClick={async () =>
+              (await confirmar(`¿Pasar el proceso a «Contratado» con fecha de contratación ${fechaLegible(fechaContrato)}? Se crea el conductor (o el empleado, si la vacante no es de conductor) en Gestivo con esa fecha de ingreso.`)) &&
+              correr(() => contratar(), "Contratado.")
+            }
           >
             Contratar
           </button>
@@ -639,7 +669,7 @@ export function SeccionContratacion({ procesoId, estado, version, onCambio }: { 
           <p className="text-sm text-amber-900">Falta: {c.faltan.join("; ")}. La justificación queda en el historial.</p>
           <textarea className={campo} rows={2} value={justificacion} onChange={(e) => setJustificacion(e.target.value)} placeholder="Por qué se contrata sin cumplir todo" />
           <div className="flex gap-2">
-            <button type="button" className={botonPri} disabled={ocupado || justificacion.trim().length < 15} onClick={() => correr(() => contratar(justificacion), "Contratado con excepción.", () => setExcepcion(false))}>
+            <button type="button" className={botonPri} disabled={ocupado || !fechaContrato || justificacion.trim().length < 15} onClick={() => correr(() => contratar(justificacion), "Contratado con excepción.", () => setExcepcion(false))}>
               Contratar con excepción
             </button>
             <button type="button" className={botonSec} onClick={() => setExcepcion(false)}>

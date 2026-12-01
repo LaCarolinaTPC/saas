@@ -106,6 +106,20 @@ export function renderizarMensaje(texto: string, valores: Record<string, string 
 }
 
 /**
+ * Agrega la nota (lentes, traslado por su cuenta) al mensaje. Si el mensaje
+ * termina en una pregunta («¿Nos confirmas que vienes?»), la nota va antes de
+ * ella, para que la pregunta siga siendo lo último (1-dic-2026).
+ */
+export function agregarNota(texto: string, nota: string | null | undefined): string {
+  const n = nota?.trim();
+  if (!n) return texto;
+  const lineas = texto.split("\n");
+  const ultima = lineas[lineas.length - 1]?.trim() ?? "";
+  if (lineas.length > 1 && /^¿.*\?$/.test(ultima)) return [...lineas.slice(0, -1), n, lineas[lineas.length - 1]].join("\n");
+  return `${texto} ${n}`;
+}
+
+/**
  * Igual que renderizarMensaje, pero respeta los saltos de línea (renderizarMensaje
  * los junta en uno solo). Para los mensajes que salen como texto libre, como la
  * bienvenida, donde Gestión Humana puede escribir varios párrafos.

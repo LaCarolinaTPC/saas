@@ -173,9 +173,9 @@ export function leerRegistroExamenes(matriz: unknown[][]): { filas: FilaExamen[]
 }
 
 /** Quita del histórico a quien ya está en Gestivo (misma cédula, fase 1 a menos de 30 días). */
-export function unirFuentes(historico: readonly FilaExamen[], gestivo: readonly FilaExamen[]): FilaExamen[] {
+export function unirFuentes<T extends FilaExamen>(historico: readonly T[], gestivo: readonly T[]): T[] {
   const dias = (a: string | null, b: string | null) => (a && b ? Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000 : Infinity);
-  const porCedula = new Map<string, FilaExamen[]>();
+  const porCedula = new Map<string, T[]>();
   for (const g of gestivo) porCedula.set(g.cedula, [...(porCedula.get(g.cedula) ?? []), g]);
   const quedan = historico.filter((h) => !(porCedula.get(h.cedula) ?? []).some((g) => dias(g.fechaFase1, h.fechaFase1) < 30));
   return [...quedan, ...gestivo];

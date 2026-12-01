@@ -24,7 +24,9 @@ import {
   examenParaAsistente,
   marcarLlegada,
   pedirOtraFecha,
+  propuestaPendiente,
   reprogramarPorAsistente,
+  responderPropuesta,
   vistaCitacion,
 } from "@/lib/seleccion/agenda-servidor";
 import { citaVigente, fechaEnTexto, horaEnTexto, interpretarRespuestaCita, type Cita } from "@/lib/seleccion/agenda";
@@ -160,6 +162,11 @@ try {
     entra(texto);
     const { data: pr } = await db.from("procesos_contratacion").select("estado").eq("id", id).single();
     const est = pr?.estado as string;
+    // Cita propuesta sin confirmar (1-dic-2026): «Sí, voy» la guarda, como el webhook.
+    if (["pendiente", "antecedentes"].includes(est)) {
+      const hecho = await responderPropuesta(id, interpretarRespuestaCita(texto), actor);
+      if (hecho) transcripcion.push(`   (Gestivo: propuesta → ${hecho})`);
+    }
     if (["citado", "prueba_manejo", "reconocimiento_ruta"].includes(est)) {
       const { data: cs } = await db.from("seleccion_citas").select("*").eq("proceso_id", id);
       const cita = ((cs ?? []) as Cita[]).filter((c) => citaVigente(c) && c.tipo === "prueba_manejo").sort((a, b) => a.fecha.localeCompare(b.fecha))[0];
@@ -196,12 +203,14 @@ try {
   // ── 1. Queda «Listo para citar» (antes: «Lo revisé a mano» a las 8:15) ────
   titulo("1. Queda listo para citar: la cita automática");
   const auto = await citarAutomaticamente(id);
-  revisar("lo cita solo", !!auto?.ok, auto);
-  const cita1 = await citaVigenteDeProceso(id);
-  revisar(`la cita es desde mañana, no hoy (${cita1 ? `${fechaEnTexto(cita1.fecha)} ${horaEnTexto(cita1.hora)}` : "sin cita"})`, !!cita1 && cita1.fecha > hoy, cita1);
+  revisar("le propone la cita solo", !!auto?.ok, auto);
+  // Desde el 1-dic-2026 la cita se guarda cuando confirma: por ahora solo hay propuesta.
+  const prop = await propuestaPendiente(id);
+  revisar(`la propuesta es desde mañana, no hoy (${prop ? `${fechaEnTexto(prop.fecha)} ${horaEnTexto(prop.hora)}` : "sin propuesta"})`, !!prop && prop.fecha > hoy, prop);
+  revisar("todavía no hay cita guardada", !(await citaVigenteDeProceso(id)));
   // Lo que pone el chat de prueba (citacionAutomaticaPrueba): la citación entra al chat.
-  const vista = cita1 ? await vistaCitacion(id, { fecha: cita1.fecha, hora: cita1.hora }) : null;
-  revisar("la citación llega al chat (antes no llegaba)", !!vista?.texto && cita1?.creada_por === "Sistema", { creada_por: cita1?.creada_por });
+  const vista = prop ? await vistaCitacion(id, { fecha: prop.fecha, hora: prop.hora }) : null;
+  revisar("la citación llega al chat", !!vista?.texto);
   if (vista?.texto) sale(vista.texto, "Citación automática (quedó «Listo para citar»)");
 
   // ── 2. Los mismos mensajes de Pedro con la cita ──────────────────────────
@@ -209,6 +218,8 @@ try {
   const r1 = await pedroEscribe("hola como va mi proceso?");
   revisar("la IA le dice su cita (la del día que es, no «hoy»)", !!r1.respuesta && !/\bhoy\b/i.test(r1.respuesta), r1.respuesta);
   await pedroEscribe("si confirmo");
+  const cita1 = await citaVigenteDeProceso(id);
+  revisar("«si confirmo» guarda la cita propuesta, confirmada", cita1?.estado === "confirmada" && cita1.fecha === prop?.fecha, cita1);
   await pedroEscribe("anda que pena no voy asistir a la cita");
   await pedroEscribe("porque tengo un matrimonio");
   await pedroEscribe("para ucnado me podrias reprogramar?");

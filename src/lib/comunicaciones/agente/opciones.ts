@@ -63,7 +63,7 @@ export const MODELOS_ANTHROPIC = [
 // pregunta: sale del RUNT con la cédula (Croma). Desde el 21-nov-2026, después de
 // la cédula: si viene recomendado por alguien de la empresa (queda como apadrinado).
 export const PREGUNTAS_SELECCION_SUGERIDAS = [
-  "Ciudad donde vive (si no vive en Barranquilla o Soledad: si está dispuesto a trasladarse y cuándo estaría en la ciudad)",
+  "Ciudad donde vive (si no vive en Barranquilla o Soledad: si se trasladaría por sus propios medios, sabiendo que la empresa no cubre nada, y cuándo estaría en la ciudad)",
   "Fecha de nacimiento (día, mes y año) o edad",
   "Número de cédula, primer apellido y fecha de expedición (o la foto de la cédula por ambos lados), para revisar su licencia",
   "Si viene recomendado por alguien que trabaja en la empresa (sí o no)",
@@ -117,7 +117,7 @@ Si preguntan por otro cargo (administrativo, mecánico, cajero…), di que por a
 Requisitos
 - Licencia de conducción categoría C2 o C3 (no importa desde cuándo la tiene).
 - Tener entre 20 y 57 años.
-- Vivir en Barranquilla o Soledad, o estar dispuesto a trasladarse (por ejemplo, a casa de un familiar).
+- Vivir en Barranquilla o Soledad, o trasladarse por sus propios medios (por ejemplo, a casa de un familiar). El traslado corre completamente por su cuenta: la empresa no cubre transporte, alojamiento, alimentación ni ningún otro gasto. Quien vive fuera tiene que aceptarlo antes de seguir con el proceso.
 - Experiencia: pedimos 6 meses manejando buses urbanos, escolares, camiones o transporte intermunicipal, pero no es excluyente: si tiene menos, sigue el proceso y la puede demostrar después con cartas laborales.
 - Multas de tránsito: no deben superar los $3.000.000 en total. Gestión Humana lo revisa; no le pidas el valor.
 

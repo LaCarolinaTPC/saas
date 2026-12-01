@@ -32,6 +32,8 @@ import {
   leerDisponibilidad,
   marcarNoAsistio,
   pedirOtraFecha,
+  propuestaPendiente,
+  responderPropuesta,
 } from "./agenda-servidor";
 
 export interface ResultadoAgendaCron {
@@ -43,11 +45,16 @@ export interface ResultadoAgendaCron {
   escuela: number;
   /** Citas de hoy que esperan reprogramación porque el profesor no puede. */
   porReprogramar: number;
+  /** Citas propuestas que el aspirante no confirmó: el chat queda para llamarlo. */
+  propuestasSinRespuesta?: number;
   omitida?: string;
 }
 
 type FilaCita = Cita & { procesos_contratacion: { id: string; nombre: string | null; celular: string | null; origen: string | null } | { id: string; nombre: string | null; celular: string | null; origen: string | null }[] | null };
 const uno = <T>(v: T | T[] | null): T | null => (Array.isArray(v) ? (v[0] ?? null) : v);
+
+/** Horas que se le dan para confirmar la cita propuesta antes de dejar el chat para llamarlo. */
+const HORAS_PROPUESTA_SIN_RESPUESTA = 4;
 
 /**
  * `soloProcesos` (simulador del cron en el chat de prueba, 27-nov-2026): solo
@@ -124,6 +131,32 @@ export async function ejecutarAgenda(ahora: Date = new Date(), opciones: { soloP
     if (conv) await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conv.id);
     await registrarEvento(p.id, { tipo: "cita", detalle: { accion: "alerta_no_confirmo", tipo: c.tipo, fecha: c.fecha, hora: hhmm(c.hora) } }, ACTOR_SISTEMA);
     r.alertas++;
+  }
+
+  // Cita propuesta sin respuesta (1-dic-2026): pasadas unas horas, el chat queda para que una persona lo llame
+  // (una vez). No le escribe al aspirante, así que no depende del horario de WhatsApp.
+  r.propuestasSinRespuesta = 0;
+  let consultaPropuestas = db
+    .from("procesos_contratacion_eventos")
+    .select("proceso_id, procesos_contratacion!inner(id, nombre, celular, origen, estado)")
+    .eq("tipo", "cita")
+    .eq("detalle->>accion", "propuesta")
+    .gte("created_at", new Date(ahora.getTime() - 15 * 86_400_000).toISOString())
+    .lte("created_at", new Date(ahora.getTime() - HORAS_PROPUESTA_SIN_RESPUESTA * 3_600_000).toISOString())
+    .in("procesos_contratacion.estado", ["pendiente", "antecedentes"]);
+  if (solo) consultaPropuestas = consultaPropuestas.in("proceso_id", solo.length ? solo : ["00000000-0000-0000-0000-000000000000"]);
+  const { data: propuestas } = await consultaPropuestas;
+  const vistos = new Set<string>();
+  for (const fila of (propuestas ?? []) as { proceso_id: string; procesos_contratacion: FilaCita["procesos_contratacion"] }[]) {
+    const p = uno(fila.procesos_contratacion);
+    if (!p || vistos.has(p.id) || (!solo && p.origen === "chat_prueba")) continue;
+    vistos.add(p.id);
+    const prop = await propuestaPendiente(p.id);
+    if (!prop || prop.avisada) continue;
+    const conv = await conversacionDeProceso({ id: p.id, celular: p.celular, origen: p.origen, nombre: p.nombre });
+    if (conv) await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conv.id);
+    await registrarEvento(p.id, { tipo: "cita", detalle: { accion: "propuesta_sin_respuesta", fecha: prop.fecha, hora: prop.hora } }, ACTOR_SISTEMA);
+    r.propuestasSinRespuesta++;
   }
 
   // Fase 2 de exámenes: la víspera, desde la hora del ajuste (va en ayunas). Dentro del horario de WhatsApp.
@@ -214,6 +247,18 @@ export async function procesarRespuestaCita(conversacionId: string, mensajeId: s
   // La que sigue en pie más próxima (las citas vienen de la más reciente a la más vieja).
   const cita = citas.filter((c) => citaVigente(c)).sort((x, y) => `${x.fecha} ${x.hora}`.localeCompare(`${y.fecha} ${y.hora}`))[0];
   if (!cita) {
+    // Cita propuesta sin confirmar (1-dic-2026): «Sí, voy» la guarda confirmada; si pide otra
+    // fecha, el asistente le ofrece el siguiente día. Pausado en este chat, queda para una persona.
+    if (await propuestaPendiente(procesoId)) {
+      const { data: m } = await db.from("wa_mensajes").select("contenido, direccion").eq("id", mensajeId).maybeSingle();
+      if (!m || m.direccion !== "entrante") return null;
+      const r = interpretarRespuestaCita(String(m.contenido ?? ""));
+      const hecho = await responderPropuesta(procesoId, r, ACTOR_SISTEMA);
+      if (hecho === "no_interesa" || ((hecho === "otra_fecha" || hecho === "vencida") && conv?.agente_pausado)) {
+        await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conversacionId);
+      }
+      return hecho ? r : null;
+    }
     // No llegó y responde al aviso: el asistente le pregunta qué pasó y le ofrece
     // el siguiente día hábil; si está pausado en este chat, queda para una persona.
     const ultima = citas.find((c) => c.estado !== "reprogramada" && c.estado !== "cancelada");

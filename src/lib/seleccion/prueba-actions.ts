@@ -22,7 +22,7 @@ import {
   type ResumenRnmc,
   type ResumenRunt,
 } from "@/lib/verificacion/proveedores";
-import { licenciaVerificadaDesdeRunt } from "./preseleccion";
+import { licenciaVerificadaDesdeRunt, trasladoSinResponder } from "./preseleccion";
 import {
   antecedentesEnRevisionDeProceso,
   cerradoPorAntecedentesDeProceso,
@@ -117,6 +117,9 @@ export interface OpcionesPrueba {
   verificacionDemorada?: boolean;
   /** Candidato guardado desde este chat: si ya tiene cita, el asistente la conoce (entrega 2). */
   procesoId?: string | null;
+  /** Ciudad y traslado (por su cuenta) leídos del chat de prueba: si vive fuera y no ha aceptado, se le pregunta primero. */
+  ciudad?: string | null;
+  traslado?: boolean | null;
 }
 
 /** La cita en pie de un candidato del chat de prueba (nunca de un proceso real). */
@@ -209,6 +212,14 @@ async function contexto(op: OpcionesPrueba, esAdmin: boolean): Promise<ContextoS
     cerradoPorAntecedentes: antecedentes.cerrado,
     autorizada: antecedentes.autorizada,
     cita,
+    // Como el chat real: lo leído del chat hasta el mensaje anterior (1-dic-2026).
+    esperaTraslado: sigue
+      ? trasladoSinResponder(
+          typeof op.ciudad === "string" ? op.ciudad.slice(0, 80) : null,
+          typeof op.traslado === "boolean" ? op.traslado : null,
+          ctx.requisitos?.ciudades ?? []
+        )
+      : null,
     regreso,
   };
 }

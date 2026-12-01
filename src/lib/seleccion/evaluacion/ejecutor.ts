@@ -54,6 +54,8 @@ export interface ContextoSimulacion {
   verificacionDemorada?: boolean;
   /** Cita en pie del candidato de prueba (entrega 2): el asistente responde cuándo y dónde es. */
   cita?: CitaAsistente | null;
+  /** Vive fuera y no ha aceptado trasladarse por su cuenta (1-dic-2026): la ciudad, según lo leído del chat. */
+  esperaTraslado?: string | null;
   /** El candidato de prueba se cerró solo y la persona vuelve a escribir. */
   regreso?: MotivoRegreso | null;
   /** Saludo del catálogo de mensajes; el asistente lo usa en su primera respuesta. */
@@ -116,6 +118,7 @@ export async function responderSimulado(
       ...reglasSeleccion(ctx.config, resumirRecibidos(historial), ctx.autorizacion, ctx.requisitos, ctx.licenciaVerificada ?? null, ctx.seguimientoRevision ?? false, ctx.antecedentesEnRevision ?? false, ctx.cerradoPorAntecedentes ?? false, ctx.vinculoEmpresa ?? null, ctx.fechaRechazada ?? null, ctx.verificacionDemorada ?? false),
       autorizada: ctx.autorizada ?? false,
       cita: ctx.cita ?? null,
+      esperaTraslado: ctx.esperaTraslado ?? null,
       regreso: ctx.regreso ?? null,
       preguntaExamen: ctx.preguntaExamen ?? null,
       correoPsico: ctx.correoPsico ?? null,

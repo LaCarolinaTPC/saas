@@ -17,7 +17,10 @@ import {
   asegurarAltaContratado,
   asegurarCandidato,
   cambiarEstadoProceso,
+  cambiarIngresoContratado,
   errorDuplicado,
+  ingresoDelContratado,
+  type IngresoContratado,
   procesoAbiertoPorCedula,
   registrarEvento,
   vincularCandidatoVacante,
@@ -30,6 +33,7 @@ import { consultarAntecedentesProceso, consultarSimitProceso, type ResultadoCons
 import { revisarFuenteManual, type DatosRevisionManual, type FuenteRevision } from "./revision-manual";
 import type { LecturaCertificado } from "@/lib/verificacion/lectura-certificado";
 import { revisarListoContratar } from "@/lib/seleccion/listo-contratar-revisar";
+import { revisarCambioFechaContrato } from "@/lib/seleccion/contratacion";
 
 export interface ProcesoInput {
   fecha_creacion: string;
@@ -62,6 +66,13 @@ export interface ProcesoInput {
   recomendado_por?: string | null;
   /** Por qué se cambia la marca (obligatorio al cambiarla; queda en el historial). */
   recomendado_motivo?: string | null;
+  /** Causa del cambio de la fecha de contratación de un proceso ya contratado (obligatoria; queda en el historial). */
+  fecha_contrato_motivo?: string | null;
+  /**
+   * Con ese cambio, ¿también se cambia la fecha de ingreso del conductor o empleado en Gestivo?
+   * Se pregunta solo si esa fecha es de Gestivo (la de GEMA se corrige en GEMA).
+   */
+  actualizar_ingreso?: boolean | null;
 }
 
 /** Permiso para corregir «viene recomendado» (Salud Ocupacional, 21-nov-2026: solo un administrador). */
@@ -296,6 +307,17 @@ async function crearProceso(input: ProcesoInput): Promise<{ id: string }> {
 }
 
 /**
+ * La fecha de ingreso del conductor o empleado de un proceso contratado y si
+ * viene de GEMA, para preguntar al cambiar la fecha de contratación (1-dic-2026).
+ */
+export async function ingresoDeContratado(id: string): Promise<IngresoContratado | null> {
+  await assertEditor();
+  const { data } = await createAdminClient().from("procesos_contratacion").select("estado, fecha_contrato").eq("id", id).maybeSingle();
+  if (data?.estado !== "contratado") return null;
+  return ingresoDelContratado(id, (data.fecha_contrato as string | null) ?? null);
+}
+
+/**
  * Guarda el formulario del proceso. El error vuelve como valor (ver `ResultadoProceso`).
  * `original`: el formulario como estaba al abrir la ficha. Con él solo se guarda lo que
  * la persona cambió; lo demás queda como esté en la base (24-nov-2026: con la ficha
@@ -323,6 +345,22 @@ async function actualizarProceso(id: string, input: ProcesoInput, original: Proc
   }
 
   const correccion = correccionRecomendado(row, antes as Record<string, unknown>, input.recomendado_motivo, perms);
+  // 1-dic-2026 (GH): ya contratado, cambiar la fecha de contratación pide la causa.
+  const cambioFecha = revisarCambioFechaContrato(
+    { estado: antes.estado as string, antes: (antes.fecha_contrato as string | null) ?? null, despues: row.fecha_contrato, motivo: input.fecha_contrato_motivo },
+    new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date())
+  );
+  if (cambioFecha && "error" in cambioFecha) throw new Error(cambioFecha.error);
+  let ingreso: IngresoContratado | null = null;
+  if (cambioFecha) {
+    if (!tienePermiso(perms, "candidatos.cambiar_fecha_contrato")) {
+      throw new Error("No tienes permiso para cambiar la fecha de contratación de alguien ya contratado (Selección · cambiar la fecha de contratación).");
+    }
+    ingreso = await ingresoDelContratado(id, (antes.fecha_contrato as string | null) ?? null);
+    if (ingreso && !ingreso.deGema && ingreso.fecha !== cambioFecha.despues && typeof input.actualizar_ingreso !== "boolean") {
+      throw new Error(`Indique si también cambia la fecha de ingreso del ${ingreso.tipo} en Gestivo.`);
+    }
+  }
   const candidateId = await asegurarCandidato(row);
   // El estado se cambia aparte, para que quede en el historial con su causa.
   const { estado, causa_no_contrato, ...resto } = row;
@@ -354,6 +392,22 @@ async function actualizarProceso(id: string, input: ProcesoInput, original: Proc
     await registrarEvento(id, { tipo: "dato", detalle: { campos: cambios } }, actor);
   }
   if (correccion) await registrarEvento(id, { tipo: "recomendado", detalle: correccion }, actor);
+  if (cambioFecha) {
+    const ingresoCambiado = ingreso && input.actualizar_ingreso === true ? await cambiarIngresoContratado(ingreso, cambioFecha.despues) : null;
+    await registrarEvento(
+      id,
+      {
+        tipo: "dato",
+        detalle: {
+          fecha_contrato_cambiada: {
+            ...cambioFecha,
+            ingreso: ingreso ? { tipo: ingreso.tipo, campo: ingreso.campo, de_gema: ingreso.deGema, fecha: ingreso.fecha, cambiada: !!ingresoCambiado } : null,
+          },
+        },
+      },
+      actor
+    );
+  }
   const estadoActual = antes.estado as string;
   if (estado !== estadoActual) {
     await cambiarEstadoProceso(id, estado, { actor, causa: causa_no_contrato });

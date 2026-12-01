@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   REGLAS_POR_DEFECTO as R, categoriasDeLicencia, licenciaVerificadaDesdeRunt, notaCitacion, requiereLentes, restriccionAuditiva, causaPropuesta, cartaLaboralPendiente, debeAvanzarAAntecedentes,
-  debeConsultarRunt, debeConsultarSimit, diceQueNoTieneLicencia, evaluarPreseleccion, reglasDesdeAjustes, type DatosPreseleccion,
+  debeConsultarRunt, debeConsultarSimit, diceQueNoTieneLicencia, evaluarPreseleccion, reglasDesdeAjustes, seTrasladaPorSuCuenta, trasladoSinResponder, type DatosPreseleccion,
 } from "./preseleccion";
 
 const AHORA = new Date("2026-11-13T15:00:00Z");
@@ -163,6 +163,29 @@ test("licencia declarada: «no tengo licencia» es rojo; en trámite no", () => 
   assert.equal(evaluarPreseleccion(datos({ licencia: null }), R, AHORA).licencia.color, "pendiente");
 });
 
+test("vive fuera y no ha aceptado trasladarse por su cuenta: no se consulta Croma ni pasa (GH, 1-dic-2026)", () => {
+  const p = { cedula: "1045678901", autorizacion_datos: "si", runtConsultado: false, simitConsultado: false };
+  const espera = evaluarPreseleccion(datos({ ciudad: "Valledupar", dispuestoTraslado: null }), R, AHORA);
+  assert.equal(espera.residencia.color, "pendiente");
+  assert.match(espera.residencia.motivo, /acepte trasladarse por su cuenta/);
+  assert.notEqual(espera.global, "pasa");
+  assert.equal(debeConsultarRunt(p, espera), false);
+  assert.equal(debeConsultarSimit(p, espera), false);
+  // Aceptó por su cuenta: sigue.
+  const acepto = evaluarPreseleccion(datos({ ciudad: "Valledupar", dispuestoTraslado: true }), R, AHORA);
+  assert.equal(acepto.residencia.color, "verde");
+  assert.equal(debeConsultarRunt(p, acepto), true);
+  // Sin la ciudad todavía (mandó la cédula primero): se consulta como antes.
+  const sinCiudad = evaluarPreseleccion(datos({ ciudad: null }), R, AHORA);
+  assert.equal(debeConsultarRunt(p, sinCiudad), true);
+  // Lo que se le pasa al asistente para preguntarle primero.
+  assert.equal(trasladoSinResponder("Valledupar", null, R.ciudades), "Valledupar");
+  assert.equal(trasladoSinResponder("Valledupar", true, R.ciudades), null);
+  assert.equal(trasladoSinResponder("Valledupar", false, R.ciudades), null);
+  assert.equal(trasladoSinResponder("soleda", null, R.ciudades), null);
+  assert.equal(trasladoSinResponder(null, null, R.ciudades), null);
+});
+
 test("¿se consulta el RUNT? con autorización y cédula, una vez, y no si ya descartó por edad o residencia", () => {
   const base = evaluarPreseleccion(datos(), R, AHORA);
   assert.equal(debeConsultarRunt({ cedula: "1045678901", autorizacion_datos: "si", runtConsultado: false }, base), true);
@@ -218,4 +241,15 @@ test("RUNT sin registro: con identidad verificada es «sin licencia»; sin verif
   assert.equal(verificado.color, "rojo");
   assert.match(verificado.motivo, /no tiene licencia/);
   assert.equal(licenciaVerificadaDesdeRunt({ ...sinRegistro, identidadVerificada: true }, R, AHORA)?.estado, "no_cumple");
+});
+
+test("se traslada por su cuenta: vive fuera y dijo que se traslada (GH, 1-dic-2026)", () => {
+  assert.equal(seTrasladaPorSuCuenta("Valledupar", true, R), true);
+  assert.equal(seTrasladaPorSuCuenta(null, true, R), true);
+  // Vive en la zona (aunque diga que se muda): no hay traslado.
+  assert.equal(seTrasladaPorSuCuenta("Soledad", true, R), false);
+  assert.equal(seTrasladaPorSuCuenta("barraquilla", true, R), false);
+  // No se traslada o no se sabe: tampoco.
+  assert.equal(seTrasladaPorSuCuenta("Valledupar", false, R), false);
+  assert.equal(seTrasladaPorSuCuenta("Valledupar", null, R), false);
 });

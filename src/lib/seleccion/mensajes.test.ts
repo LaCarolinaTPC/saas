@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aFormatoMeta, parametrosPlantilla, primerNombre, renderizarConLineas, renderizarMensaje, validarTextoMensaje, variablesDe } from "./mensajes";
+import { aFormatoMeta, agregarNota, parametrosPlantilla, primerNombre, renderizarConLineas, renderizarMensaje, validarTextoMensaje, variablesDe } from "./mensajes";
 
 const AUTORIZACION =
   "Para continuar necesitamos tu autorización (Ley 1581 de 2012). Puedes leer nuestra política de tratamiento de datos aquí: {enlace_politica}. ¿Nos autorizas? Responde SÍ o NO.";
@@ -49,4 +49,10 @@ test("renderizarConLineas respeta los saltos de línea", () => {
     renderizarConLineas("Hola, {nombre}.\n\n\n\nTe esperamos en {direccion}.\nGracias.", { nombre: "Ana", direccion: "" }),
     "Hola, Ana.\n\nGracias."
   );
+});
+
+test("la nota va antes de la pregunta final del mensaje (1-dic-2026)", () => {
+  assert.equal(agregarNota("Te esperamos el lunes.\n¿Nos confirmas que vienes?", "Trae lentes."), "Te esperamos el lunes.\nTrae lentes.\n¿Nos confirmas que vienes?");
+  assert.equal(agregarNota("Te esperamos el lunes.", "Trae lentes."), "Te esperamos el lunes. Trae lentes.");
+  assert.equal(agregarNota("Hola", null), "Hola");
 });

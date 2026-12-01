@@ -80,6 +80,7 @@ function notaDeEvento(e: { tipo: string; estado_anterior: string | null; estado_
   }
   if (e.tipo === "cita") {
     if (d.accion === "alerta_no_confirmo") return "Gestivo (cron): no ha confirmado la cita; el chat queda para que una persona lo llame.";
+    if (d.accion === "propuesta_sin_respuesta") return "Gestivo (cron): no ha confirmado la cita propuesta (sigue sin guardarse); el chat queda para que una persona lo llame.";
     if (d.accion === "no_asistio") return "Gestivo (cron): pasó la tolerancia sin llegar: la cita queda «No asistió» (el aviso queda como borrador para revisar).";
   }
   if (e.tipo === "dato" && d.correo_psico === "sin_respuesta") return "Gestivo (cron): no respondió lo del correo; el chat queda para una persona.";
