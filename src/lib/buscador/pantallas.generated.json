@@ -380,6 +380,11 @@
     "soloAdmin": false
   },
   {
+    "href": "/operativo/novedades",
+    "titulo": "Operativo · Novedades de la operación",
+    "soloAdmin": false
+  },
+  {
     "href": "/operativo/preoperacional",
     "titulo": "Operativo · Revisión preoperacional",
     "soloAdmin": false
