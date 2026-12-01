@@ -17,6 +17,31 @@ export interface FilaReporteExamen extends FilaExamen {
   observacion?: string | null;
   /** Etapa actual del proceso en Gestivo (etiqueta). */
   estadoProceso?: string | null;
+  /** Etapa actual (código), buscada por la cédula también para los del registro histórico. null: sin proceso en Gestivo. */
+  estadoCodigo?: string | null;
+}
+
+/** Valor del filtro para quien no tiene proceso en Gestivo (solo está en el registro de Salud Ocupacional). */
+export const SIN_PROCESO = "sin_proceso";
+export const ETIQUETA_SIN_PROCESO = "Sin proceso en Gestivo";
+
+/** Las filas de ese estado del candidato (vacío: todas). */
+export function filtrarPorEstado<T extends Pick<FilaReporteExamen, "estadoCodigo">>(filas: readonly T[], estado: string | null | undefined): T[] {
+  if (!estado) return [...filas];
+  return filas.filter((f) => (estado === SIN_PROCESO ? !f.estadoCodigo : f.estadoCodigo === estado));
+}
+
+/** Cuántos aspirantes hay en cada estado del candidato, de mayor a menor. */
+export function conteoPorEstado(filas: readonly Pick<FilaReporteExamen, "estadoCodigo" | "estadoProceso">[]): { estado: string; etiqueta: string; n: number }[] {
+  const m = new Map<string, { estado: string; etiqueta: string; n: number }>();
+  for (const f of filas) {
+    const estado = f.estadoCodigo || SIN_PROCESO;
+    const etiqueta = f.estadoCodigo ? (f.estadoProceso ?? f.estadoCodigo) : ETIQUETA_SIN_PROCESO;
+    const x = m.get(estado) ?? { estado, etiqueta, n: 0 };
+    x.n++;
+    m.set(estado, x);
+  }
+  return [...m.values()].sort((a, b) => b.n - a.n || a.etiqueta.localeCompare(b.etiqueta));
 }
 
 export type EtapaFinal =

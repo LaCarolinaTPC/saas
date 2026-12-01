@@ -75,8 +75,24 @@ export interface ProcesoInput {
   actualizar_ingreso?: boolean | null;
 }
 
-/** Permiso para corregir «viene recomendado» (Salud Ocupacional, 21-nov-2026: solo un administrador). */
-const PERMISO_RECOMENDADO = "candidatos.padrino_aprobacion";
+/**
+ * Permiso para corregir «viene recomendado» (Salud Ocupacional, 21-nov-2026).
+ * 1-dic-2026: las funciones del catálogo van con su acción (`.editar`); con la
+ * clave sin ella nadie que no fuera super podía marcarlo.
+ */
+const PERMISO_RECOMENDADO = "candidatos.padrino_aprobacion.editar";
+/**
+ * Sin chat (creado a mano, 1-dic-2026), nadie más lo responde: también puede
+ * marcarlo quien registra en el Plan Padrino, al crear el proceso o en uno manual.
+ */
+const PERMISO_RECOMENDADO_MANUAL = "candidatos.padrino_registro.editar";
+
+/** ¿Puede marcar «viene recomendado» en este proceso? (`antes` null: lo está creando). */
+function puedeMarcarRecomendado(perms: Awaited<ReturnType<typeof getCurrentPermissions>>, antes: Record<string, unknown> | null): boolean {
+  if (tienePermiso(perms, PERMISO_RECOMENDADO)) return true;
+  const manual = antes == null || antes.origen === "manual" || antes.origen == null;
+  return manual && tienePermiso(perms, PERMISO_RECOMENDADO_MANUAL);
+}
 
 /**
  * Corrección de «viene recomendado» desde el formulario. Solo con el permiso
@@ -106,7 +122,7 @@ function correccionRecomendado(
     quitar();
     return null;
   }
-  if (!tienePermiso(perms, PERMISO_RECOMENDADO)) {
+  if (!puedeMarcarRecomendado(perms, antes)) {
     quitar();
     return null;
   }
@@ -114,6 +130,11 @@ function correccionRecomendado(
     delete row.recomendado;
     delete row.recomendado_at;
     return null;
+  }
+  // Al crear el proceso a mano no hay nada que corregir: se marca sin motivo.
+  if (antes == null) {
+    row.recomendado_at = nuevo == null ? null : new Date().toISOString();
+    return nuevo == null ? null : { anterior: null, nuevo, motivo: motivo?.trim().slice(0, 300) || "Marcado al crear el proceso a mano.", origen: "creacion" };
   }
   const porque = motivo?.trim();
   if (!porque) throw new Error("Escriba el motivo del cambio de «viene recomendado»: queda en el historial.");

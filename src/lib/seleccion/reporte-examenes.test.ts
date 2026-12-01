@@ -75,3 +75,21 @@ test("laboratorio por la primera palabra: el de Gestivo y el del Excel son el mi
   const filas = [fila({ cedula: "1", laboratorio: "BIOBAC SST - IPS" }), fila({ cedula: "2", laboratorio: "BIOBAC", fuente: "historico" })];
   assert.deepEqual(filasDelPeriodo(filas, p, "Biobac sst - ips").map((f) => [f.cedula, f.laboratorio]), [["1", "BIOBAC"], ["2", "BIOBAC"]]);
 });
+
+test("estado del candidato: filtro y conteo (también «sin proceso en Gestivo»)", async () => {
+  const { filtrarPorEstado, conteoPorEstado, SIN_PROCESO } = await import("./reporte-examenes");
+  const filas = [
+    fila({ cedula: "1", estadoCodigo: "contratado", estadoProceso: "Contratado" }),
+    fila({ cedula: "2", estadoCodigo: "cierre", estadoProceso: "Cierre de proceso" }),
+    fila({ cedula: "3", estadoCodigo: "contratado", estadoProceso: "Contratado" }),
+    fila({ cedula: "4", estadoCodigo: null }),
+  ];
+  assert.deepEqual(filtrarPorEstado(filas, "contratado").map((f) => f.cedula), ["1", "3"]);
+  assert.deepEqual(filtrarPorEstado(filas, SIN_PROCESO).map((f) => f.cedula), ["4"]);
+  assert.equal(filtrarPorEstado(filas, "").length, 4);
+  assert.deepEqual(conteoPorEstado(filas), [
+    { estado: "contratado", etiqueta: "Contratado", n: 2 },
+    { estado: "cierre", etiqueta: "Cierre de proceso", n: 1 },
+    { estado: SIN_PROCESO, etiqueta: "Sin proceso en Gestivo", n: 1 },
+  ]);
+});

@@ -303,3 +303,12 @@ test("quién tiene y qué pierde al cambiar roles", () => {
   assert.deepEqual(permisosQuePierde(usuarios[1], { ...usuarios[1], roles: ["lector"] }, roles), ["ausentismo.editar"]);
   assert.deepEqual(permisosQuePierde(usuarios[0], { ...usuarios[0], roles: ["lector"] }, roles), ["todo (deja de ser super)"]);
 });
+
+test("las claves de permiso que se revisan en el código existen en el catálogo (1-dic-2026)", async () => {
+  const { PERMISO_POR_CLAVE } = await import("./catalogo");
+  // «viene recomendado»: las funciones van con su acción; sin ella nadie que no fuera super podía marcarlo.
+  for (const clave of ["candidatos.padrino_aprobacion.editar", "candidatos.padrino_registro.editar", "candidatos.cambiar_fecha_contrato", "candidatos.contratar_con_excepcion"]) {
+    assert.ok(PERMISO_POR_CLAVE.has(clave), `falta en el catálogo: ${clave}`);
+  }
+  assert.equal(PERMISO_POR_CLAVE.has("candidatos.padrino_aprobacion"), false);
+});

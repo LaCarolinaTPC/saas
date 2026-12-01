@@ -4,7 +4,7 @@ import { usePermisos } from "@/components/permisos/permisos-provider";
 import { confirmar } from "@/components/ui/confirmar";
 import { leerFicha } from "@/lib/lectura-ficha";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { BarChart3, Brain, CalendarClock, ClipboardList, LayoutGrid, List, Users, Trash2, MoreHorizontal, Eye, Briefcase, X, Route, Stethoscope } from "lucide-react";
+import { BarChart3, Brain, CalendarClock, ClipboardList, LayoutGrid, List, Users, Trash2, MoreHorizontal, Eye, Briefcase, X, Route, Stethoscope, FlaskConical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { KanbanProcesos } from "@/components/candidatos/kanban-procesos";
 import { AgendaDia } from "@/components/seleccion/agenda-dia";
@@ -151,6 +151,13 @@ export function CandidatosClient({ vacancies, tablero, procesos }: CandidatosCli
         className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-gray-500 hover:bg-gray-100"
       >
         <Stethoscope className="h-4 w-4" /> Exámenes fase 2
+      </Link>
+      {/* 1-dic-2026: los laboratorios, las órdenes enviadas y qué respondieron. */}
+      <Link
+        href="/candidatos/laboratorios"
+        className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-gray-500 hover:bg-gray-100"
+      >
+        <FlaskConical className="h-4 w-4" /> Laboratorios
       </Link>
     </div>
   );

@@ -104,6 +104,10 @@ function describirEvento(e: EventoProcesoVista): string {
         const valor = (v: unknown) => (v === true ? "Sí" : v === false ? "No" : "Sin respuesta");
         return `Corrigió «viene recomendado»: ${valor(e.detalle.anterior)} → ${valor(e.detalle.nuevo)}. Motivo: ${String(e.detalle.motivo ?? "")}`;
       }
+      // 1-dic-2026: marcado por quien creó el proceso a mano (sin chat).
+      if (e.detalle?.origen === "creacion") {
+        return e.detalle.nuevo === true ? "Se creó a mano como recomendado: queda como apadrinado hasta que se le asigne el padrino" : "Se creó a mano indicando que no viene recomendado";
+      }
       return e.detalle?.respuesta === "si"
         ? `Dijo que viene recomendado${e.detalle?.por ? ` por ${String(e.detalle.por)}` : ""}: queda como apadrinado hasta que se le asigne el padrino`
         : "Dijo que no viene recomendado por nadie de la empresa";

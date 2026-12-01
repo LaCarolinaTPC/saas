@@ -103,17 +103,23 @@ function Aviso({ a, procesos, puedeEditar, onListo }: { a: AvisoLaboratorio; pro
   );
 }
 
-export function AgendaExamenes({ puedeEditar }: { puedeEditar: boolean }) {
+/**
+ * `lateral` (Candidatos › Laboratorios, 1-dic-2026): ocupa la columna que le den
+ * (sin centrarse en 3xl) y, sin nada pendiente, lo dice en vez de desaparecer.
+ */
+export function AgendaExamenes({ puedeEditar, lateral = false }: { puedeEditar: boolean; lateral?: boolean }) {
   const [avisos, setAvisos] = useState<{ avisos: AvisoLaboratorio[]; procesos: ProcesoEnExamenes[] } | null>(null);
   const [citas, setCitas] = useState<CitaExamen[]>([]);
   const [version, setVersion] = useState(0);
+  const [cargado, setCargado] = useState(false);
 
   useEffect(() => {
     let vivo = true;
     const hoy = hoyBogota();
     avisosLaboratorio()
       .then((a) => vivo && setAvisos(a))
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => vivo && setCargado(true));
     citasExamenesProximas(hoy, sumarDias(hoy, 7))
       .then((c) => vivo && setCitas(c))
       .catch(() => undefined);
@@ -123,10 +129,17 @@ export function AgendaExamenes({ puedeEditar }: { puedeEditar: boolean }) {
   }, [version]);
 
   const pendientes = avisos?.avisos ?? [];
-  if (!pendientes.length && !citas.length) return null;
+  if (!pendientes.length && !citas.length) {
+    if (!lateral) return null;
+    return (
+      <p className="flex items-center gap-1.5 rounded-lg border border-dashed border-[#E2E8F0] bg-white px-3 py-4 text-sm text-gray-500">
+        <FlaskConical className="h-4 w-4 shrink-0" /> {cargado ? "Sin respuestas por confirmar ni exámenes en los próximos días." : "Cargando…"}
+      </p>
+    );
+  }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 px-4 pb-4 sm:px-6">
+    <div className={lateral ? "space-y-4" : "mx-auto max-w-3xl space-y-4 px-4 pb-4 sm:px-6"}>
       {pendientes.length > 0 && (
         <section>
           <h2 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-gray-900">

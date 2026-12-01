@@ -8,8 +8,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Excel de exámenes médicos por periodo (1-dic-2026), para revisar la prefactura
- * de los laboratorios: ?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&laboratorio=RESCATE
- * (sin fechas, el mes en curso; sin laboratorio, todos).
+ * de los laboratorios: ?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&laboratorio=RESCATE&estado=contratado
+ * (sin fechas, el mes en curso; sin laboratorio ni estado, todos).
  */
 export async function GET(req: NextRequest) {
   const perms = await getCurrentPermissions();
@@ -20,7 +20,8 @@ export async function GET(req: NextRequest) {
   const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
   const periodo = resolverPeriodoReporte(sp.get("desde"), sp.get("hasta"), hoy);
   const laboratorio = (sp.get("laboratorio") ?? "").trim().slice(0, 80) || null;
-  const buffer = await construirExcelExamenes(periodo, laboratorio);
+  const estado = (sp.get("estado") ?? "").trim().slice(0, 40) || null;
+  const buffer = await construirExcelExamenes(periodo, { laboratorio, estado });
   const sufijo = laboratorio ? `_${laboratorio.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : "";
   return new NextResponse(new Uint8Array(buffer), {
     headers: {

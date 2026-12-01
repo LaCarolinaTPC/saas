@@ -13,7 +13,10 @@ import { categoriasDeCausa, unirFuentes, type ResultadoFase } from "./estadistic
 import {
   ETAPAS_FINALES,
   ETIQUETA_ETAPA,
+  ETIQUETA_SIN_PROCESO,
+  SIN_PROCESO,
   filasDelPeriodo,
+  filtrarPorEstado,
   resultadoEnTexto,
   resumenPorLaboratorio,
   type FilaReporteExamen,
@@ -109,18 +112,50 @@ async function leerGestivoDetalle(desde: string, hasta: string): Promise<FilaRep
       ordenFase1: c1?.orden_laboratorio_at ?? null,
       ordenFase2: c2?.orden_laboratorio_at ?? null,
       estadoProceso: p.estado ? (estadoInfo(p.estado)?.label ?? p.estado) : null,
+      estadoCodigo: p.estado ?? null,
       fuente: "gestivo",
     });
   }
   return filas;
 }
 
-/** Las filas del reporte del periodo (Gestivo + registro histórico, sin repetir). */
-export async function filasReporteExamenes(p: PeriodoReporte, laboratorio?: string | null) {
+/**
+ * El estado del candidato para los del registro histórico (1-dic-2026): el de
+ * su proceso más reciente en Gestivo con esa cédula (sin los del chat de prueba).
+ */
+async function completarEstados<T extends FilaReporteExamen>(filas: T[]): Promise<T[]> {
+  const faltan = [...new Set(filas.filter((f) => !f.estadoCodigo && f.cedula).map((f) => f.cedula))];
+  if (!faltan.length) return filas;
+  const db = createAdminClient();
+  const porCedula = new Map<string, { estado: string; creado: string }>();
+  for (let i = 0; i < faltan.length; i += 200) {
+    const { data } = await db.from("procesos_contratacion").select("cedula, estado, created_at, origen").in("cedula", faltan.slice(i, i + 200));
+    for (const p of data ?? []) {
+      if (p.origen === "chat_prueba" || !p.estado) continue;
+      const ced = String(p.cedula ?? "").replace(/\D/g, "");
+      const actual = porCedula.get(ced);
+      if (!actual || String(p.created_at) > actual.creado) porCedula.set(ced, { estado: p.estado as string, creado: String(p.created_at) });
+    }
+  }
+  return filas.map((f) => {
+    if (f.estadoCodigo) return f;
+    const e = porCedula.get(f.cedula);
+    return e ? { ...f, estadoCodigo: e.estado, estadoProceso: estadoInfo(e.estado)?.label ?? e.estado } : f;
+  });
+}
+
+export interface FiltrosReporte {
+  laboratorio?: string | null;
+  /** Código del estado del candidato, o SIN_PROCESO. */
+  estado?: string | null;
+}
+
+/** Las filas del reporte del periodo (Gestivo + registro histórico, sin repetir), con el estado del candidato. */
+export async function filasReporteExamenes(p: PeriodoReporte, filtros: FiltrosReporte = {}) {
   const desde = restarDias(p.desde, MARGEN_DIAS);
   const [hist, gestivo] = await Promise.all([leerHistorico(desde, p.hasta), leerGestivoDetalle(desde, p.hasta)]);
-  const filas = filasDelPeriodo(unirFuentes<FilaReporteExamen>(hist.filas, gestivo), p, laboratorio);
-  return { filas, historicoDisponible: hist.disponible };
+  const delPeriodo = await completarEstados(filasDelPeriodo(unirFuentes<FilaReporteExamen>(hist.filas, gestivo), p, filtros.laboratorio));
+  return { filas: filtrarPorEstado(delPeriodo, filtros.estado), historicoDisponible: hist.disponible };
 }
 
 // ── Excel ───────────────────────────────────────────────────────────────────
@@ -142,12 +177,14 @@ function cabecera(hoja: ExcelJS.Worksheet, titulos: string[]) {
   return r.number;
 }
 
-export async function construirExcelExamenes(p: PeriodoReporte, laboratorio?: string | null): Promise<Buffer> {
-  const { filas, historicoDisponible } = await filasReporteExamenes(p, laboratorio);
+export async function construirExcelExamenes(p: PeriodoReporte, filtros: FiltrosReporte = {}): Promise<Buffer> {
+  const { filas, historicoDisponible } = await filasReporteExamenes(p, filtros);
+  const laboratorio = filtros.laboratorio ?? null;
+  const estado = filtros.estado ? (filtros.estado === SIN_PROCESO ? ETIQUETA_SIN_PROCESO : (estadoInfo(filtros.estado)?.label ?? filtros.estado)) : null;
   const libro = new ExcelJS.Workbook();
   libro.creator = "Gestivo · La Carolina De Transporte";
   libro.created = new Date();
-  const periodo = `Del ${fechaCorta(p.desde)} al ${fechaCorta(p.hasta)}${laboratorio ? ` · ${laboratorio.toUpperCase()}` : ""}`;
+  const periodo = `Del ${fechaCorta(p.desde)} al ${fechaCorta(p.hasta)}${laboratorio ? ` · ${laboratorio.toUpperCase()}` : ""}${estado ? ` · estado del candidato: ${estado}` : ""}`;
 
   // ── Resumen por laboratorio ────────────────────────────────────────────────
   const r = libro.addWorksheet("Resumen por laboratorio");
@@ -191,7 +228,7 @@ export async function construirExcelExamenes(p: PeriodoReporte, laboratorio?: st
     "Causa",
     "Causa (como se registró)",
     "Observación",
-    "Etapa actual del proceso",
+    "Estado del candidato",
     "Fuente",
   ];
   const cab = cabecera(d, titulos);
@@ -211,7 +248,7 @@ export async function construirExcelExamenes(p: PeriodoReporte, laboratorio?: st
       f.causa ? categoriasDeCausa(f.causa).join(" + ") : "",
       f.causa ?? "",
       f.observacion ?? "",
-      f.estadoProceso ?? "",
+      f.estadoCodigo ? (f.estadoProceso ?? "") : ETIQUETA_SIN_PROCESO,
       f.fuente === "gestivo" ? "Gestivo" : "Registro de Salud Ocupacional (Excel)",
     ]);
   }

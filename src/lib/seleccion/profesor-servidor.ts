@@ -667,6 +667,31 @@ const ESTADOS_RUTA = ["en_examenes", "en_examenes_fase2", "reconocimiento_ruta"]
 const ESTADOS_PROFESOR = ["prueba_manejo", "en_escuela", ...ESTADOS_RUTA];
 
 /**
+ * Quita los «En escuela» del proceso anterior (1-dic-2026): procesos viejos que
+ * quedaron en esa etapa sin pasar por la escuela de ahora (sin el registro del
+ * profesor que lo manda a escuela y sin un cambio de etapa a «En escuela» en el
+ * historial). Es el mismo criterio del recordatorio de escuela por WhatsApp.
+ * Siguen en Candidatos, para cerrarlos o retomarlos desde allá.
+ */
+async function sinEscuelaAnterior<T extends { id: string; estado: string }>(filas: T[]): Promise<T[]> {
+  const enEscuela = filas.filter((f) => f.estado === "en_escuela").map((f) => f.id);
+  if (!enEscuela.length) return filas;
+  const db = createAdminClient();
+  const validos = new Set<string>();
+  for (let i = 0; i < enEscuela.length; i += 200) {
+    const lote = enEscuela.slice(i, i + 200);
+    const [pruebas, eventos] = await Promise.all([
+      db.from("seleccion_pruebas_manejo").select("proceso_id").eq("resultado", "escuela").in("proceso_id", lote),
+      db.from("procesos_contratacion_eventos").select("proceso_id").eq("tipo", "estado").eq("estado_nuevo", "en_escuela").in("proceso_id", lote),
+    ]);
+    // Si no se pudo consultar, no se esconde a nadie.
+    if (pruebas.error && eventos.error) return filas;
+    for (const x of [...(pruebas.data ?? []), ...(eventos.data ?? [])]) validos.add(x.proceso_id as string);
+  }
+  return filas.filter((f) => f.estado !== "en_escuela" || validos.has(f.id));
+}
+
+/**
  * Lo que el profesor tiene para ese día. `soloPrueba`: solo candidatos del chat
  * de prueba (para probar en Selección); si no, se excluyen.
  */
@@ -695,6 +720,7 @@ export async function pendientesDelProfesor(fecha: string, opciones: { soloPrueb
     filas = (r.data ?? []) as FilaP[];
   }
   filas = filas.filter((f) => (opciones.soloPrueba ? f.origen === "chat_prueba" : f.origen !== "chat_prueba"));
+  filas = await sinEscuelaAnterior(filas);
   const ids = filas.map((f) => f.id);
   type FilaClase = { proceso_id: string; asistio?: boolean | null; clases_faltantes?: number | null; resultado?: string | null };
   let clases: { data: FilaClase[] | null; error: unknown } = { data: [], error: null };

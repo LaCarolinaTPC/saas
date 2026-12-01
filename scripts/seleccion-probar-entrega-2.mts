@@ -340,12 +340,17 @@ try {
   // ───────────────────────────────────────────────────────────────────────
   titulo("9. Lo que ve el profesor");
   const pa = await crear();
-  const pb = await crear("en_escuela");
+  // Entra a escuela con el proceso de ahora (queda el cambio de etapa en el historial).
+  const pb = await crear("prueba_manejo");
+  await cambiarEstadoProceso(pb, "en_escuela", { actor, detalle: { motivo: "Prueba de manejo: pasa a escuela." } });
+  // 1-dic-2026: uno que quedó «En escuela» del proceso anterior (sin registro ni cambio de etapa).
+  const pViejo = await crear("en_escuela");
   const pc = await crear("reconocimiento_ruta");
   await citarProceso(pa, { fecha: dias[5], hora: H }, actor);
   const pend = await pendientesDelProfesor(dias[5], { soloPrueba: true });
   revisar("ve al citado de ese día", pend.citas.some((c) => c.proceso_id === pa));
   revisar("ve a los que están en escuela; el reconocimiento de ruta ya no es suyo", pend.escuela.some((x) => x.procesoId === pb) && !pend.rutas.some((x) => x.procesoId === pc));
+  revisar("no ve a los que quedaron «En escuela» del proceso anterior", !pend.escuela.some((x) => x.procesoId === pViejo));
   revisar("la vista real (/profesor) no muestra candidatos de prueba", !(await pendientesDelProfesor(dias[5])).citas.some((c) => c.proceso_id === pa));
   revisar("la agenda real tampoco", !(await citasDelDia(dias[5])).some((c) => c.proceso_id === pa));
 
