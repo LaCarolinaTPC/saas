@@ -90,6 +90,8 @@ export interface FilaBandeja extends FilaRecobro {
    * cartulina o registrado por Cámaras.
    */
   enControl: boolean;
+  /** Reportado (o abono de GEMA creado) desde el 1-dic-2026: solo eso aparece en Recobros. */
+  desdeInicio: boolean;
   semaforo: Semaforo;
   textoEstado: string;
   diasEnEstado: number;
@@ -184,6 +186,7 @@ export function filaBandeja(
     saldo: pagado ? 0 : Math.max(0, (valor ?? 0) - recibido),
     gemaAbono: s.gemaAbonoEstado ?? null,
     enControl,
+    desdeInicio: !!s.solicitadoAt && fechaBogota(s.solicitadoAt) >= INICIO_CONTROL_CAJA,
     inicioRevision: inicioRevision(s),
     resueltoEn: s.estado === "resuelto" && s.resueltoAt ? fechaBogota(s.resueltoAt) : null,
     estado: e,
@@ -330,23 +333,15 @@ export function notaCaja(f: FilaCaja): string | null {
 }
 
 /**
- * Reportado por Revisión cartulina antes del 1-dic-2026 y sin cobrar: queda
- * fuera del seguimiento de Caja, como estaba (decisión de Tesorería del 2-dic).
+ * Lo que aparece en Recobros (página, resumen, flujo, avisos y Excel): solo lo
+ * reportado desde el 1-dic-2026 (fecha de la solicitud; en los abonos de GEMA,
+ * la fecha del abono), por decisión de Tesorería del 2-dic. Dentro de eso, los
+ * abonos «REVISIÓN CÁMARA» de GEMA, lo reportado por Revisión cartulina y lo
+ * que Cámaras registró sin reporte de cartulina (pasa directo a Caja).
  */
-export function notaFueraDeControl(f: FilaCaja): string | null {
-  if (f.origen !== "cartulina" || f.enControl || f.gemaAbono != null) return null;
-  return ESTADOS_CAJERO.has(f.estado.estado) ? "Reportado antes del control de Caja (1-dic-2026)" : null;
-}
-
-/**
- * Lo que aparece en Recobros (página, resumen, flujo, avisos y Excel): los
- * abonos «REVISIÓN CÁMARA» de GEMA, lo reportado por Revisión cartulina y,
- * desde el 1-dic-2026, lo que Cámaras registró sin reporte de cartulina (pasa
- * directo a Caja). Lo que Mantenimiento registró antes sin abono queda
- * fuera: se cerró a mano el 30-oct.
- */
-export const enAlcanceRecobros = (f: Partial<Pick<FilaBandeja, "origen" | "gemaAbono" | "enControl">>) =>
-  f.origen === "abono_gema" || f.origen === "cartulina" || f.gemaAbono != null || f.enControl === true;
+export const enAlcanceRecobros = (f: Partial<Pick<FilaBandeja, "origen" | "gemaAbono" | "enControl" | "desdeInicio">>) =>
+  f.desdeInicio !== false
+  && (f.origen === "abono_gema" || f.origen === "cartulina" || f.gemaAbono != null || f.enControl === true);
 
 // ── Indicadores del control de Caja ──────────────────────────────────────────
 

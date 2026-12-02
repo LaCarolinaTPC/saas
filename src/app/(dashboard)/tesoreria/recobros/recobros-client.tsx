@@ -11,7 +11,7 @@ import {
 } from "@/lib/tesoreria/recobros";
 import { AccionesRecobro } from "./acciones-recobro";
 import {
-  AVISO_LABEL, DIAS_ATRASO_CAJA, enRango, estadoCaja, FILTRO_RAPIDO_LABEL, FILTROS_CAJA, indicadoresControlCaja, notaCaja, notaFueraDeControl,
+  AVISO_LABEL, DIAS_ATRASO_CAJA, enRango, estadoCaja, FILTRO_RAPIDO_LABEL, FILTROS_CAJA, indicadoresControlCaja, notaCaja,
   pasaAviso, pasaBusqueda, pasaFiltroRapido, PERIODO_LABEL, rangoPeriodo,
   type Aviso, type ClaveAviso, type FilaBandeja, type FiltroRapido, type FiltroTipo, type Periodo,
 } from "@/lib/tesoreria/recobros-vista";
@@ -415,7 +415,6 @@ export function RecobrosClient({
                     <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${CHIP[f.estado.estado]}`}>{f.textoEstado}</span>
                     {f.correccionesPendientes > 0 && <span className="ml-1 text-[11px] text-violet-700">corrección por validar</span>}
                     {notaCaja(f) && <div className="mt-0.5 text-[11px] font-medium text-amber-700">{notaCaja(f)}</div>}
-                    {notaFueraDeControl(f) && <div className="mt-0.5 text-[11px] text-gray-400">{notaFueraDeControl(f)}</div>}
                     {f.gemaAbono === 1 && <div className="mt-0.5 text-[11px] text-emerald-700">Gestionado en GEMA</div>}
                   </td>
                   <td className="px-2 py-2 text-right tabular-nums">

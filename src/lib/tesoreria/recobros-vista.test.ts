@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { RolRecobros } from "./recobros";
 import {
-  avisosRecobros, enAlcanceRecobros, enRango, esClaveAviso, esDeCajero, estadoCaja, notaCaja, notaFueraDeControl, filaBandeja, indicadoresControlCaja,
+  avisosRecobros, enAlcanceRecobros, enRango, esClaveAviso, esDeCajero, estadoCaja, notaCaja, filaBandeja, indicadoresControlCaja,
   pasaAviso, totalAvisos, pasaBusqueda, pasaFiltroRapido, rangoPeriodo,
   type GestionVista, type SolicitudVista,
 } from "./recobros-vista";
@@ -50,15 +50,20 @@ test("fila de la bandeja: estado, saldo, última gestión y días", () => {
   assert.equal(enAlcanceRecobros({ origen: "abono_gema", gemaAbono: null }), true);
   assert.equal(estadoCaja(f), null);
   assert.equal(esDeCajero(f), false);
-  // Reportado por Revisión cartulina antes del 1-dic-2026: fuera del control de Caja (decisión del 2-dic).
+  // Reportado antes del 1-dic-2026: no aparece en Recobros ni es de Caja (decisión del 2-dic).
   const deCartulina = filaBandeja(sol({ origen: "cartulina" }), gs, [], nombre, "2026-10-28", "2026-01-01");
   assert.equal(deCartulina.enControl, false);
-  assert.equal(enAlcanceRecobros(deCartulina), true);
+  assert.equal(deCartulina.desdeInicio, false);
+  assert.equal(enAlcanceRecobros(deCartulina), false);
+  assert.equal(enAlcanceRecobros(conAbono), false);
+  const abonoDic = filaBandeja(sol({ origen: "abono_gema", solicitadoAt: "2026-12-01T05:00:00Z" }), gs, [], nombre, "2026-12-02");
+  assert.equal(enAlcanceRecobros(abonoDic), true);
+  const abonoNov = filaBandeja(sol({ origen: "abono_gema", solicitadoAt: "2026-12-01T04:59:00Z" }), gs, [], nombre, "2026-12-02");
+  assert.equal(enAlcanceRecobros(abonoNov), false);
   assert.equal(estadoCaja(deCartulina), null);
   assert.equal(esDeCajero(deCartulina), false);
   assert.deepEqual(deCartulina.diasSinRegistro, []);
   assert.equal(deCartulina.sinGestionHoy, false);
-  assert.match(notaFueraDeControl(deCartulina) ?? "", /antes del control de Caja/);
   // Sin «sin registro del cajero» para lo que no es de Caja.
   assert.deepEqual(filaBandeja(sol(), gs, [], nombre, "2026-10-28").diasSinRegistro, []);
   assert.deepEqual(filaBandeja(sol({ origen: "abono_gema" }), gs, [], nombre, "2026-10-28", "2026-10-26").diasSinRegistro, ["2026-10-26", "2026-10-27"]);
@@ -195,7 +200,7 @@ test("control de Caja desde el 1-dic-2026: cartulina → cámaras → caja", () 
   assert.equal(f.estado.estado, "sin_gestionar");
   assert.equal(estadoCaja(f), "por_gestionar");
   assert.match(notaCaja(f) ?? "", /registre en qué fecha y viaje lo cargó/);
-  assert.equal(notaFueraDeControl(f), null);
+  assert.equal(enAlcanceRecobros(f), true);
   // Sin registro del cajero desde que llegó a Caja (2-dic), nunca antes del inicio del control.
   assert.deepEqual(f.diasSinRegistro, ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-07"]);
   // El 30-nov a las 23:00 de Bogotá ya es 1-dic en UTC: cuenta el día de Bogotá.
