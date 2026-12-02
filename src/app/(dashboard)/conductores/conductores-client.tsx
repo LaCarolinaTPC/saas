@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo, useRef } from "react";
-import { Search, Filter, Truck, NotebookPen, Download, Loader2, X } from "lucide-react";
+import { Search, Filter, Truck, NotebookPen, Download, Loader2, X, Receipt } from "lucide-react";
 import Link from "next/link";
 import { formatDateBogota } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/page-header";
@@ -258,6 +258,14 @@ export function ConductoresClient({
               <X className="h-4 w-4" /> Limpiar
             </button>
           )}
+          {/* SIMIT de los conductores activos (2-dic-2026): consulta masiva y reporte. */}
+          <Link
+            href="/conductores/simit"
+            title="Comparendos y acuerdos de pago de los conductores activos según el SIMIT"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#4F46E5] bg-white px-3 text-sm font-medium text-[#4F46E5] hover:bg-[#4F46E5]/5"
+          >
+            <Receipt className="h-4 w-4" /> SIMIT
+          </Link>
           <button
             type="button"
             onClick={descargarExcel}

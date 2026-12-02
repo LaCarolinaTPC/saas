@@ -7,7 +7,7 @@ import {
   Calculator, ReceiptText, TrendingUp, Wrench, Flame, Gauge, Timer, Scale, Satellite,
   MessageCircle, Bus, CalendarClock, ClipboardPlus, BadgeDollarSign, Activity, HeartPulse,
   Landmark, Coins, MinusCircle, ClipboardCheck, LineChart, Cctv, Fuel, HeartHandshake, MessageSquareText, Tv,
-  Stethoscope, type LucideIcon,
+  Stethoscope, Receipt, type LucideIcon,
 } from "lucide-react";
 
 export type NavLeaf = {
@@ -140,6 +140,8 @@ export const NAV_TREE: NavEntry[] = [
       { label: "Reconocimiento de ruta", href: "/reconocimiento", icon: Route },
       { label: "Empleados", href: "/empleados", icon: UsersRound },
       { label: "Conductores", href: "/conductores", icon: Truck },
+      // SIMIT de los conductores activos (2-dic-2026): consulta y reporte; permiso del módulo `conductores`.
+      { label: "SIMIT de conductores", href: "/conductores/simit", icon: Receipt },
       { label: "Ausentismo", href: "/ausentismo", icon: CalendarOff },
       // Llamados de atención, citaciones a descargos y medidas (módulo `disciplinarios`).
       { label: "Procesos disciplinarios", href: "/disciplinarios", icon: Gavel },

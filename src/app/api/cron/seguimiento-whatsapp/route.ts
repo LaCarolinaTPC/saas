@@ -27,6 +27,7 @@ import { cerrarChatsInactivos } from "@/lib/comunicaciones/cierre-inactividad";
 import { sincronizarListosPendientes } from "@/lib/seleccion/listo-contratar-servidor";
 import { enviarOrdenesDelDia } from "@/lib/seleccion/laboratorios-servidor";
 import { notificarChatsHumano } from "@/lib/seleccion/notificaciones-servidor";
+import { resolverSimitConductoresPendientes } from "@/lib/conductores/simit-servidor";
 
 export const runtime = "nodejs";
 // Reintenta verificaciones lentas de Croma (el RNMC puede tardar cerca de un minuto).
@@ -55,13 +56,15 @@ export async function GET(request: NextRequest) {
     // un fallo en una no impida las demás ni el seguimiento.
     // Primero el estado de las plantillas, para que la reactivación sepa cuáles ya aprobó Meta.
     const plantillas = await intentar(() => sincronizarPlantillas());
-    const [reactivacion, simit, runt, policia, rnmc, antecedentes] = await Promise.all([
+    const [reactivacion, simit, runt, policia, rnmc, antecedentes, simitConductores] = await Promise.all([
       intentar(() => ejecutarReactivacion()),
       intentar(() => resolverSimitPendientes()),
       intentar(() => resolverRuntPendientes()),
       intentar(() => resolverPoliciaPendientes()),
       intentar(() => resolverRnmcPendientes()),
       intentar(() => resolverAntecedentesPendientes()),
+      // SIMIT de conductores activos (2-dic-2026) que Croma dejó en curso.
+      intentar(() => resolverSimitConductoresPendientes()),
     ]);
     // RUNT (y SIMIT) que no cupieron en el turno del webhook tras un RNMC lento.
     // Con el tope mensual del gasto alcanzado no se lanzan consultas automáticas nuevas a Croma (entrega 3, NF1).
@@ -114,7 +117,7 @@ export async function GET(request: NextRequest) {
     const audios = sinGasto ? porTope : await intentar(() => transcribirAudiosPendientesCron());
     // 30-nov-2026: los chats sin mensajes hace más días que el ajuste se cierran (salen de la bandeja; no se borra nada).
     const chatsCerrados = await intentar(() => cerrarChatsInactivos());
-    return NextResponse.json({ ok: true, ...r, seleccion: { plantillas, reactivacion, simit, simitRelanzado, runt, policia, rnmc, antecedentes, lanzados, cierres, agenda, ordenes, documentos, reconocimiento, correos, certificado, alertas, lecturas, reenvios, audios, listos, chatsHumano, chatsCerrados } });
+    return NextResponse.json({ ok: true, ...r, conductores: { simit: simitConductores }, seleccion: { plantillas, reactivacion, simit, simitRelanzado, runt, policia, rnmc, antecedentes, lanzados, cierres, agenda, ordenes, documentos, reconocimiento, correos, certificado, alertas, lecturas, reenvios, audios, listos, chatsHumano, chatsCerrados } });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[cron seguimiento-whatsapp]", e);
