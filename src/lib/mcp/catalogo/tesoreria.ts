@@ -23,7 +23,7 @@ const CODIGO_VEHICULO =
 const USUARIO = (que: string) => ({ descripcion: `Usuario de Gestivo que ${que}.`, sensible: true });
 
 const ESTADO_DERIVADO =
-  "El estado del recobro (Solicitud creada, En revisión, Decide subgerencia, Sin gestionar, En gestión, Plazo vencido, Incobrable por autorizar, Para liquidación definitiva, Pagado, Cerrado sin cobro, Liquidado, Anulada) NO se guarda en ninguna columna: Gestivo lo deriva al vuelo (src/lib/tesoreria/recobros.ts › estadoRecobro) con la solicitud, sus gestiones y la fecha de hoy. Aproximación con columnas: `anulada_at` no nulo → Anulada; `estado` = 'pendiente' → Solicitud creada (o En revisión si `tomado_at` no es nulo); `resultado` = 'normalidad_timbradas' → Cerrado sin cobro; `resultado` = 'sin_conteo' sin `subgerencia_decision` → Decide subgerencia (con 'no_cobrar' → Cerrado sin cobro); `cobro_estado` 'cobrado' → Pagado, 'incobrable' → Cerrado sin cobro, 'liquidacion_definitiva' → Liquidado; `valor_recibido` ≥ `valor_recobro` > 0 → Pagado; `liquidacion_marcada_at` → Para liquidación definitiva; `incobrable_solicitado_at` → Incobrable por autorizar; sin gestión 'notificado' → Sin gestionar; con ella, En gestión hasta 2 días hábiles después de la primera notificación y luego Plazo vencido. Días hábiles = lunes a sábado sin festivos de Colombia; el domingo nunca cuenta.";
+  "El estado del recobro (Solicitud creada, En revisión, Decide subgerencia, Sin gestionar, En gestión, Plazo vencido, Incobrable por autorizar, Para liquidación definitiva, Pagado, Cerrado sin cobro, Liquidado, Anulada) NO se guarda en ninguna columna: Gestivo lo deriva al vuelo (src/lib/tesoreria/recobros.ts › estadoRecobro) con la solicitud, sus gestiones y la fecha de hoy. Aproximación con columnas: `anulada_at` no nulo → Anulada; `estado` = 'pendiente' → Solicitud creada (o En revisión si `tomado_at` no es nulo); `resultado` = 'normalidad_timbradas' → Cerrado sin cobro; `resultado` = 'sin_conteo' sin `subgerencia_decision` → Decide subgerencia (con 'no_cobrar' → Cerrado sin cobro); `cobro_estado` 'cobrado' → Pagado, 'incobrable' → Cerrado sin cobro, 'liquidacion_definitiva' → Liquidado, 'cierre_manual' → Cerrado sin cobro («Cierre manual»); `valor_recibido` ≥ `valor_recobro` > 0 → Pagado; `liquidacion_marcada_at` → Para liquidación definitiva; `incobrable_solicitado_at` → Incobrable por autorizar; sin gestión 'notificado' → Sin gestionar; con ella, En gestión hasta 2 días hábiles después de la primera notificación y luego Plazo vencido. Días hábiles = lunes a sábado sin festivos de Colombia; el domingo nunca cuenta.";
 
 export const RECURSOS_TESORERIA: DocRecurso[] = [
   // ── RECOBROS: SOLICITUD ───────────────────────────────────────────────────
@@ -135,6 +135,7 @@ export const RECURSOS_TESORERIA: DocRecurso[] = [
           cobrado: "Pagado (con «Pagó completo» y el cargue en GEMA confirmado, o con el flujo anterior).",
           incobrable: "Cerrado como incobrable, autorizado por subgerencia.",
           liquidacion_definitiva: "Cerrado en la liquidación definitiva del conductor retirado.",
+          cierre_manual: "Cerrado a mano por decisión de Tesorería, sin cobro (la razón está en cobro_nota). Así se cerró lo reportado antes del 1-dic-2026 que nadie gestionó.",
         },
       },
       cobro_valor: { descripcion: "Valor cobrado en el cierre.", unidad: "COP" },

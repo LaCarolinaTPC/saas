@@ -138,7 +138,8 @@ export const ORIGEN_LABEL: Record<OrigenSolicitud, string> = {
 };
 export type ResultadoRevision = "recobro" | "normalidad_timbradas" | "sin_conteo";
 export type DecisionSubgerencia = "cobrar" | "no_cobrar";
-export type CobroEstado = "cobrado" | "incobrable" | "liquidacion_definitiva";
+/** cierre_manual: cerrado por decisión de Tesorería, sin cobro ni autorización de subgerencia (lo previo al 1-dic sin gestionar). */
+export type CobroEstado = "cobrado" | "incobrable" | "liquidacion_definitiva" | "cierre_manual";
 
 export interface SolicitudBase {
   tipo: TipoSolicitud;
@@ -237,7 +238,7 @@ export const ESTADOS_CAJERO: ReadonlySet<EstadoRecobro> = new Set([
   "sin_gestionar", "en_gestion", "plazo_vencido", "incobrable_por_autorizar",
 ]);
 
-export type MotivoCierre = "sin_recobro" | "subgerencia_no_cobra" | "incobrable";
+export type MotivoCierre = "sin_recobro" | "subgerencia_no_cobra" | "incobrable" | "cierre_manual";
 export type DetalleEstado = "ultimo_dia" | "acuerdo_vigente" | "acuerdo_incumplido";
 
 export interface EstadoCalculado {
@@ -325,6 +326,7 @@ export function estadoRecobro(
   if (s.cobroEstado === "cobrado") return { ...h, estado: "pagado", desde: cerradoEn };
   if (s.cobroEstado === "incobrable") return { ...h, estado: "cerrado_sin_cobro", desde: cerradoEn, motivoCierre: "incobrable" };
   if (s.cobroEstado === "liquidacion_definitiva") return { ...h, estado: "liquidado", desde: cerradoEn };
+  if (s.cobroEstado === "cierre_manual") return { ...h, estado: "cerrado_sin_cobro", desde: cerradoEn, motivoCierre: "cierre_manual" };
   const pagos = gestiones.filter((g) => (g.valorRecibido ?? 0) > 0);
   if ((s.valorRecobro ?? 0) > 0 && saldoRecobro(s.valorRecobro, gestiones, correcciones) === 0 && pagos.length) {
     return { ...h, estado: "pagado", desde: pagos[pagos.length - 1].fecha };
@@ -355,6 +357,7 @@ export function estadoRecobro(
 /** Texto corto del estado, con su detalle, para la bandeja y la línea de tiempo. */
 export function textoEstado(e: EstadoCalculado, hoy: string): string {
   const base = ESTADO_LABEL[e.estado];
+  if (e.motivoCierre === "cierre_manual") return "Cierre manual";
   if (e.estado === "en_gestion") return e.detalle === "ultimo_dia" ? `${base} · último día` : `${base} · paga hasta ${e.plazoHasta}`;
   if (e.estado === "plazo_vencido") {
     const dias = diasHabilesEntre(e.desde, hoy);

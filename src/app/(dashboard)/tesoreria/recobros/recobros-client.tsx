@@ -533,6 +533,7 @@ const ACCION_EVENTO: Record<string, string> = {
   liquidacion_cerrada: "Cerrado por liquidación definitiva",
   pago_registrado: "Pago registrado",
   rescate_migracion: "Recuperado en la migración",
+  cierre_manual: "Cierre manual (Tesorería)",
 };
 
 interface ItemTiempo { orden: string; cuando: string; titulo: string; quien: string | null; detalle?: string | null; rojo?: boolean }

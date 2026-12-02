@@ -254,3 +254,15 @@ test("indicadores del control de Caja", () => {
   assert.equal(c.diasPrimeraGestion, 1.5);  // b: 1→3 dic = 2; c: 1→2 dic = 1
   assert.equal(c.diasAlCobro, 4);           // c: 1→5 dic
 });
+
+test("cierre manual: cerrado sin cobro, fuera de Caja y con su texto", () => {
+  const hoy = "2026-12-03";
+  const f = filaBandeja(sol({ origen: "cartulina", cobroEstado: "cierre_manual", cobroAt: "2026-12-02T19:00:00Z" }), [], [], nombre, hoy);
+  assert.equal(f.estado.estado, "cerrado_sin_cobro");
+  assert.equal(f.estado.motivoCierre, "cierre_manual");
+  assert.equal(f.estado.desde, "2026-12-02");
+  assert.equal(f.textoEstado, "Cierre manual");
+  assert.equal(f.semaforo, "gris");
+  assert.equal(estadoCaja(f), null);
+  assert.deepEqual(f.diasSinRegistro, []);
+});

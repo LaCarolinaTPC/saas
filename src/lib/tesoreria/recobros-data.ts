@@ -118,7 +118,7 @@ export function mapRecobroV2(r: Record<string, unknown>): Recobro {
     subgerenciaNota: txt(r.subgerencia_nota),
     subgerenciaPorEmail: txt(r.subgerencia_por_email),
     subgerenciaAt: txt(r.subgerencia_at),
-    cobroEstado: uno<CobroEstado>(r.cobro_estado, ["cobrado", "incobrable", "liquidacion_definitiva"]),
+    cobroEstado: uno<CobroEstado>(r.cobro_estado, ["cobrado", "incobrable", "liquidacion_definitiva", "cierre_manual"]),
     cobroValor: num(r.cobro_valor),
     cobroFecha: txt(r.cobro_fecha),
     cobroAt: txt(r.cobro_at),

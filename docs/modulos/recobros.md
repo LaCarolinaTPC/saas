@@ -82,7 +82,7 @@ vencido y el acuerdo incumplido cambian solos, sin cron.
 | Incobrable por autorizar | Caja pidió el incobrable. |
 | Para liquidación definitiva | La directora lo marcó (conductor retirado). |
 | Pagado | `cobro_estado = cobrado`, o lo recibido cubre el valor. |
-| Cerrado sin cobro | Sin recobro, subgerencia no cobra, o incobrable autorizado. |
+| Cerrado sin cobro | Sin recobro, subgerencia no cobra, o incobrable autorizado. Con `cobro_estado = cierre_manual` se muestra «Cierre manual»: lo reportado antes del 1-dic-2026 sin gestionar, cerrado por decisión de Tesorería del 2-dic. |
 | Liquidado | Cerrado en la liquidación definitiva. |
 | Anulada | GEMA anuló el abono antes de la revisión. |
 
