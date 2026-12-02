@@ -12,6 +12,7 @@ import { FichaRetiro } from "../causa-retiro";
 import { ResumenDisciplinarioConductor } from "@/components/disciplinarios/resumen-conductor";
 import { ResumenModulosConductor } from "@/components/conductores/resumen-modulos";
 import { SeccionSimitConductor } from "@/components/conductores/seccion-simit";
+import { esPersona } from "@/lib/biometrico/plantilla";
 import { antiguedad, edad, estadoVencimiento, type EstadoVencimiento } from "@/lib/conductores/ficha-reglas";
 
 export const dynamic = "force-dynamic";
@@ -221,7 +222,8 @@ export default async function ConductorFichaPage({
 
         {/* Lo que saben los demás módulos (cada tarjeta, solo con su permiso). */}
         <ResumenModulosConductor cedula={c.cedula} hoy={hoy} />
-        <SeccionSimitConductor cedula={c.cedula} puedeConsultar={puedeEditarEn(perms, "conductores")} />
+        {/* Las fichas comodín de GEMA (99999999, 999999991) no son personas: sin SIMIT. */}
+        {esPersona(c.cedula) && <SeccionSimitConductor cedula={c.cedula} puedeConsultar={puedeEditarEn(perms, "conductores")} />}
 
         {/* Llamados de atención y descargos: solo con el módulo `disciplinarios`. */}
         <ResumenDisciplinarioConductor cedula={c.cedula} />
