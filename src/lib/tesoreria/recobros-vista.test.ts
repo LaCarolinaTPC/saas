@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { RolRecobros } from "./recobros";
 import {
-  avisosRecobros, enAlcanceRecobros, enRango, esClaveAviso, esDeCajero, estadoCaja, notaCaja, filaBandeja, pasaAviso, totalAvisos, pasaBusqueda, pasaFiltroRapido, rangoPeriodo,
+  avisosRecobros, enAlcanceRecobros, enRango, esClaveAviso, esDeCajero, estadoCaja, notaCaja, notaFueraDeControl, filaBandeja, indicadoresControlCaja,
+  pasaAviso, totalAvisos, pasaBusqueda, pasaFiltroRapido, rangoPeriodo,
   type GestionVista, type SolicitudVista,
 } from "./recobros-vista";
 
@@ -24,6 +25,8 @@ const g = (id: string, fecha: string, resultado: string, extra: Partial<GestionV
   id, fecha, createdAt: `${fecha}T15:00:00Z`, resultado, compromisoFecha: null, valorRecibido: null,
   observacion: "x", autorizadoPor: null, usuarioEmail: "cajero@ejemplo.co", rol: "caja", ...extra,
 });
+/** Reportado desde el inicio del control de Caja (1-dic-2026). */
+const ctl = { solicitadoAt: "2026-12-01T14:00:00Z" };
 const nombre = (c: string) => ({ notificado: "Se le notificó el recobro", abono_parcial: "Abono parcial" })[c] ?? c;
 
 test("fila de la bandeja: estado, saldo, última gestión y días", () => {
@@ -35,21 +38,30 @@ test("fila de la bandeja: estado, saldo, última gestión y días", () => {
   assert.equal(f.saldo, 27_000);
   assert.equal(f.ultimaGestion?.resultado, "Abono parcial");
   assert.equal(f.diasSinPagar, 5); // 23, 24, 26, 27 y 28
-  assert.deepEqual(f.diasSinRegistro, ["2026-10-24", "2026-10-26", "2026-10-27"]);
-  assert.equal(f.sinGestionHoy, true);
+  // Registrado por Mantenimiento antes del control, sin abono: no es de Caja, no hay «sin registro».
+  assert.deepEqual(f.diasSinRegistro, []);
+  assert.equal(f.sinGestionHoy, false);
+  const conAbono = filaBandeja(sol({ origen: "abono_gema" }), gs, [], nombre, "2026-10-28", "2026-01-01");
+  assert.deepEqual(conAbono.diasSinRegistro, ["2026-10-24", "2026-10-26", "2026-10-27"]);
+  assert.equal(conAbono.sinGestionHoy, true);
   // Registrado por Mantenimiento, sin abono ni reporte de cartulina: no aparece en Recobros ni es de Caja.
   assert.equal(enAlcanceRecobros(f), false);
   assert.equal(enAlcanceRecobros({ origen: "mantenimiento", gemaAbono: 0 }), true);
   assert.equal(enAlcanceRecobros({ origen: "abono_gema", gemaAbono: null }), true);
   assert.equal(estadoCaja(f), null);
   assert.equal(esDeCajero(f), false);
-  // Reportado por Revisión cartulina: por gestionar.
-  const deCartulina = filaBandeja(sol({ origen: "cartulina" }), gs, [], nombre, "2026-10-28");
-  assert.equal(estadoCaja(deCartulina), "por_gestionar");
-  assert.equal(esDeCajero(deCartulina), true);
-  // Antes del inicio del registro diario no hay «sin registro del cajero».
+  // Reportado por Revisión cartulina antes del 1-dic-2026: fuera del control de Caja (decisión del 2-dic).
+  const deCartulina = filaBandeja(sol({ origen: "cartulina" }), gs, [], nombre, "2026-10-28", "2026-01-01");
+  assert.equal(deCartulina.enControl, false);
+  assert.equal(enAlcanceRecobros(deCartulina), true);
+  assert.equal(estadoCaja(deCartulina), null);
+  assert.equal(esDeCajero(deCartulina), false);
+  assert.deepEqual(deCartulina.diasSinRegistro, []);
+  assert.equal(deCartulina.sinGestionHoy, false);
+  assert.match(notaFueraDeControl(deCartulina) ?? "", /antes del control de Caja/);
+  // Sin «sin registro del cajero» para lo que no es de Caja.
   assert.deepEqual(filaBandeja(sol(), gs, [], nombre, "2026-10-28").diasSinRegistro, []);
-  assert.deepEqual(filaBandeja(sol(), gs, [], nombre, "2026-10-28", "2026-10-26").diasSinRegistro, ["2026-10-26", "2026-10-27"]);
+  assert.deepEqual(filaBandeja(sol({ origen: "abono_gema" }), gs, [], nombre, "2026-10-28", "2026-10-26").diasSinRegistro, ["2026-10-26", "2026-10-27"]);
 
   // Una corrección aprobada del abono cambia el saldo sin tocar la gestión.
   const c = filaBandeja(sol(), gs, [{ campo: "valor_recibido", gestionId: "b", valorNuevo: "1000", decision: "aprobada" }], nombre, "2026-10-28");
@@ -59,7 +71,7 @@ test("fila de la bandeja: estado, saldo, última gestión y días", () => {
 });
 
 test("lo cobrado con el flujo anterior cuenta como recibido", () => {
-  const f = filaBandeja(sol({ origen: "cartulina", cobroEstado: "cobrado", cobroValor: 37_000, cobroAt: "2026-10-24T15:00:00Z" }), [], [], nombre, "2026-10-28");
+  const f = filaBandeja(sol({ ...ctl, origen: "cartulina", cobroEstado: "cobrado", cobroValor: 37_000, cobroAt: "2026-10-24T15:00:00Z" }), [], [], nombre, "2026-10-28");
   assert.equal(f.estado.estado, "pagado");
   assert.equal(f.recibido, 37_000);
   assert.equal(f.saldo, 0);
@@ -104,12 +116,12 @@ test("avisos por rol: cada quien ve lo que le toca atender", () => {
   };
   const vencido = [g("a", "2026-10-22", "notificado")];
   const filas = [
-    filaBandeja(sol({ origen: "cartulina", id: "1" }), vencido, [], nombre, hoy),                                   // plazo vencido, sin gestión hoy
-    filaBandeja(sol({ origen: "cartulina", id: "2" }), [...vencido, g("b", hoy, "no_pago_comprometido")], [], nombre, hoy), // vencido, con gestión hoy
-    filaBandeja(sol({ origen: "cartulina", id: "3" }), [...vencido, g("c", "2026-10-27", "acuerdo_operativo", { compromisoFecha: "2026-10-31" })], [], nombre, hoy),
-    filaBandeja(sol({ origen: "cartulina", id: "4", resultado: "sin_conteo", valorRecobro: null }), [], [], nombre, hoy), // decide subgerencia
-    filaBandeja(sol({ origen: "cartulina", id: "5", estado: "pendiente", resultado: null, resueltoAt: null }), [], [], nombre, hoy), // cámara por revisar
-    filaBandeja(sol({ origen: "cartulina", id: "6", incobrableSolicitadoAt: "2026-10-27T15:00:00Z" }), [], [
+    filaBandeja(sol({ ...ctl, origen: "cartulina", id: "1" }), vencido, [], nombre, hoy),                                   // plazo vencido, sin gestión hoy
+    filaBandeja(sol({ ...ctl, origen: "cartulina", id: "2" }), [...vencido, g("b", hoy, "no_pago_comprometido")], [], nombre, hoy), // vencido, con gestión hoy
+    filaBandeja(sol({ ...ctl, origen: "cartulina", id: "3" }), [...vencido, g("c", "2026-10-27", "acuerdo_operativo", { compromisoFecha: "2026-10-31" })], [], nombre, hoy),
+    filaBandeja(sol({ ...ctl, origen: "cartulina", id: "4", resultado: "sin_conteo", valorRecobro: null }), [], [], nombre, hoy), // decide subgerencia
+    filaBandeja(sol({ ...ctl, origen: "cartulina", id: "5", estado: "pendiente", resultado: null, resueltoAt: null }), [], [], nombre, hoy), // cámara por revisar
+    filaBandeja(sol({ ...ctl, origen: "cartulina", id: "6", incobrableSolicitadoAt: "2026-10-27T15:00:00Z" }), [], [
       { campo: "conteo_camara", gestionId: null, valorNuevo: "97", decision: null },
       { campo: "diferencia", gestionId: null, valorNuevo: "8", decision: null },
     ], nombre, hoy),
@@ -172,4 +184,68 @@ test("Caja con abono de GEMA: GEMA manda", () => {
   assert.equal(a.n, 2);
   assert.equal(a.detalle?.find((d) => d.nota)?.nota, "Sin recobro · falta gestionar el abono en GEMA");
   assert.equal(pasaFiltroRapido(normal, "por_gestionar"), true);
+});
+
+test("control de Caja desde el 1-dic-2026: cartulina → cámaras → caja", () => {
+  const hoy = "2026-12-09";
+  const dic = { solicitadoAt: "2026-12-01T14:00:00Z", resueltoAt: "2026-12-02T15:00:00Z", fechaViaje: "2026-11-30" };
+  // Reportado por cartulina el 1-dic y confirmado por Cámaras el 2-dic: es de Caja desde ese día.
+  const f = filaBandeja(sol({ ...dic, origen: "cartulina" }), [], [], nombre, hoy, "2026-10-29");
+  assert.equal(f.enControl, true);
+  assert.equal(f.estado.estado, "sin_gestionar");
+  assert.equal(estadoCaja(f), "por_gestionar");
+  assert.match(notaCaja(f) ?? "", /registre en qué fecha y viaje lo cargó/);
+  assert.equal(notaFueraDeControl(f), null);
+  // Sin registro del cajero desde que llegó a Caja (2-dic), nunca antes del inicio del control.
+  assert.deepEqual(f.diasSinRegistro, ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-07"]);
+  // El 30-nov a las 23:00 de Bogotá ya es 1-dic en UTC: cuenta el día de Bogotá.
+  const borde = filaBandeja(sol({ ...dic, origen: "cartulina", solicitadoAt: "2026-12-01T04:00:00Z" }), [], [], nombre, hoy);
+  assert.equal(borde.enControl, false);
+});
+
+test("Cámaras registra un recobro sin reporte de cartulina: pasa directo a Caja", () => {
+  const hoy = "2026-12-04";
+  const base = { origen: "mantenimiento" as const, solicitadoAt: "2026-12-01T20:11:15Z", resueltoAt: "2026-12-01T20:11:15Z", fechaViaje: "2026-11-27" };
+  const f = filaBandeja(sol(base), [], [], nombre, hoy);
+  assert.equal(f.enControl, true);
+  assert.equal(f.estado.estado, "sin_gestionar");
+  assert.equal(f.estado.habilitadoDesde, "2026-12-01");
+  assert.equal(enAlcanceRecobros(f), true);
+  assert.equal(estadoCaja(f), "por_gestionar");
+  assert.ok(f.diasSinRegistro.length > 0);
+
+  const sinRol: RolRecobros = {
+    auxiliar: false, mantenimiento: false, directorMantenimiento: false, subgerencia: false,
+    caja: false, operativo: false, directora: false,
+  };
+  assert.deepEqual(avisosRecobros([f], { ...sinRol, auxiliar: true }), []);
+  assert.deepEqual(avisosRecobros([f], { ...sinRol, caja: true }).map((x) => [x.clave, x.n]), [["por_gestionar", 1]]);
+
+  // Lo que Mantenimiento registró antes del 1-dic sigue fuera, como se cerró el 30-oct.
+  const viejo = filaBandeja(sol({ origen: "mantenimiento" }), [], [], nombre, hoy);
+  assert.equal(enAlcanceRecobros(viejo), false);
+  assert.equal(estadoCaja(viejo), null);
+});
+
+test("indicadores del control de Caja", () => {
+  const hoy = "2026-12-09";
+  const dic = { solicitadoAt: "2026-12-01T14:00:00Z", resueltoAt: "2026-12-01T15:00:00Z", origen: "cartulina" as const };
+  const filas = [
+    filaBandeja(sol({ ...dic, id: "a" }), [], [], nombre, hoy),                                       // sin gestión, atrasado
+    filaBandeja(sol({ ...dic, id: "b" }), [g("x", "2026-12-03", "notificado")], [], nombre, hoy),       // con gestión (2 días hábiles)
+    filaBandeja(sol({ ...dic, id: "c", cobroEstado: "cobrado", cobroValor: 37_000, cobroAt: "2026-12-05T15:00:00Z" }),
+      [g("y", "2026-12-02", "notificado")], [], nombre, hoy),                                          // cobrado el 5-dic
+    filaBandeja(sol({ ...dic, id: "d", origen: "mantenimiento", solicitadoAt: "2026-12-04T14:00:00Z", resueltoAt: "2026-12-04T14:00:00Z" }),
+      [], [], nombre, hoy),                                                                              // de Cámaras, sin gestión, atrasado
+    filaBandeja(sol({ id: "e", origen: "cartulina" }), [], [], nombre, hoy),                           // anterior al control
+  ];
+  const c = indicadoresControlCaja(filas, hoy);
+  assert.equal(c.porGestionar, 3);
+  assert.equal(c.valorPorCobrar, 111_000);
+  assert.equal(c.sinNingunaGestion, 2);
+  assert.equal(c.atrasados, 2);
+  assert.equal(c.cobrados, 1);
+  assert.equal(c.valorCobrado, 37_000);
+  assert.equal(c.diasPrimeraGestion, 1.5);  // b: 1→3 dic = 2; c: 1→2 dic = 1
+  assert.equal(c.diasAlCobro, 4);           // c: 1→5 dic
 });

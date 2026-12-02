@@ -6,12 +6,13 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { BotonesExportar } from "@/components/ui/botones-exportar";
 import { ActualizarGemaRecobros } from "@/components/tesoreria/actualizar-gema-recobros";
 import {
-  ESTADO_LABEL, ESTADOS_CAJERO, ESTADOS_FLUJO, ORIGEN_LABEL, ordenUrgencia, ranking, resumen, RESULTADO_REVISION_LABEL,
+  ESTADO_LABEL, ESTADOS_CAJERO, ESTADOS_FLUJO, INICIO_CONTROL_CAJA, ORIGEN_LABEL, ordenUrgencia, ranking, resumen, RESULTADO_REVISION_LABEL,
   type EstadoRecobro, type OrigenSolicitud, type PuestoRanking, type ResultadoCatalogo, type RolRecobros, type Semaforo,
 } from "@/lib/tesoreria/recobros";
 import { AccionesRecobro } from "./acciones-recobro";
 import {
-  AVISO_LABEL, enRango, estadoCaja, FILTRO_RAPIDO_LABEL, FILTROS_CAJA, notaCaja, pasaAviso, pasaBusqueda, pasaFiltroRapido, PERIODO_LABEL, rangoPeriodo,
+  AVISO_LABEL, DIAS_ATRASO_CAJA, enRango, estadoCaja, FILTRO_RAPIDO_LABEL, FILTROS_CAJA, indicadoresControlCaja, notaCaja, notaFueraDeControl,
+  pasaAviso, pasaBusqueda, pasaFiltroRapido, PERIODO_LABEL, rangoPeriodo,
   type Aviso, type ClaveAviso, type FilaBandeja, type FiltroRapido, type FiltroTipo, type Periodo,
 } from "@/lib/tesoreria/recobros-vista";
 import { exportarRecobrosExcel } from "@/lib/tesoreria/recobros-export";
@@ -126,6 +127,8 @@ export function RecobrosClient({
   const [estadoSel, setEstadoSel] = useState<EstadoRecobro | null>(null);
   const [ver, setVer] = useState<ClaveAviso | null>(verInicial);
   const [buscar, setBuscar] = useState("");
+  // Solo lo que está en el seguimiento de Caja desde el 1-dic-2026.
+  const [soloControl, setSoloControl] = useState(false);
   const [desde, setDesde] = useState("");
   const [hasta, setHasta] = useState("");
   const [sel, setSel] = useState<{ por: "conductor" | "buseta"; clave: string; nombre: string } | null>(null);
@@ -140,7 +143,9 @@ export function RecobrosClient({
   const nombreResultado = (c: string) => nombres.get(c) ?? c;
 
   const deTipo = useMemo(() => filas.filter((f) =>
-    (tipo === "todos" || f.tipo === tipo) && (origen === "todos" || f.origen === origen)), [filas, tipo, origen]);
+    (tipo === "todos" || f.tipo === tipo) && (origen === "todos" || f.origen === origen) && (!soloControl || f.enControl)),
+  [filas, tipo, origen, soloControl]);
+  const control = useMemo(() => indicadoresControlCaja(filas, hoy), [filas, hoy]);
   const rango = rangoPeriodo(periodo, hoy);
   const delPeriodo = useMemo(() => deTipo.filter((f) => enRango(f.fechaViaje, rango)), [deTipo, rango]);
   const r = resumen(delPeriodo);
@@ -168,7 +173,7 @@ export function RecobrosClient({
   const ordenarPor = (campo: OrdenCampo) => setOrden((o) =>
     o?.campo !== campo ? { campo, asc: true } : o.asc ? { campo, asc: false } : null);
 
-  const claveFiltros = JSON.stringify([ver, estadoSel, rapido, buscar, desde, hasta, sel, tipo, origen, orden]);
+  const claveFiltros = JSON.stringify([ver, estadoSel, rapido, buscar, desde, hasta, sel, tipo, origen, orden, soloControl]);
   const mostrar = pagina.clave === claveFiltros ? pagina.n : POR_PAGINA;
 
   const elegirRanking = (por: "conductor" | "buseta", p: PuestoRanking) => {
@@ -192,6 +197,7 @@ export function RecobrosClient({
       `Generado el ${cuando(new Date().toISOString())} · ${plural(visibles.length, "solicitud", "solicitudes")}`,
       `Filtro: ${ver ? `${AVISO_LABEL[ver]} · ` : ""}${estadoSel ? ESTADO_LABEL[estadoSel] : FILTRO_RAPIDO_LABEL[rapido]} · tipo ${tipo === "todos" ? "cámara y cartulina" : TIPO_LABEL[tipo]}`
         + (origen !== "todos" ? ` · origen ${ORIGEN_LABEL[origen]}` : "")
+        + (soloControl ? ` · solo control de Caja (desde ${INICIO_CONTROL_CAJA})` : "")
         + (sel ? ` · ${sel.por} ${sel.nombre}` : "") + (buscar ? ` · búsqueda "${buscar}"` : "")
         + (desde || hasta ? ` · viajes ${desde || "…"} a ${hasta || "…"}` : ""),
     ];
@@ -259,10 +265,42 @@ export function RecobrosClient({
 
       {soloCajero && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
-          Por gestionar: abonos «REVISIÓN CÁMARA» ya revisados que siguen por gestionar en GEMA, y recobros reportados por
-          Revisión cartulina sin cobrar. Siguen aquí de un día para otro hasta que se gestionan (cobran) en GEMA.
+          Por gestionar: abonos «REVISIÓN CÁMARA» ya revisados que siguen por gestionar en GEMA, y los recobros reportados por
+          Revisión cartulina desde el 1-dic-2026 que Cámaras confirmó. Registre cada día qué pasa con cada uno (notificación,
+          compromiso, no vino…) hasta cerrarlo: cuando lo cargue a otro viaje en GEMA, registre la fecha y el viaje.
         </p>
       )}
+
+      {/* 0 · Control de Caja (circuito cartulina → cámaras → caja, desde el 1-dic-2026) */}
+      <section aria-label="Control de Caja" className="space-y-2 rounded-xl border border-[#E2E8F0] bg-white p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-gray-800">Control de Caja · desde el {INICIO_CONTROL_CAJA}</h2>
+            <p className="text-xs text-gray-500">
+              Recobros que identifica Cámaras (reportados por Revisión cartulina o encontrados en la revisión de cámara), sin abono en
+              GEMA: Caja registra lo que pasa con cada viaje hasta cobrarlo.
+            </p>
+          </div>
+          <label className="inline-flex items-center gap-2 text-sm text-gray-700">
+            <input type="checkbox" checked={soloControl} onChange={(e) => setSoloControl(e.target.checked)} />
+            Ver solo el control de Caja
+          </label>
+        </div>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7">
+          <Tarjeta titulo="Por gestionar en Caja" valor={nf.format(control.porGestionar)} nota={pesos(control.valorPorCobrar)} />
+          <Tarjeta titulo="Sin ninguna gestión" valor={nf.format(control.sinNingunaGestion)} alerta={control.sinNingunaGestion > 0} />
+          <Tarjeta titulo="Atrasados" valor={nf.format(control.atrasados)} alerta={control.atrasados > 0}
+            nota={`sin gestión hace más de ${DIAS_ATRASO_CAJA} días hábiles`} />
+          <Tarjeta titulo="Días sin registro del cajero" valor={nf.format(control.diasSinRegistro)} alerta={control.diasSinRegistro > 0} nota="sumados" />
+          <Tarjeta titulo="Cobrados" valor={nf.format(control.cobrados)} nota={pesos(control.valorCobrado)} />
+          <Tarjeta titulo="Días a la 1.ª gestión"
+            valor={control.diasPrimeraGestion == null ? "—" : control.diasPrimeraGestion.toLocaleString("es-CO", { maximumFractionDigits: 1 })}
+            nota="hábiles, promedio" />
+          <Tarjeta titulo="Días al cobro"
+            valor={control.diasAlCobro == null ? "—" : control.diasAlCobro.toLocaleString("es-CO", { maximumFractionDigits: 1 })}
+            nota={`hábiles, promedio · ${plural(control.cerradosSinCobro, "cerrado", "cerrados")} sin cobro`} />
+        </div>
+      </section>
 
       {/* 1 · Resumen */}
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7" aria-label="Resumen">
@@ -377,6 +415,7 @@ export function RecobrosClient({
                     <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${CHIP[f.estado.estado]}`}>{f.textoEstado}</span>
                     {f.correccionesPendientes > 0 && <span className="ml-1 text-[11px] text-violet-700">corrección por validar</span>}
                     {notaCaja(f) && <div className="mt-0.5 text-[11px] font-medium text-amber-700">{notaCaja(f)}</div>}
+                    {notaFueraDeControl(f) && <div className="mt-0.5 text-[11px] text-gray-400">{notaFueraDeControl(f)}</div>}
                     {f.gemaAbono === 1 && <div className="mt-0.5 text-[11px] text-emerald-700">Gestionado en GEMA</div>}
                   </td>
                   <td className="px-2 py-2 text-right tabular-nums">
@@ -597,6 +636,7 @@ function Detalle({ f, todas, nombreResultado, onElegir, acciones, catalogo, reti
           <Dato t="Fecha" v={f.fechaViaje} />
           <Dato t="Tipo" v={TIPO_LABEL[f.tipo]} />
           <Dato t="Origen" v={ORIGEN_LABEL[f.origen]} />
+          <Dato t="Control de Caja" v={f.enControl ? "Sí" : f.gemaAbono != null ? "Abono GEMA" : "No"} />
           <Dato t="Placa" v={f.placa ?? "—"} />
           <Dato t="Registradora" v={f.registradora ?? "—"} />
           <Dato t="Cámara" v={f.tipo === "cartulina" ? "—" : f.conteo ?? "sin conteo"} />

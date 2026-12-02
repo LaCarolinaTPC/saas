@@ -1,9 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseDiaria, getCajerosTesoreria, getFechaOperativa } from "@/lib/devengados/data";
 import { requireTesoreriaSub } from "@/lib/devengados/guard";
-import { getAvisosRecobros } from "@/lib/tesoreria/recobros-data";
-import { rolAvisosRecobros } from "@/lib/tesoreria/recobros-acceso";
-import { AvisoRecobros } from "../revision-cartulina/aviso-recobros";
 import { CajaClient } from "./caja-client";
 
 export const dynamic = "force-dynamic";
@@ -55,8 +52,6 @@ export default async function DevengadosCajaPage({
   // Solo el administrador registra entregas de días cerrados, acreditándolas
   // al cajero que entregó el dinero: la lista de cajeros solo se carga ahí.
   const cajeros = perms.isAdmin ? await getCajerosTesoreria() : [];
-  // Lo que esta persona tiene por atender en Recobros según su rol.
-  const avisos = await rolAvisosRecobros(perms).then(getAvisosRecobros);
 
   return (
     <CajaClient
@@ -67,7 +62,6 @@ export default async function DevengadosCajaPage({
       esSimulada={esSimulada}
       isAdmin={perms.isAdmin}
       cajeros={cajeros}
-      aviso={<AvisoRecobros avisos={avisos} />}
     />
   );
 }

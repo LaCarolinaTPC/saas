@@ -60,6 +60,7 @@ export async function exportarRecobrosExcel({
     "Semáforo", "Despacho", "Fecha viaje", "Tipo", "Origen", "Buseta", "Placa", "Conductor", "Cédula", "Ruta",
     "Registradora", "Cámara", "Diferencia", "Valor", "Recibido", "Saldo", "Estado", "Días en el estado",
     "Días sin pagar", "Días sin registro del cajero", "Última gestión", "Cajero", "Resultado", "Compromiso",
+    "Control de Caja",
   ]));
   for (const f of filas) {
     const r = bandeja.addRow([
@@ -68,6 +69,7 @@ export async function exportarRecobrosExcel({
       f.registradora, f.tipo === "camara" ? f.conteo ?? "sin conteo" : "", f.diferencia, f.valorRecobro, f.recibido, f.saldo,
       f.textoEstado, f.diasEnEstado, f.diasSinPagar ?? "", f.diasSinRegistro.length || "",
       f.ultimaGestion?.fecha ?? "", f.ultimaGestion?.usuario ?? "", f.ultimaGestion?.resultado ?? "", f.ultimaGestion?.compromiso ?? "",
+      f.enControl ? "Sí" : f.gemaAbono != null ? "Abono GEMA" : "No",
     ]);
     const s = SEMAFORO[f.semaforo];
     r.getCell(1).fill = relleno(s.fondo);
@@ -76,9 +78,9 @@ export async function exportarRecobrosExcel({
     if (f.diasSinRegistro.length) r.getCell(20).font = { bold: true, color: { argb: COLOR.rojoTexto } };
     for (const c of [14, 15, 16]) r.getCell(c).numFmt = '"$"#,##0';
   }
-  bandeja.columns = [10, 11, 11, 10, 26, 8, 9, 30, 13, 22, 11, 9, 10, 12, 12, 12, 34, 9, 9, 12, 12, 26, 26, 12].map((w) => ({ width: w }));
+  bandeja.columns = [10, 11, 11, 10, 26, 8, 9, 30, 13, 22, 11, 9, 10, 12, 12, 12, 34, 9, 9, 12, 12, 26, 26, 12, 12].map((w) => ({ width: w }));
   bandeja.views = [{ state: "frozen", ySplit: filaCab }];
-  bandeja.autoFilter = { from: { row: filaCab, column: 1 }, to: { row: filaCab, column: 23 } };
+  bandeja.autoFilter = { from: { row: filaCab, column: 1 }, to: { row: filaCab, column: 25 } };
 
   // ── Gestiones (historial permanente, con los días sin registro) ──
   const hist = libro.addWorksheet("Gestiones");

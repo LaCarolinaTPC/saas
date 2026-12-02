@@ -428,3 +428,11 @@ test("cargue a otro viaje (recobro sin abono en GEMA)", () => {
   const t = validarCargueOtroViaje({ fecha: "2026-10-28", viaje: 1862000, timbradas: 6, observacion: " x " }, sinValor);
   assert.deepEqual(t, { ok: true, cargue: { fecha: "2026-10-28", viaje: 1862000, timbradas: 6, observacion: "x" } });
 });
+
+test("control de Caja: corte por el día de Bogotá del reporte", async () => {
+  const { enControlCaja } = await import("./recobros");
+  assert.equal(enControlCaja({ origen: "cartulina", solicitadoAt: "2026-12-01T05:00:00Z" }), true);
+  assert.equal(enControlCaja({ origen: "cartulina", solicitadoAt: "2026-12-01T04:59:00Z" }), false);
+  assert.equal(enControlCaja({ origen: "mantenimiento", solicitadoAt: "2026-12-01T20:11:15Z" }), true);
+  assert.equal(enControlCaja({ origen: "abono_gema", solicitadoAt: "2026-12-05T15:00:00Z" }), false);
+});

@@ -161,6 +161,26 @@ export interface SolicitudBase {
   liquidacionMarcadaAt: string | null;
 }
 
+// ── Control de Caja (desde el 1-dic-2026) ────────────────────────────────────
+
+/**
+ * Desde este día Caja hace el seguimiento de los recobros del circuito
+ * Revisión cartulina → Cámaras → Caja, hasta el cierre con el pago. Cuenta la
+ * fecha en que la auxiliar reportó el viaje (o en que Cámaras lo registró por
+ * su cuenta). Lo reportado antes queda fuera del control, como estaba.
+ */
+export const INICIO_CONTROL_CAJA = "2026-12-01";
+
+type DatosControl = Pick<SolicitudBase, "origen" | "solicitadoAt">;
+
+/**
+ * Entra al seguimiento de Caja desde el 1-dic: lo reportado por Revisión
+ * cartulina y lo que Cámaras registró por su cuenta. Lo que identifica quien
+ * revisa la cámara pasa directo a Caja para cobro (decisión de Tesorería del 2-dic).
+ */
+export const enControlCaja = (s: DatosControl) =>
+  (s.origen === "cartulina" || s.origen === "mantenimiento") && fechaBogota(s.solicitadoAt) >= INICIO_CONTROL_CAJA;
+
 export type ClaveResultado =
   | "notificado" | "no_vino" | "pidio_plazo" | "no_pago_comprometido" | "acuerdo_operativo"
   | "abono_parcial" | "no_esta_de_acuerdo" | "pago_completo" | "otro" | "instruccion_operativo";

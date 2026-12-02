@@ -341,7 +341,7 @@ export async function getConductoresRetirados(cedulas: string[]): Promise<string
 }
 
 /**
- * Avisos de Recobros para un rol (Revisión cartulina, Caja de devengados).
+ * Avisos de Recobros para un rol (Revisión cartulina y Cámaras › Solicitudes).
  * Calcula el estado de cada recobro con las mismas reglas de la página; lista
  * vacía si la migración no está o el rol no atiende nada.
  */

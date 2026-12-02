@@ -419,7 +419,7 @@ export async function enlazarRevisionDirecta(rev: RevisionDirecta): Promise<stri
         ruta: v?.ruta ?? null,
         solicitado_por_email: rev.tecnicoEmail,
         solicitado_at: ahora,
-        nota_solicitud: "Recobro registrado por Mantenimiento sin solicitud.",
+        nota_solicitud: "Recobro registrado por Mantenimiento sin reporte de Revisión cartulina.",
         tipo: "camara",
         origen: "mantenimiento",
         tomado_at: ahora,
@@ -431,7 +431,7 @@ export async function enlazarRevisionDirecta(rev: RevisionDirecta): Promise<stri
     if (eIns) throw new Error(eIns.message);
     await evento(db, nueva.id, "solicitud_creada", { origen: "mantenimiento", camaras_revision_id: rev.id }, rev.tecnicoEmail);
     await evento(db, nueva.id, "revision_resuelta", { resultado: "recobro", ...snap, desde: "formulario" }, rev.tecnicoEmail);
-    return `Se envió a Tesorería un recobro de ${dif} ${dif === 1 ? "timbrada" : "timbradas"}.`;
+    return `Se envió a Tesorería un recobro de ${dif} ${dif === 1 ? "timbrada" : "timbradas"}: pasa a Caja para el cobro.`;
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     console.error("[recobros] enlace de revisión directa:", error);

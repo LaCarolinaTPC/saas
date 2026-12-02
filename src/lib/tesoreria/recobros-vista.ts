@@ -7,8 +7,8 @@
 
 import { sumarDias } from "./calendario-pago";
 import {
-  ABONO_GESTIONADO, ABONO_POR_GESTIONAR, diasHabilesEntre, diasSinRegistro, ESTADOS_CAJERO, estadoRecobro, fechaBogota, inicioRevision, semaforo,
-  sinGestionHoy, textoEstado, valorRecibidoTotal,
+  ABONO_GESTIONADO, ABONO_POR_GESTIONAR, diasHabilesEntre, diasSinRegistro, enControlCaja, ESTADOS_CAJERO, estadoRecobro, fechaBogota,
+  INICIO_CONTROL_CAJA, inicioRevision, semaforo, sinGestionHoy, textoEstado, valorRecibidoTotal,
   type CorreccionValorRecibido, type EstadoCalculado, type EstadoRecobro, type FilaRecobro, type GestionBase,
   type OrigenSolicitud, type ResultadoRevision, type RolRecobros, type Semaforo, type SolicitudBase, type TipoSolicitud,
 } from "./recobros";
@@ -85,6 +85,11 @@ export interface FilaBandeja extends FilaRecobro {
   saldo: number;
   /** Estado del abono «REVISIÓN CÁMARA» en GEMA; null si el viaje no tiene abono. */
   gemaAbono: number | null;
+  /**
+   * En el seguimiento de Caja desde el 1-dic-2026: reportado por Revisión
+   * cartulina o registrado por Cámaras.
+   */
+  enControl: boolean;
   semaforo: Semaforo;
   textoEstado: string;
   diasEnEstado: number;
@@ -153,6 +158,11 @@ export function filaBandeja(
   const valor = s.valorRecobro ?? null;
   const ultima = gestiones[gestiones.length - 1] ?? null;
   const pagado = e.estado === "pagado";
+  const enControl = enControlCaja(s);
+  // Sin abono en GEMA, Caja responde solo por lo que está en el control (desde el 1-dic).
+  const conAbono = s.origen === "abono_gema" || s.gemaAbonoEstado != null;
+  const deCaja = conAbono || enControl;
+  const inicioCaja = !deCaja ? null : conAbono ? inicioRegistro : masTarde(inicioRegistro, INICIO_CONTROL_CAJA);
   return {
     id: s.id,
     tipo: s.tipo,
@@ -173,6 +183,7 @@ export function filaBandeja(
     recibido,
     saldo: pagado ? 0 : Math.max(0, (valor ?? 0) - recibido),
     gemaAbono: s.gemaAbonoEstado ?? null,
+    enControl,
     inicioRevision: inicioRevision(s),
     resueltoEn: s.estado === "resuelto" && s.resueltoAt ? fechaBogota(s.resueltoAt) : null,
     estado: e,
@@ -182,8 +193,8 @@ export function filaBandeja(
     diasSinPagar: e.habilitadoDesde && !pagado && e.estado !== "cerrado_sin_cobro" && e.estado !== "liquidado"
       ? Math.max(0, diasHabilesEntre(e.habilitadoDesde, hoy))
       : null,
-    diasSinRegistro: diasSinRegistro(e, gestiones, hoy, inicioRegistro),
-    sinGestionHoy: sinGestionHoy(e, gestiones, hoy),
+    diasSinRegistro: inicioCaja === null ? [] : diasSinRegistro(e, gestiones, hoy, inicioCaja),
+    sinGestionHoy: deCaja && sinGestionHoy(e, gestiones, hoy),
     ultimaGestion: ultima
       ? { fecha: ultima.fecha, usuario: ultima.usuarioEmail, resultado: nombreResultado(String(ultima.resultado)), compromiso: ultima.compromisoFecha }
       : null,
@@ -219,6 +230,9 @@ export function filaBandeja(
     alertas: s.alertas,
   };
 }
+
+/** La fecha más tardía; sin la primera, la segunda. */
+const masTarde = (a: string | undefined, b: string) => (a && a > b ? a : b);
 
 // ── Filtros ──────────────────────────────────────────────────────────────────
 
@@ -277,15 +291,16 @@ export function pasaBusqueda(
  * - Con abono «REVISIÓN CÁMARA», GEMA manda: por gestionar mientras el abono
  *   esté POR GESTIONAR (también si la cámara no encontró recobro: el cajero
  *   igual tiene que gestionarlo allá) y gestionado cuando GEMA lo gestiona.
- * - Sin abono, solo cuenta lo reportado por Revisión cartulina: por gestionar
- *   mientras el recobro esté por cobrar, gestionado al pagarse.
+ * - Sin abono, solo lo que está en el control de Caja (reportado por Revisión
+ *   cartulina o registrado por Cámaras desde el 1-dic-2026): por gestionar
+ *   mientras esté por cobrar, gestionado al cobrarse (cargado a otro viaje
+ *   en GEMA).
  * - Lo que espera la revisión de cámara o la decisión de subgerencia, lo
- *   anulado y lo que Mantenimiento registró sin abono ni reporte de cartulina
- *   no es de Caja (null).
+ *   anulado y lo reportado antes del 1-dic no es de Caja (null).
  */
 export type EstadoCaja = "por_gestionar" | "gestionado";
 
-type FilaCaja = Pick<FilaBandeja, "estado"> & Partial<Pick<FilaBandeja, "origen" | "gemaAbono">>;
+type FilaCaja = Pick<FilaBandeja, "estado"> & Partial<Pick<FilaBandeja, "origen" | "gemaAbono" | "enControl">>;
 
 const ESPERA_REVISION: ReadonlySet<EstadoRecobro> = new Set(["solicitud_creada", "en_revision", "decide_subgerencia", "anulada"]);
 
@@ -301,7 +316,7 @@ export function estadoCaja(f: FilaCaja): EstadoCaja | null {
     if (f.gemaAbono === ABONO_GESTIONADO) return "gestionado";
     return f.gemaAbono === ABONO_POR_GESTIONAR ? "por_gestionar" : null;
   }
-  if (f.origen !== "cartulina") return null;
+  if (!f.enControl) return null;
   if (ESTADOS_CAJERO.has(est)) return "por_gestionar";
   return est === "pagado" ? "gestionado" : null;
 }
@@ -309,19 +324,96 @@ export function estadoCaja(f: FilaCaja): EstadoCaja | null {
 /** Nota para Caja cuando el estado del recobro no lo dice solo (p. ej. sin recobro y el abono sin gestionar). */
 export function notaCaja(f: FilaCaja): string | null {
   if (estadoCaja(f) !== "por_gestionar") return null;
-  if (f.gemaAbono == null) return "Sin abono en GEMA · registre en qué fecha y viaje lo cargó";
+  if (f.gemaAbono == null) return "Sin abono en GEMA · al cobrarlo registre en qué fecha y viaje lo cargó";
   if (ESTADOS_CAJERO.has(f.estado.estado)) return null;
   return f.estado.estado === "cerrado_sin_cobro" ? "Sin recobro · falta gestionar el abono en GEMA" : "Falta gestionar el abono en GEMA";
 }
 
 /**
- * Lo que aparece en Recobros (página, resumen, flujo, avisos y Excel): los
- * abonos «REVISIÓN CÁMARA» de GEMA y lo reportado por Revisión cartulina. Lo
- * que Mantenimiento registró sin abono en GEMA queda fuera: no tiene cómo
- * gestionarse (cobrarse) en GEMA.
+ * Reportado por Revisión cartulina antes del 1-dic-2026 y sin cobrar: queda
+ * fuera del seguimiento de Caja, como estaba (decisión de Tesorería del 2-dic).
  */
-export const enAlcanceRecobros = (f: Partial<Pick<FilaBandeja, "origen" | "gemaAbono">>) =>
-  f.origen === "abono_gema" || f.origen === "cartulina" || f.gemaAbono != null;
+export function notaFueraDeControl(f: FilaCaja): string | null {
+  if (f.origen !== "cartulina" || f.enControl || f.gemaAbono != null) return null;
+  return ESTADOS_CAJERO.has(f.estado.estado) ? "Reportado antes del control de Caja (1-dic-2026)" : null;
+}
+
+/**
+ * Lo que aparece en Recobros (página, resumen, flujo, avisos y Excel): los
+ * abonos «REVISIÓN CÁMARA» de GEMA, lo reportado por Revisión cartulina y,
+ * desde el 1-dic-2026, lo que Cámaras registró sin reporte de cartulina (pasa
+ * directo a Caja). Lo que Mantenimiento registró antes sin abono queda
+ * fuera: se cerró a mano el 30-oct.
+ */
+export const enAlcanceRecobros = (f: Partial<Pick<FilaBandeja, "origen" | "gemaAbono" | "enControl">>) =>
+  f.origen === "abono_gema" || f.origen === "cartulina" || f.gemaAbono != null || f.enControl === true;
+
+// ── Indicadores del control de Caja ──────────────────────────────────────────
+
+/** Recobros sin abono con más de estos días hábiles sin ninguna gestión: atrasados. */
+export const DIAS_ATRASO_CAJA = 2;
+
+export interface IndicadoresControlCaja {
+  porGestionar: number;
+  valorPorCobrar: number;
+  /** Por gestionar sin ninguna gestión registrada. */
+  sinNingunaGestion: number;
+  /** Por gestionar sin ninguna gestión hace más de DIAS_ATRASO_CAJA días hábiles. */
+  atrasados: number;
+  /** Días hábiles sin registro del cajero, sumados sobre todos los recobros. */
+  diasSinRegistro: number;
+  cobrados: number;
+  valorCobrado: number;
+  /** Cerrados sin cobro: incobrable autorizado. */
+  cerradosSinCobro: number;
+  /** Días hábiles promedio desde que llega a Caja hasta la primera gestión. */
+  diasPrimeraGestion: number | null;
+  /** Días hábiles promedio desde que llega a Caja hasta el cobro. */
+  diasAlCobro: number | null;
+}
+
+type FilaControl = Pick<FilaBandeja, "enControl" | "estado" | "gestiones" | "saldo" | "recibido" | "valorRecobro" | "diasSinRegistro"
+  | "origen" | "gemaAbono">;
+
+/**
+ * Cómo va el seguimiento de Caja de lo que entró al control desde el 1-dic:
+ * cuánto espera, cuánto está atrasado y cuánto tarda Caja en actuar y cobrar.
+ */
+export function indicadoresControlCaja(filas: readonly FilaControl[], hoy: string): IndicadoresControlCaja {
+  const r: IndicadoresControlCaja = {
+    porGestionar: 0, valorPorCobrar: 0, sinNingunaGestion: 0, atrasados: 0, diasSinRegistro: 0,
+    cobrados: 0, valorCobrado: 0, cerradosSinCobro: 0, diasPrimeraGestion: null, diasAlCobro: null,
+  };
+  const aPrimera: number[] = [];
+  const aCobro: number[] = [];
+  const prom = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  for (const f of filas) {
+    if (!f.enControl || f.gemaAbono != null) continue;
+    const est = f.estado.estado;
+    const llego = f.estado.habilitadoDesde;
+    if (!llego) continue;
+    r.diasSinRegistro += f.diasSinRegistro.length;
+    const primera = f.gestiones[0]?.fecha ?? null;
+    if (primera) aPrimera.push(Math.max(0, diasHabilesEntre(llego, primera)));
+    if (estadoCaja(f) === "por_gestionar") {
+      r.porGestionar++;
+      r.valorPorCobrar += f.saldo;
+      if (!primera) {
+        r.sinNingunaGestion++;
+        if (diasHabilesEntre(llego, hoy) > DIAS_ATRASO_CAJA) r.atrasados++;
+      }
+    } else if (est === "pagado") {
+      r.cobrados++;
+      r.valorCobrado += f.recibido || f.valorRecobro || 0;
+      aCobro.push(Math.max(0, diasHabilesEntre(llego, f.estado.desde)));
+    } else if (est === "cerrado_sin_cobro") {
+      r.cerradosSinCobro++;
+    }
+  }
+  r.diasPrimeraGestion = prom(aPrimera);
+  r.diasAlCobro = prom(aCobro);
+  return r;
+}
 
 /** Filtros de la bandeja para un cajero sin otro rol. */
 export const FILTROS_CAJA: readonly FiltroRapido[] = ["por_gestionar", "gestionados"];
@@ -380,7 +472,7 @@ export interface ItemPorGestionar {
 
 type FilaAviso = Pick<FilaBandeja, "tipo" | "estado" | "correccionesPendientes">
   & Partial<Pick<FilaBandeja, "id" | "numero" | "fechaViaje" | "vehiculoCodigo" | "diferencia" | "saldo" | "diasSinPagar"
-    | "diasEnEstado" | "origen" | "gemaAbono">>;
+    | "diasEnEstado" | "origen" | "gemaAbono" | "enControl">>;
 
 /** Si la fila cuenta para el aviso (y pasa el filtro `?ver=` de la bandeja). */
 export function pasaAviso(f: FilaAviso, clave: ClaveAviso): boolean {
