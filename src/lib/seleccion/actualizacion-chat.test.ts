@@ -73,3 +73,12 @@ test("proceso terminado: cerrar por cualquier razón detiene todo (24-nov-2026)"
   assert.equal(procesoTerminado("en_examenes", null, null), false);
   assert.equal(procesoTerminado("contratado", null, null), false);
 });
+
+test("cerrado por «Desistimiento» desde el chat: solo se reabre si dice que sí sigue (2-dic-2026)", () => {
+  const cerrado: DatosProcesoChat = { edad: 35, ciudad_residencia: "Soledad", dispuesto_traslado: null, licencia_categoria: "C2", experiencia_meses: 24 };
+  assert.equal(cambioQueReabre(CAUSAS_REABRIBLES.desistimiento, cerrado, { ...cerrado, desiste: true }), false, "un «gracias» no reabre");
+  assert.equal(cambioQueReabre(CAUSAS_REABRIBLES.desistimiento, cerrado, { ...cerrado, desiste: false }), true);
+  // Lo cerró el sistema: el asistente lo atiende si vuelve. Lo cerró una persona: terminó.
+  assert.equal(procesoTerminado("cierre", "Desistimiento", "sistema"), false);
+  assert.equal(procesoTerminado("cierre", "Desistimiento", "usuario"), true);
+});

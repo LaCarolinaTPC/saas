@@ -172,7 +172,7 @@ export interface ReglasSeleccion {
   nombreAsistente?: string;
 }
 
-export type MotivoRegreso = "incomunicado" | "residencia" | "licencia" | "edad" | "autorizacion";
+export type MotivoRegreso = "incomunicado" | "residencia" | "licencia" | "edad" | "autorizacion" | "desistimiento";
 
 /** Quien vuelve después de un cierre automático: se retoma el proceso y se vuelve a preguntar lo que lo descartó. */
 /** La cita de exámenes médicos, ya en palabras. */
@@ -234,7 +234,19 @@ export function reglasCorreoPsico(c: ReglasSeleccion["correoPsico"]): string[] {
 
 function reglasRegreso(motivo: MotivoRegreso | null | undefined, ciudades: string[], licencias: string[]): string[] {
   if (!motivo) return [];
-  const que: Record<MotivoRegreso, string> = {
+  // 2-dic-2026: su proceso se cerró porque dijo que no sigue. Puede escribir solo para despedirse.
+  if (motivo === "desistimiento") {
+    return [
+      "",
+      "Esta persona nos dijo que no sigue en el proceso:",
+      "- Dijo que no continúa (consiguió otro trabajo o ya no le interesa) y su proceso quedó cerrado.",
+      "- Si escribe para agradecer, despedirse o confirmar, despídete con amabilidad en una frase y deséale éxitos. No le pidas datos, documentos ni la autorización, no le preguntes si quiere seguir y no insistas.",
+      "- Si pregunta algo, respóndele sin pedirle nada.",
+      "- Solo si dice que ahora sí quiere seguir en el proceso, dile que con gusto retomamos y sigue con lo que faltaba, como dicen las reglas del proceso de selección.",
+      "- No pases la conversación a una persona por esto.",
+    ];
+  }
+  const que: Record<Exclude<MotivoRegreso, "desistimiento">, string> = {
     incomunicado: "Dejó de responder hace días y su proceso quedó en pausa. Dile con amabilidad que con gusto retomamos y sigue pidiendo lo que faltaba.",
     residencia: `Su proceso había quedado detenido porque vivía fuera de ${ciudades.length ? ciudades.join(" o ") : "la zona"} y no podía trasladarse. Pregúntale si ahora sí puede trasladarse por sus propios medios (o si ya vive allí).`,
     licencia: `Su proceso había quedado detenido por la licencia (el cargo pide ${licencias.length ? licencias.join(" o ") : "C2 o C3"} vigente). Pregúntale si ya tiene o renovó esa licencia.`,
@@ -852,6 +864,9 @@ export function construirSistema(
         // 27-nov-2026: en pruebas, un documento con un texto que lo contradice confundía al asistente.
         "- Si junto con un archivo escribió algo («Junto con el archivo escribió: …»), respóndele también a eso. Si lo que escribió contradice el archivo (por ejemplo, manda un documento y escribe «no la tengo» o «no es la hoja de vida»), no lo des por recibido como ese documento: pregúntale con amabilidad qué envió o si es su hoja de vida. Si escribe algo que no tiene que ver con el archivo (una pregunta, un dato), atiende las dos cosas en tu respuesta.",
         "- Si dice que no tiene la hoja de vida a la mano o que la manda después, no lo dejes así: anímala a enviarla ya y dale alternativas concretas (una foto de la que tenga, un PDF, o un audio contando dónde ha trabajado, cuánto tiempo y qué vehículos ha manejado). Si aun así prefiere después, acéptalo y sigue con lo que falte.",
+        // 2-dic-2026 (caso de GH): dijo que tenía otra oferta laboral y el asistente le siguió preguntando.
+        "- Si dice claramente que no sigue en el proceso (ya consiguió trabajo, aceptó otra oferta o empezó en otra empresa, ya no le interesa), no le hagas más preguntas, no le pidas datos, documentos ni la autorización y no intentes convencerlo: agradécele, dile que dejamos registrada su decisión y que puede escribirnos si más adelante le interesa (con la respuesta de Gestión Humana para el desistimiento, si está abajo). No pases la conversación a una persona. Si ya lo dijo antes en esta conversación y vuelve a escribir sin decir que quiere seguir, respóndele lo que pregunte o despídete, sin pedirle nada. Esto manda sobre las reglas de pedir lo que falta y de animarla.",
+        "- Si solo cuenta que tiene otra oferta, que todavía trabaja en otro lado o que lo está pensando, sin decir que deja el proceso, respóndele lo que pregunte y pregúntale una sola vez, sin presionar, si quiere continuar con nosotros. No le pidas más datos hasta que diga que sí; si dice que no, sigue la regla anterior.",
         "- Si la persona duda, cambia de tema o no envía nada, anímala con amabilidad: es rápido, basta una foto con el celular, también puede mandar un PDF o contar su experiencia en un audio, y así Gestión Humana puede contactarla pronto. Responde sus dudas con lo que dicen las instrucciones y vuelve a pedir lo que falta. No presiones ni prometas nada que no esté en las instrucciones (por ejemplo, que la van a contratar).",
         "- Este WhatsApp es solo para el proceso de selección. Si quien escribe trata otro tema (ofrece productos o servicios, publicidad, es trabajador o extrabajador con un tema de nómina, liquidación, certificados o permisos, es pasajero, es un número equivocado, insulta o reclama sin decir que quiere trabajar con nosotros, o cualquier otro asunto), despídete con amabilidad en un solo mensaje: explícale que este número es solo para el proceso de selección de conductores y, si es trabajador o pasajero, que use los canales habituales de la empresa. No le hagas las preguntas de selección, no le pidas datos ni documentos, no le ofrezcas postularse y no pases la conversación. Si insiste, repítelo en una frase y despídete. Solo si la persona dice que quiere trabajar con nosotros como conductor, sigue con el proceso.",
         ...(autorizacion

@@ -85,6 +85,11 @@
     "soloAdmin": false
   },
   {
+    "href": "/candidatos/laboratorios",
+    "titulo": "Laboratorios",
+    "soloAdmin": false
+  },
+  {
     "href": "/candidatos/plan-padrino",
     "titulo": "Plan Padrino",
     "soloAdmin": false

@@ -345,10 +345,8 @@ function LineaRecordatorio({ c }: { c: ConfigSeguimiento }) {
     pasos.push(<span key={`e${i}`} className="text-text-tertiary">{horas(c.horasEspera)}</span>);
     pasos.push(<span key={`r${i}`} className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary">Recordatorio {veces > 1 ? i : ""}</span>);
   }
-  if (c.horasEscalar > 0) {
-    pasos.push(<span key="eg" className="text-text-tertiary">{horas(c.horasEscalar)}</span>);
-    pasos.push(<span key="gh" className="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-700">Pasa a una persona</span>);
-  }
+  // 2-dic-2026: si no responde, no pasa a una persona; sigue la reactivación.
+  pasos.push(<span key="re" className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-text-secondary">Sigue la reactivación</span>);
   return (
     <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-text-secondary">
       {pasos.flatMap((p, i) => (i === 0 ? [p] : [<ChevronRight key={`s${i}`} className="h-3 w-3 text-text-muted" />, p]))}
@@ -455,11 +453,6 @@ function Conversacion({ seguimiento, puedeEditar, irAIa }: { seguimiento: Seguim
             {numero("horasEspera", "Horas sin respuesta", "horas")}
             <span>Veces que se le pregunta</span>
             {numero("maxRecordatorios", "Veces", vista.maxRecordatorios === 1 ? "vez" : "veces")}
-            <span>
-              Si no responde a ninguno, pasar el chat a una persona después de
-              <span className="block text-xs text-text-tertiary">0 = no pasarlo</span>
-            </span>
-            {numero("horasEscalar", "Horas para pasar a una persona", "horas")}
           </div>
 
           <LineaRecordatorio c={vista} />

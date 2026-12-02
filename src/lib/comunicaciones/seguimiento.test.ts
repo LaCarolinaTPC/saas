@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  SEGUIMIENTO_POR_DEFECTO as CFG, debeEscalar, debeRecordar, enHorario, mensajeDelRecordatorio, recordatoriosEnviados, textoRecordatorio, validarSeguimiento, ventanaAbierta,
+  SEGUIMIENTO_POR_DEFECTO as CFG, debeRecordar, enHorario, mensajeDelRecordatorio, recordatoriosEnviados, textoRecordatorio, validarSeguimiento, ventanaAbierta,
   type ConversacionSeguimiento,
 } from "./seguimiento";
 
@@ -45,17 +45,6 @@ test("debeRecordar: último nuestro, 2 h de silencio, ventana abierta", () => {
   assert.equal(debeRecordar(conv(), AHORA, { ...CFG, activo: false }), false);
 });
 
-test("debeEscalar: 24 h sin responder al recordatorio, una sola vez", () => {
-  const base = { ultimoEntranteAt: haceH(30), ultimoMensajeAt: haceH(25), seguimientoEnviadoAt: haceH(25) };
-  assert.equal(debeEscalar(conv(base), AHORA, CFG), true);
-  assert.equal(debeEscalar(conv({ ...base, seguimientoEnviadoAt: haceH(20) }), AHORA, CFG), false, "aún no pasan 24 h");
-  assert.equal(debeEscalar(conv({ ...base, ultimoEntranteAt: haceH(10) }), AHORA, CFG), false, "respondió después del recordatorio");
-  assert.equal(debeEscalar(conv({ ...base, seguimientoEscaladoAt: haceH(1) }), AHORA, CFG), false, "ya se marcó");
-  assert.equal(debeEscalar(conv({ ...base, requiereHumano: true }), AHORA, CFG), false);
-  assert.equal(debeEscalar(conv(base), AHORA, { ...CFG, horasEscalar: 0 }), false);
-  assert.equal(debeEscalar(conv({ seguimientoEnviadoAt: null }), AHORA, CFG), false);
-});
-
 test("textoRecordatorio: primer nombre o sin nombre", () => {
   const viejo = "Hola {nombre}, ¿sigues interesado en el proceso de selección de La Carolina? Respóndenos para continuar.";
   assert.equal(textoRecordatorio(viejo, "JUAN CARLOS PÉREZ"), "Hola Juan, ¿sigues interesado en el proceso de selección de La Carolina? Respóndenos para continuar.");
@@ -90,15 +79,6 @@ test("varios recordatorios: hasta maxRecordatorios por silencio, cada uno 2 h de
   assert.equal(recordatoriosEnviados(conv({ ultimoEntranteAt: haceH(3), seguimientoEnviadoAt: haceH(4), seguimientoConteo: 3 })), 0);
   // Ya completó lo que se pide por el chat o su proceso avanzó: no se le pregunta.
   assert.equal(debeRecordar(conv({ esperaRespuesta: false }), AHORA, CFG), false);
-});
-
-test("debeEscalar con varios recordatorios: después del último, o si la ventana se cerró antes", () => {
-  const ventanaAbierta = { ultimoEntranteAt: haceH(20), seguimientoEnviadoAt: haceH(16), ultimoMensajeAt: haceH(16) };
-  const cfg = { ...CFG, horasEscalar: 12 };
-  assert.equal(debeEscalar(conv({ ...ventanaAbierta, seguimientoConteo: 1 }), AHORA, cfg), false, "faltan recordatorios y la ventana sigue abierta");
-  assert.equal(debeEscalar(conv({ ...ventanaAbierta, seguimientoConteo: 3 }), AHORA, cfg), true, "salieron los 3");
-  assert.equal(debeEscalar(conv({ ultimoEntranteAt: haceH(30), seguimientoEnviadoAt: haceH(25), ultimoMensajeAt: haceH(25), seguimientoConteo: 1 }), AHORA, CFG), true, "ventana cerrada");
-  assert.equal(debeEscalar(conv({ ...ventanaAbierta, seguimientoConteo: 3, esperaRespuesta: false }), AHORA, cfg), false);
 });
 
 test("validarSeguimiento: veces de 1 a 10", () => {

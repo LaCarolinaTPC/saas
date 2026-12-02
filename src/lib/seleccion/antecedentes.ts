@@ -144,8 +144,8 @@ export const REGLAS_POR_DEFECTO: ReglasAntecedentes = {
  * Palabras sugeridas que mandan un caso a revisión manual, por fuente (25-nov-2026,
  * pedido de Gestión Humana: una lista amplia para ir afinando). Las siembra la
  * migración 20261125184953 y se cambian en Selección › Antecedentes. Se comparan
- * sin tildes ni mayúsculas y por fragmento («arma» también encuentra «armas»; por
- * eso van el nombre y el verbo).
+ * sin tildes ni mayúsculas y por el comienzo de cada palabra («arma» también
+ * encuentra «armas»; por eso van el nombre y el verbo), con contienePalabra.
  *  - RNMC: contra la descripción de cada medida pendiente.
  *  - Policía, Procuraduría y Contraloría: contra el veredicto (la frase corta del
  *    certificado) y el detalle de los registros que traiga; no contra el texto legal
@@ -165,7 +165,7 @@ export const PALABRAS_RNMC_SUGERIDAS: readonly string[] = PALABRAS_SUGERIDAS.rnm
  * la Policía registró como Art. 35 num. 2 (desacatar una orden de policía) y que
  * por eso traen «autoridades» o «impedir». Las siembra la migración 20261127232742.
  */
-export const PALABRAS_RNMC_TOLERADAS_SUGERIDAS: readonly string[] = ["tapabocas", "tapaboca", "mascarilla", "covid", "coronavirus", "cuarentena", "aislamiento preventivo", "aislamiento obligatorio", "toque de queda", "pico y cédula", "pico y cedula", "bioseguridad", "distanciamiento", "ley seca", "simulacro"];
+export const PALABRAS_RNMC_TOLERADAS_SUGERIDAS: readonly string[] = ["tapabocas", "tapaboca", "tapa bocas", "tapa boca", "mascarilla", "covid", "coronavirus", "cuarentena", "aislamiento preventivo", "aislamiento obligatorio", "toque de queda", "pico y cédula", "pico y cedula", "bioseguridad", "distanciamiento", "ley seca", "simulacro"];
 
 /**
  * Los campos de una medida del RNMC donde está la conducta (para las palabras). No el
@@ -326,6 +326,19 @@ function textoPlano(v: unknown, prof = 0): string {
 const sinTildes = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /**
+ * ¿La palabra (o frase) aparece en el texto? Sin tildes ni mayúsculas y al comienzo de
+ * una palabra: «arma» encuentra «armas», pero «riña» (que sin tilde es «rina») no
+ * encuentra «orinando» (caso de GH del 2-dic-2026: una medida por orinar en la vía
+ * pública salía como riña).
+ */
+export function contienePalabra(texto: string, palabra: string): boolean {
+  const p = sinTildes(palabra.trim());
+  if (!p) return false;
+  const escapada = p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^a-z0-9])${escapada}`).test(sinTildes(texto));
+}
+
+/**
  * ¿La medida del RNMC dice qué hizo la persona? (27-nov-2026). La tabla de Croma no
  * (Expediente, Formato, Fecha, Estado…); el detalle del portal sí (Artículo, Relato
  * Hechos), y la lectura de un certificado lo trae en «comportamiento» o «descripcion».
@@ -381,9 +394,9 @@ export function accionDeHallazgo(
       }
       // Sin la conducta no se puede decidir: va a revisión (abajo). Con ella, las palabras.
       const toleradas = (reglas.rnmcPalabrasToleradas ?? []).map((p) => p.trim()).filter(Boolean);
-      const toleradaPor = (m: Record<string, unknown>) => toleradas.find((p) => conductaDe(m).includes(sinTildes(p))) ?? null;
+      const toleradaPor = (m: Record<string, unknown>) => toleradas.find((p) => contienePalabra(conductaDe(m), p)) ?? null;
       const conConducta = medidas.filter((m) => tieneConducta(m));
-      const palabra = reglas.rnmcPalabras.find((p) => p.trim() && conConducta.some((m) => !toleradaPor(m) && conductaDe(m).includes(sinTildes(p.trim()))));
+      const palabra = reglas.rnmcPalabras.find((p) => p.trim() && conConducta.some((m) => !toleradaPor(m) && contienePalabra(conductaDe(m), p)));
       if (palabra) return { accion: "revision", motivo: `Tiene una medida correctiva que nunca se tolera («${palabra}»).` };
       const porExcepcion = [...new Set(conConducta.map(toleradaPor).filter((x): x is string => !!x))];
       // Dice que tiene medidas pero no trae la lista (revisión a mano): no se puede contar.
@@ -459,7 +472,7 @@ export function evaluarAntecedentes(
     const lista = reglas[CAMPO_PALABRAS[fuente]] ?? [];
     if (!lista.length) return null;
     const texto = textoParaPalabras(resultado);
-    return texto ? (lista.find((p) => p.trim() && texto.includes(sinTildes(p.trim()))) ?? null) : null;
+    return texto ? (lista.find((p) => p.trim() && contienePalabra(texto, p)) ?? null) : null;
   };
   const base: FuenteEvaluada[] = FUENTES_ANTECEDENTES.map((fuente) => {
     const filas = consultas.filter((c) => c.fuente === fuente);

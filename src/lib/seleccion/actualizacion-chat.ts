@@ -46,6 +46,8 @@ export const CAUSAS_REABRIBLES = {
   licencia: "Licencia no válida (no tiene, vencida o distinta de C2/C3)",
   edad: "Edad fuera del rango",
   autorizacion: "No autorizó el tratamiento de datos",
+  // 2-dic-2026: dijo en el chat que no sigue (otro trabajo, ya no le interesa).
+  desistimiento: "Desistimiento",
 } as const;
 
 /**
@@ -71,13 +73,15 @@ export function procesoTerminado(estado: string | null | undefined, causa: strin
  *  - Un requisito de la preselección: solo si cambió justo esa respuesta
  *    (ahora sí se traslada o vive en otra ciudad, va a renovar o dice otra
  *    licencia, corrige la edad, o ahora sí autoriza). Un «hola» no reabre.
+ *  - «Desistimiento» (cerrado por el sistema porque dijo que no sigue): solo
+ *    si ahora dice que sí quiere seguir. Un «gracias» no reabre.
  * Otras causas (antecedentes, ya trabaja en la empresa, las que puso una
  * persona) nunca se reabren solas.
  */
 export function cambioQueReabre(
   causa: string | null | undefined,
   actual: DatosProcesoChat,
-  nuevo: DatosProcesoChat & { renovara_licencia?: boolean | null; autorizacion?: string | null }
+  nuevo: DatosProcesoChat & { renovara_licencia?: boolean | null; autorizacion?: string | null; desiste?: boolean | null }
 ): boolean {
   const distinto = (a: unknown, b: unknown) => b != null && String(a ?? "").trim().toLowerCase() !== String(b).trim().toLowerCase();
   switch (causa) {
@@ -91,6 +95,8 @@ export function cambioQueReabre(
       return distinto(actual.edad, nuevo.edad);
     case CAUSAS_REABRIBLES.autorizacion:
       return nuevo.autorizacion === "si";
+    case CAUSAS_REABRIBLES.desistimiento:
+      return nuevo.desiste === false;
     default:
       return false;
   }

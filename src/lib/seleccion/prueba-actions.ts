@@ -796,7 +796,7 @@ export async function simularSilencioPrueba(p: {
   extraido: DatosPrefiltro | null;
 }): Promise<{ ok: true; pasos: PasoSilencio[]; horario: string } | { ok: false; error: string }> {
   await exigirPrueba();
-  return pasosDeSilencio({ horas: p.horas, ahora: p.ahora, hojaVida: !!p.extraido?.hoja_vida, buscaTrabajo: p.extraido?.busca_trabajo !== false, nombre: p.extraido?.nombre ?? null });
+  return pasosDeSilencio({ horas: p.horas, ahora: p.ahora, hojaVida: !!p.extraido?.hoja_vida, buscaTrabajo: p.extraido?.busca_trabajo !== false && !p.extraido?.desiste, nombre: p.extraido?.nombre ?? null });
 }
 
 // ── Documentos en el chat de prueba (23-nov-2026) ───────────────────────────

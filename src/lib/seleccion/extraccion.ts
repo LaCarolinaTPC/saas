@@ -40,6 +40,16 @@ export interface DatosPrefiltro {
   /** false si quien escribe no busca trabajo de conductor (empleado, pasajero, otro tema). */
   busca_trabajo: boolean;
   /**
+   * true si dijo claramente que no sigue en el proceso: consiguió o aceptó otro
+   * trabajo, ya no le interesa (2-dic-2026). Sigue siendo aspirante (cuenta en
+   * los indicadores), pero no se le recuerda, no se le reactiva y, en la
+   * preselección, su proceso se cierra por «Desistimiento». Vale lo último que
+   * dijo: si después dice que sí quiere seguir, vuelve a false.
+   */
+  desiste: boolean;
+  /** Número del mensaje en que dijo que no sigue (vale solo en la lectura en que se extrajo). */
+  desiste_mensaje: number | null;
+  /**
    * ¿Viene recomendado por alguien que trabaja en la empresa? El asistente lo
    * pregunta apenas tiene la cédula; con «sí» el candidato queda como
    * apadrinado para que Gestión Humana le asigne el padrino (Plan Padrino).
@@ -78,6 +88,8 @@ export const PREFILTRO_VACIO: DatosPrefiltro = {
   autorizacion: null,
   autorizacion_mensaje: null,
   busca_trabajo: true,
+  desiste: false,
+  desiste_mensaje: null,
   recomendado: null,
   recomendado_por: null,
   recomendado_mensaje: null,
@@ -131,7 +143,7 @@ export function transcribir(mensajes: MensajeTranscripcion[]): { texto: string; 
 export const SISTEMA_EXTRACCION = [
   "Lees una conversación de WhatsApp entre el asistente de selección de conductores de una empresa de transporte y una persona.",
   "Extrae los datos que la PERSONA dio sobre sí misma. Responde SOLO con un objeto JSON, sin texto antes ni después, con estas claves:",
-  '{"nombre": string|null, "primer_apellido": string|null, "cedula": string|null, "fecha_expedicion": string|null, "edad": number|null, "fecha_nacimiento": string|null, "ciudad": string|null, "dispuesto_traslado": boolean|null, "fecha_traslado": string|null, "licencia": string|null, "renovara_licencia": boolean|null, "experiencia_meses": number|null, "disponibilidad": string|null, "hoja_vida": boolean, "autorizacion": "si"|"no"|null, "autorizacion_mensaje": number|null, "busca_trabajo": boolean, "recomendado": boolean|null, "recomendado_por": string|null, "recomendado_mensaje": number|null}',
+  '{"nombre": string|null, "primer_apellido": string|null, "cedula": string|null, "fecha_expedicion": string|null, "edad": number|null, "fecha_nacimiento": string|null, "ciudad": string|null, "dispuesto_traslado": boolean|null, "fecha_traslado": string|null, "licencia": string|null, "renovara_licencia": boolean|null, "experiencia_meses": number|null, "disponibilidad": string|null, "hoja_vida": boolean, "autorizacion": "si"|"no"|null, "autorizacion_mensaje": number|null, "busca_trabajo": boolean, "desiste": boolean, "desiste_mensaje": number|null, "recomendado": boolean|null, "recomendado_por": string|null, "recomendado_mensaje": number|null}',
   "Reglas:",
   "- Usa solo lo que la persona dijo. Si un dato no aparece o no es claro, pon null. No adivines ni completes.",
   "- nombre: nombre completo tal como lo escribió, si lo dio (no se le pregunta).",
@@ -150,6 +162,8 @@ export const SISTEMA_EXTRACCION = [
   "- autorizacion: «si» solo si el asistente pidió la autorización para tratar sus datos personales y consultar antecedentes, y la persona aceptó de forma clara (sí, acepto, autorizo, de acuerdo). «no» si se negó. null si no se ha pedido o no ha respondido. Si cambió de opinión, vale la última respuesta.",
   "- autorizacion_mensaje: el número entre corchetes del mensaje de la persona con esa respuesta; null si autorizacion es null.",
   "- busca_trabajo: false si es claro que la persona no busca trabajo como conductor: ofrece productos o servicios, ya trabaja o trabajó en la empresa y escribe por un tema laboral (pago, liquidación, certificados), es pasajero, es un número equivocado, insulta o reclama sin postularse, o escribe por otro tema. true si quiere trabajar como conductor o no se sabe todavía.",
+  "- desiste: true solo si la persona dijo claramente que no sigue en el proceso: que ya consiguió trabajo, que aceptó otra oferta o empezó en otra empresa, que ya no le interesa o que no quiere continuar (por ejemplo: «ya me salió otro trabajo», «tengo una oferta laboral y la voy a tomar», «ya no me interesa, gracias»). No es desistir: preguntar por el salario o las condiciones, decir que está evaluando otra oferta sin decir que deja el proceso, decir que todavía trabaja en otro lado, que no puede ir un día, que lo piensa o que responde después. Si después dijo que sí quiere seguir, vale lo último: false.",
+  "- desiste_mensaje: el número entre corchetes del mensaje de la persona en que dijo que no sigue; null si desiste es false.",
   "- recomendado: true si la persona dijo que viene recomendada o referida por alguien que trabaja en la empresa (respondió «sí» cuando el asistente se lo preguntó, o lo contó por su cuenta: «vengo de parte de un conductor», «me recomendó mi primo que trabaja allá»); false si dijo que no; null si no se le ha preguntado o no ha respondido a eso. Un «sí» que responde a otra pregunta (la autorización, confirmar datos) no cuenta. Enterarse por un aviso, por redes o por un conocido que no trabaja en la empresa no es venir recomendado. Si cambió de respuesta, vale la última.",
   "- recomendado_por: el nombre de quien lo recomendó, solo si la persona lo dijo (con el cargo o el parentesco si lo dijo: «Juan Pérez, conductor»); null si no lo dijo o recomendado no es true.",
   "- recomendado_mensaje: el número entre corchetes del mensaje de la persona en que respondió por primera vez si viene recomendada (sí o no); null si recomendado es null.",
@@ -177,6 +191,8 @@ const Esquema = z.object({
   autorizacion: nulo(z.enum(["si", "no"])),
   autorizacion_mensaje: nulo(z.union([z.number(), z.string()])),
   busca_trabajo: z.boolean().optional().catch(true),
+  desiste: z.boolean().optional().catch(false),
+  desiste_mensaje: nulo(z.union([z.number(), z.string()])),
   recomendado: nulo(z.boolean()),
   recomendado_por: nulo(z.string()),
   recomendado_mensaje: nulo(z.union([z.number(), z.string()])),
@@ -261,6 +277,8 @@ export function interpretarExtraccion(respuesta: string): DatosPrefiltro | null 
     autorizacion,
     autorizacion_mensaje: autorizacion ? enteroEnRango(d.autorizacion_mensaje, 1, 10_000) : null,
     busca_trabajo: d.busca_trabajo !== false,
+    desiste: d.desiste === true,
+    desiste_mensaje: d.desiste === true ? enteroEnRango(d.desiste_mensaje, 1, 10_000) : null,
     recomendado: d.recomendado ?? null,
     recomendado_por: d.recomendado === true ? texto(d.recomendado_por, 120) : null,
     recomendado_mensaje: d.recomendado != null ? enteroEnRango(d.recomendado_mensaje, 1, 10_000) : null,
@@ -297,6 +315,9 @@ export function fusionarPrefiltro(anterior: Partial<DatosPrefiltro> | null | und
     autorizacion,
     autorizacion_mensaje: nuevo.autorizacion ? nuevo.autorizacion_mensaje : a.autorizacion_mensaje,
     busca_trabajo: nuevo.busca_trabajo,
+    // Vale lo último que dijo (la extracción lee el chat entero).
+    desiste: nuevo.desiste,
+    desiste_mensaje: nuevo.desiste ? nuevo.desiste_mensaje : null,
     recomendado,
     // Sin recomendación no hay nombre. La hora es la de la primera respuesta, sea sí o no.
     recomendado_por: recomendado === true ? elegir("recomendado_por") : null,

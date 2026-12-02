@@ -13,6 +13,7 @@ import { registrarConsumo } from "./consumos-servidor";
 import { generarRespuesta } from "@/lib/comunicaciones/agente/proveedores";
 import {
   ACTOR_AGENTE,
+  ACTOR_SISTEMA,
   asegurarCandidato,
   cambiarEstadoProceso,
   errorDuplicado,
@@ -223,6 +224,22 @@ export async function actualizarDesdeChat(
   await db.from("wa_conversaciones").update({ prefiltro: datos }).eq("id", conversacionId);
   if (!datos.busca_trabajo) return;
 
+  // Dijo que no sigue (otro trabajo, ya no le interesa; 2-dic-2026): no se registra ni se
+  // consulta nada más. En la preselección su proceso se cierra por «Desistimiento»; más
+  // adelante lo lleva Gestión Humana. Si después dice que sí sigue, se reabre (reabrirSiVuelve).
+  if (datos.desiste) {
+    if (procesoEnlazado && (procesoEnlazado.estado === "pendiente" || procesoEnlazado.estado === "antecedentes")) {
+      const idMensaje = datos.desiste_mensaje ? idPorNumero.get(datos.desiste_mensaje) ?? null : null;
+      const dijo = idMensaje ? mensajes.find((m) => m.id === idMensaje)?.contenido.replace(/\s+/g, " ").trim().slice(0, 300) : null;
+      await cambiarEstadoProceso(procesoEnlazado.id, "cierre", {
+        actor: ACTOR_SISTEMA,
+        causa: CAUSAS_REABRIBLES.desistimiento,
+        detalle: { motivo: dijo ? `Dijo en el chat que no sigue: «${dijo}»` : "Dijo en el chat que no sigue en el proceso." },
+      }).catch((e) => console.error("[seleccion] cierre por desistimiento:", e));
+    }
+    return;
+  }
+
   if (procesoEnlazado && causaCierre) {
     // Sigue igual (un saludo, una pregunta): el proceso se queda cerrado.
     if ((await reabrirSiVuelve(procesoEnlazado, datos)) !== "reabierto") return;
@@ -292,6 +309,7 @@ export async function reabrirSiVuelve(p: ProcesoActual, datos: DatosPrefiltro): 
     experiencia_meses: datos.experiencia_meses,
     renovara_licencia: datos.renovara_licencia,
     autorizacion: datos.autorizacion,
+    desiste: datos.desiste,
   };
   if (!cambioQueReabre(causa, p, ahoraDice)) return "sigue_cerrado";
   const r = await cambiarEstadoProceso(p.id, "pendiente", {

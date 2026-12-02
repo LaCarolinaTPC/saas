@@ -5,13 +5,16 @@
  *
  * Sin la migración 20261109221237 (tabla wa_seguimiento) no hace nada. Sin la
  * 20261119145413 (cuántas veces se recuerda) manda uno solo por silencio, como antes.
+ *
+ * Quien no responde a los recordatorios ya no se marca «Humano» (pedido de GH
+ * del 2-dic-2026): no hay nada que revisar, solo silencio. Sigue la
+ * reactivación (seleccion/reactivacion-ejecutar.ts) hasta «Incomunicado».
  */
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enviarTexto } from "./whatsapp";
 import { registrarSaliente } from "./registro";
 import {
   SEGUIMIENTO_POR_DEFECTO,
-  debeEscalar,
   debeRecordar,
   mensajeDelRecordatorio,
   recordatoriosEnviados,
@@ -118,6 +121,8 @@ function esperaRespuesta(f: Fila, reglas: ReglasPreseleccion | null, ahora: Date
   if (!f.prefiltro) return true;
   const d = { ...PREFILTRO_VACIO, ...f.prefiltro };
   if (d.busca_trabajo === false) return false;
+  // Dijo que no sigue (otro trabajo, ya no le interesa): no se le recuerda (2-dic-2026).
+  if (d.desiste) return false;
   // La licencia no se le pregunta (sale del RUNT).
   if (datosDelChatCompletos(d)) return false;
   // Sin proceso todavía (no dio la cédula): lo que dijo ya basta para saber que no cumple.
@@ -170,11 +175,10 @@ export interface ResultadoSeguimiento {
   omitida?: string;
   recordados: number;
   fallidos: number;
-  escalados: number;
 }
 
 export async function ejecutarSeguimiento(ahora: Date = new Date()): Promise<ResultadoSeguimiento> {
-  const r: ResultadoSeguimiento = { recordados: 0, fallidos: 0, escalados: 0 };
+  const r: ResultadoSeguimiento = { recordados: 0, fallidos: 0 };
   const { config, disponible } = await leerConfigSeguimiento();
   if (!disponible) return { ...r, omitida: "falta la migración 20261109221237 (wa_seguimiento)" };
   if (!config.activo) return { ...r, omitida: "desactivado" };
@@ -226,30 +230,6 @@ export async function ejecutarSeguimiento(ahora: Date = new Date()): Promise<Res
     await registrarSaliente(f.id, envio, { contenido: texto }, FIRMA_SEGUIMIENTO, { automatico: true });
     if (envio.ok) r.recordados++;
     else r.fallidos++;
-  }
-
-  // ── Para GH: se le recordó y no respondió en N horas.
-  if (config.horasEscalar > 0) {
-    const { data: sinRespuesta, error: e2 } = await db
-      .from("wa_conversaciones")
-      .select(conConteo ? SELECT : SELECT_BASE)
-      .not("seguimiento_enviado_at", "is", null)
-      .lte("seguimiento_enviado_at", iso(config.horasEscalar * 3_600_000))
-      .eq("requiere_humano", false)
-      .limit(500);
-    if (e2) throw new Error(`seguimiento (para GH): ${e2.message}`);
-    const filas = (sinRespuesta ?? []) as unknown as Fila[];
-    const labs = await conversacionesDeLaboratorio(filas.map((f) => f.id));
-    const ids = filas.filter((f) => !labs.has(f.id) && debeEscalar(aConversacion(f, reglas, ahora), ahora, cfgRecordar)).map((f) => f.id);
-    for (let i = 0; i < ids.length; i += 200) {
-      const { data, error: e3 } = await db
-        .from("wa_conversaciones")
-        .update({ requiere_humano: true, seguimiento_escalado_at: ahora.toISOString() })
-        .in("id", ids.slice(i, i + 200))
-        .select("id");
-      if (e3) throw new Error(`seguimiento (marcar para GH): ${e3.message}`);
-      r.escalados += data?.length ?? 0;
-    }
   }
 
   return r;

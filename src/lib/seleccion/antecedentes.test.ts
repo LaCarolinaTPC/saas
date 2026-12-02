@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  AJUSTE_DE_REGLA, REGLAS_POR_DEFECTO, REGLAS_TODO_A_REVISION, evaluarAntecedentes, hallazgoDe, permiteSeguir, reglasDeAjustes,
+  AJUSTE_DE_REGLA, PALABRAS_SUGERIDAS, REGLAS_POR_DEFECTO, REGLAS_TODO_A_REVISION, contienePalabra, evaluarAntecedentes, hallazgoDe, permiteSeguir, reglasDeAjustes,
   type ReglasAntecedentes,
 } from "./antecedentes";
 
@@ -188,4 +188,23 @@ test("fuentes opcionales: la que no responde no frena, queda en «faltan»; con 
   assert.equal(h.faltan, undefined);
   // Todas opcionales y ninguna respondió: limpio con las cuatro por revisar.
   assert.deepEqual(evaluarAntecedentes([], { opcionales: ["policia", "procuraduria", "contraloria", "rnmc"] }).faltan, ["policia", "procuraduria", "contraloria", "rnmc"]);
+});
+
+test("palabras al comienzo de una palabra: «riña» no es «orinando» (caso de GH del 2-dic-2026)", () => {
+  assert.equal(contienePalabra("realizando necesidades fisiologicas (orinando) sobre la via publica", "riña"), false);
+  assert.equal(contienePalabra("art. 27 num. 1: rinas en via publica", "riña"), true);
+  assert.equal(contienePalabra("porte de armas blancas", "arma"), true, "sigue encontrando el plural");
+  assert.equal(contienePalabra("le hallaron un arma.", "arma"), true);
+  assert.equal(contienePalabra("transitaba por la carolina", "riña"), false);
+  assert.equal(contienePalabra("daño en bien ajeno", "daño en bien ajeno"), true);
+  // El caso real: orinar en la vía pública, con todas las palabras sugeridas del RNMC.
+  const reglas = { ...REGLAS_POR_DEFECTO, rnmcMaxToleradas: 2, rnmcPalabras: [...PALABRAS_SUGERIDAS.rnmc] };
+  const medida = {
+    Estado: "Abierto",
+    Numeral: "Num. 11 Realizar necesidades fisiológicas en el espacio público",
+    "Artículo": "Art. 140 Comportamientos contrarios al cuidado e integridad del espacio público",
+    "Relato Hechos": "esta persna es sorprendida en flagracia realizando necesidades fisiológicas (orinando) sobre la via publica",
+  };
+  const ev = evaluarAntecedentes(con("rnmc", { found: true, full_name: "ANA PEREZ", has_pending_measures: true, pending_measures: [medida] }), { reglas });
+  assert.doesNotMatch(ev.fuentes.find((f) => f.fuente === "rnmc")!.motivo ?? "", /riña/);
 });

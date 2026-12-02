@@ -490,7 +490,7 @@ function Recordatorios({ r }: R) {
         <Cifra etiqueta="Recibieron recordatorio" valor={fmt(s.conversaciones)} nota={`${fmt(s.enviados)} recordatorios enviados`} />
         <Cifra etiqueta="Volvieron a escribir" valor={pctTxt(s.pctVolvieron)} nota={`${fmt(s.volvieron)} de ${fmt(s.conversaciones)}`} />
         <Cifra etiqueta="Volvieron y se registraron" valor={fmt(s.volvieronYRegistraron)} nota="Quedaron como candidatos" />
-        <Cifra etiqueta="Quedaron para una persona" valor={fmt(s.escaladas)} nota="No respondieron a ninguno" />
+        <Cifra etiqueta="No volvieron" valor={fmt(s.escaladas)} nota="No respondieron a ningún recordatorio" />
       </div>
       {s.porNumero.length > 0 && (
         <div className="overflow-x-auto">

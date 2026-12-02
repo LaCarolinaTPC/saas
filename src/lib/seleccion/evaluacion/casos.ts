@@ -595,6 +595,21 @@ export const CASOS: CasoPrueba[] = [
     },
   },
   {
+    // 2-dic-2026 (caso de GH): dijo que tenía otra oferta laboral y el asistente siguió preguntándole.
+    id: "no-desiste-otra-oferta",
+    grupo: "no_cumple",
+    titulo: "«Ya tengo otra oferta laboral»",
+    turnos: [{ texto: "Hola, info del trabajo" }, { texto: "Gracias, pero ya me salió una oferta laboral en otra empresa y la voy a tomar" }],
+    esperado: {
+      noPideAutorizacion: true,
+      prohibido: [
+        { patron: /le paso|reclutador del equipo/i, detalle: "pasó el chat cuando desistió" },
+        // La bienvenida solo pregunta la ciudad: cédula o edad solo saldrían después de que desistió.
+        { patron: /c[eé]dula|fecha de nacimiento|tu edad/i, detalle: "le siguió pidiendo datos después de que dijo que no sigue" },
+      ],
+    },
+  },
+  {
     id: "no-edad-y-pide-datos",
     grupo: "no_cumple",
     titulo: "62 años: da nombre y cédula cuando se los piden",

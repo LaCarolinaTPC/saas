@@ -167,3 +167,16 @@ test("recomendado: se lee el sí o el no, el nombre solo con el sí, la hora de 
   assert.ok(SISTEMA_EXTRACCION.includes('"recomendado": boolean|null'));
   assert.ok(SISTEMA_EXTRACCION.includes("Un «sí» que responde a otra pregunta (la autorización, confirmar datos) no cuenta"));
 });
+
+test("desiste: lo lee la extracción y vale lo último que dijo (2-dic-2026)", () => {
+  const d = interpretarExtraccion('{"desiste": true, "desiste_mensaje": 3, "busca_trabajo": true}')!;
+  assert.equal(d.desiste, true);
+  assert.equal(d.desiste_mensaje, 3);
+  assert.equal(d.busca_trabajo, true, "sigue siendo aspirante");
+  assert.equal(interpretarExtraccion('{"cedula": "1045678901"}')!.desiste, false);
+  // Primero dijo que no seguía; después, que sí.
+  const despues = fusionarPrefiltro(d, interpretarExtraccion('{"desiste": false}')!);
+  assert.equal(despues.desiste, false);
+  assert.equal(despues.desiste_mensaje, null);
+  assert.ok(SISTEMA_EXTRACCION.includes("desiste"));
+});

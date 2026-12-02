@@ -95,6 +95,7 @@ export async function ejecutarReactivacion(ahora: Date = new Date()): Promise<Re
       buscaTrabajo: f.prefiltro?.busca_trabajo !== false,
       esAspirante: Boolean(f.prefiltro) || Boolean(f.proceso_id),
       conPersona: Boolean(f.agente_pausado),
+      desistio: f.prefiltro?.desiste === true,
     };
     const accion = accionReactivacion(c, ahora, tiempos);
     if (!accion) continue;
@@ -115,7 +116,9 @@ export async function ejecutarReactivacion(ahora: Date = new Date()): Promise<Re
       continue;
     }
     if (accion === "llamar") {
-      if (await reservar(3, { reactivacion_llamar_at: ahora.toISOString(), requiere_humano: true })) r.llamar++;
+      // Solo la etiqueta «Llamar» en la bandeja: no entra en «Requieren humano» ni en el correo
+      // de chats para una persona (2-dic-2026: es silencio, no algo que revisar).
+      if (await reservar(3, { reactivacion_llamar_at: ahora.toISOString() })) r.llamar++;
       continue;
     }
     if (accion === "incomunicado") {

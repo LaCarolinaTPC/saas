@@ -82,3 +82,8 @@ test("un chat quieto más que el plazo de «Incomunicado» no empieza la reactiv
   assert.equal(accionReactivacion(conv({ paso: 3, ultimoPasoAt: haceH(9 * 24), ultimoMensajeAt: haceH(10 * 24), ultimoEntranteAt: haceH(10 * 24) }), AHORA, T), "incomunicado");
   assert.equal(desdeReactivable(AHORA, T).toISOString(), haceH(7 * 24));
 });
+
+test("no se reactiva a quien dijo que no sigue (2-dic-2026)", () => {
+  assert.equal(accionReactivacion(conv({ desistio: true }), AHORA, T), null);
+  assert.equal(accionReactivacion(conv({ desistio: true, paso: 2, ultimoPasoAt: haceH(25) }), AHORA, T), null, "ni se marca para llamar");
+});

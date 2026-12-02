@@ -45,6 +45,8 @@ export interface ConversacionReactivacion {
   esAspirante: boolean;
   /** La tiene una persona (agente_pausado): la reactivación no le escribe. */
   conPersona: boolean;
+  /** Dijo que no sigue (otro trabajo, ya no le interesa): no se le reactiva (2-dic-2026). */
+  desistio?: boolean;
 }
 
 export type AccionReactivacion = "reiniciar" | "aviso1" | "aviso2" | "llamar" | "incomunicado" | null;
@@ -75,7 +77,7 @@ function demasiadoViejo(iso: string, ahora: Date, t: Pick<TiemposReactivacion, "
 /** Siguiente acción de la reactivación para esta conversación, o null si no toca nada. */
 export function accionReactivacion(c: ConversacionReactivacion, ahora: Date, t: TiemposReactivacion): AccionReactivacion {
   if (respondioDespues(c)) return "reiniciar";
-  if (c.cerrada || !c.esAspirante || !c.buscaTrabajo || c.hojaVidaRecibida) return null;
+  if (c.cerrada || !c.esAspirante || !c.buscaTrabajo || c.desistio || c.hojaVidaRecibida) return null;
   // Una persona lleva el chat (30-nov-2026): ella decide si le escribe.
   if (c.conPersona) return null;
   // Solo en preselección: más adelante el proceso lo lleva Gestión Humana.

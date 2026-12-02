@@ -11,9 +11,9 @@
  *   horario, con la ventana de 24 h de Meta abierta (fuera de ella WhatsApp no
  *   deja enviar texto libre) y mientras se esperan sus datos: si ya completó lo
  *   que se pide por el chat o su proceso pasó de la preselección, no.
- * - **Para GH**: se le enviaron todos los recordatorios (o se cerró la ventana
- *   antes), siguió sin responder `horasEscalar` horas después del último y no
- *   se ha marcado → el chat queda «Para humano» para que alguien decida.
+ * - Si no responde a ninguno, no pasa a una persona (2-dic-2026: era solo
+ *   silencio y llenaba «Requieren humano»); sigue la reactivación de Selección.
+ *   `horasEscalar` queda en la tabla, sin uso.
  *
  * Un silencio termina cuando la persona vuelve a escribir: la cuenta vuelve a
  * cero y se le puede recordar otra vez si se queda callada.
@@ -117,17 +117,6 @@ export function debeRecordar(c: ConversacionSeguimiento, ahora: Date, cfg: Confi
   if (!ventanaAbierta(c.ultimoEntranteAt, ahora)) return false;
   if (recordatoriosEnviados(c) >= Math.max(1, cfg.maxRecordatorios)) return false;
   return ahora.getTime() - ms(c.ultimoMensajeAt) >= cfg.horasEspera * HORA;
-}
-
-export function debeEscalar(c: ConversacionSeguimiento, ahora: Date, cfg: ConfigSeguimiento): boolean {
-  if (!cfg.activo || cfg.horasEscalar <= 0 || c.cerrada || c.requiereHumano || c.esperaRespuesta === false) return false;
-  if (!yaRecordado(c)) return false; // respondió después del recordatorio, o nunca se le recordó
-  // Primero salen todos los recordatorios, salvo que la ventana de 24 h se cierre antes.
-  if (recordatoriosEnviados(c) < Math.max(1, cfg.maxRecordatorios) && ventanaAbierta(c.ultimoEntranteAt, ahora)) return false;
-  const env = ms(c.seguimientoEnviadoAt);
-  const esc = ms(c.seguimientoEscaladoAt);
-  if (Number.isFinite(esc) && esc >= env) return false; // ya se marcó por este recordatorio
-  return ahora.getTime() - env >= cfg.horasEscalar * HORA;
 }
 
 /** Texto del recordatorio número `n` (1, 2, 3…): el suyo o, si no hay, el último configurado. */

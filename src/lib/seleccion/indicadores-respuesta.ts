@@ -104,7 +104,7 @@ export interface IndicadoresRespuesta {
     pctVolvieron: number | null;
     /** De las que volvieron, las que quedaron registradas como candidatos. */
     volvieronYRegistraron: number;
-    /** Las que no respondieron y quedaron para una persona. */
+    /** Las que no respondieron a ningún recordatorio (antes del 2-dic-2026 quedaban para una persona). */
     escaladas: number;
     enviados: number;
     porNumero: RecordatorioNumero[];
@@ -228,7 +228,8 @@ export function calcularIndicadoresRespuesta(e: EntradaRespuesta): IndicadoresRe
       if (volvio) {
         volvieron += 1;
         if (c.proceso_id && procesoPorId.has(c.proceso_id)) volvieronYRegistraron += 1;
-      } else if (c.seguimiento_escalado_at) {
+      } else {
+        // 2-dic-2026: ya no se marcan para una persona; se cuentan las que nunca volvieron.
         escaladas += 1;
       }
     }
