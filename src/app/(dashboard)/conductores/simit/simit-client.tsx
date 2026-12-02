@@ -7,6 +7,7 @@ import { Download, Loader2, Search, Square } from "lucide-react";
 import { TablaFiltrable, type ColumnaTabla } from "@/components/shared/tabla-filtrable";
 import { confirmar } from "@/components/ui/confirmar";
 import { EtiquetaSimitChip } from "@/components/conductores/etiqueta-simit";
+import { RefrescoSimitPendiente } from "@/components/conductores/refresco-simit";
 import { ETIQUETAS_SIMIT, type EtiquetaSimit } from "@/lib/conductores/simit";
 import type { FilaReporteSimit } from "@/lib/conductores/simit-servidor";
 import { consultarSimitAccion } from "../simit-actions";
@@ -162,11 +163,15 @@ export function SimitConductoresClient({
     return { con: cuenta("hallazgo"), sin: cuenta("ok"), nunca: cuenta("sin_consultar"), total: filas.reduce((a, f) => a + (f.total ?? 0), 0) };
   }, [filas]);
   const hechos = Object.values(avance).filter((a) => a.estado === "listo" || a.estado === "error").length;
+  // Consultas que Croma dejó en curso: la tabla se relee sola hasta que el cron las termine.
+  // No durante una consulta masiva (el refresco borraría el avance que se va mostrando).
+  const hayPendientes = filas.some((f) => f.pendiente || f.etiqueta === "pendiente");
 
   if (!disponible) return <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Falta aplicar la migración 20261202180511 (SIMIT de conductores).</p>;
 
   return (
     <div className="space-y-3">
+      <RefrescoSimitPendiente activo={hayPendientes && !corriendo} />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {[
           ["Conductores activos", String(filas.length)],

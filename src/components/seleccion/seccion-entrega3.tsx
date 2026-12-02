@@ -664,6 +664,15 @@ export function SeccionContratacion({ procesoId, estado, version, onCambio }: { 
           </button>
         )}
       </div>
+      {/* 2-dic-2026: decir por qué no aparecen los botones, en vez de que falten sin explicación. */}
+      {datos.puede.editar && !c.ok && !datos.puede.excepcion && (
+        <p className="mt-2 text-xs text-gray-500">
+          No tienes el permiso «contratar con excepción»: podrás contratarlo cuando cumpla todo. Si hay que contratarlo antes, pídeselo a quien tenga ese permiso.
+        </p>
+      )}
+      {!c.aprobadaAt && !datos.puede.aprobar && (
+        <p className="mt-1 text-xs text-gray-500">El visto bueno lo da quien tenga el permiso «dar el visto bueno para contratar».</p>
+      )}
       {excepcion && (
         <div className="mt-3 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
           <p className="text-sm text-amber-900">Falta: {c.faltan.join("; ")}. La justificación queda en el historial.</p>

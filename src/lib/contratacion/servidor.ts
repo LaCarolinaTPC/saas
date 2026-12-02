@@ -324,6 +324,11 @@ export async function cambiarEstadoProceso(
      */
     excepcion?: { justificacion: string };
     /**
+     * ¿Quien lo intenta tiene el permiso de contratar con excepción? Solo cambia el
+     * mensaje cuando faltan condiciones (2-dic-2026); sin él, el mensaje general.
+     */
+    puedeExcepcion?: boolean;
+    /**
      * Fecha de contratación (AAAA-MM-DD) al pasar a «Contratado» (1-dic-2026): puede no
      * ser hoy. Quien llama ya la validó. Sin ella, la que ya tenía el proceso o, si no, hoy.
      */
@@ -364,7 +369,7 @@ export async function cambiarEstadoProceso(
       const justificacion = opciones.excepcion?.justificacion?.trim();
       if (!justificacion) {
         const { mensajeFaltan } = await import("@/lib/seleccion/contratacion");
-        throw new Error(mensajeFaltan(c.faltan));
+        throw new Error(mensajeFaltan(c.faltan, opciones.puedeExcepcion));
       }
       detalle = { ...(detalle ?? {}), contratado_con_excepcion: true, justificacion, faltaban: c.faltan };
     }

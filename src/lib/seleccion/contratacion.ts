@@ -158,9 +158,21 @@ export function movimientoListo(estado: string | null | undefined, exigir: boole
   return listo && (ETAPAS_ANTES_DE_LISTO as readonly string[]).includes(estado) ? "sube" : null;
 }
 
-/** Mensaje para quien intenta contratar sin cumplir. */
-export const mensajeFaltan = (faltan: readonly string[]): string =>
-  `Para contratar falta: ${faltan.join("; ")}. Quien tiene el permiso «contratar con excepción» puede hacerlo con una justificación.`;
+/**
+ * Mensaje para quien intenta contratar sin cumplir. Con `puedeExcepcion` dice si
+ * quien lo intenta tiene el permiso y qué hacer (2-dic-2026: GH no entendía por qué
+ * no podía guardar; creían que eran los antecedentes).
+ */
+export const mensajeFaltan = (faltan: readonly string[], puedeExcepcion?: boolean): string => {
+  const base = `Para contratar falta: ${faltan.join("; ")}.`;
+  if (puedeExcepcion === true) {
+    return `${base} Tienes el permiso «contratar con excepción»: hazlo desde la ficha, pestaña Resumen › Condiciones para contratar › «Contratar con excepción», con la justificación.`;
+  }
+  if (puedeExcepcion === false) {
+    return `${base} No tienes el permiso «contratar con excepción», así que todavía no puedes pasarlo a «Contratado». Para guardar los demás cambios, deja el estado como estaba; si hay que contratarlo sin cumplir todo, pídeselo a quien tenga ese permiso.`;
+  }
+  return `${base} Quien tiene el permiso «contratar con excepción» puede hacerlo con una justificación.`;
+};
 
 /** Días hacia adelante y hacia atrás que se aceptan en la fecha de contratación. */
 export const FECHA_CONTRATO_DIAS_ADELANTE = 60;

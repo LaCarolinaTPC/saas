@@ -17,6 +17,7 @@ import { validarAprobacionHito, validarPago, VISTAS_HITOS, type FiltrosHitos, ty
 import { aplicarRetroactivo, calcularRetroactivo } from "./retroactivo-servidor";
 import { aprobarHitosPorExcepcionNucleo, decidirElegibilidadNucleo, leerReferido, registrarReferidoNucleo } from "./registro-servidor";
 import type { SimulacionRetroactiva } from "./retroactivo";
+import { armarBusqueda } from "./busqueda";
 import {
   ESTADOS_ABIERTOS, ESTADOS_CAMBIO_ESQUEMA, ESTADOS_DECISION, hitosPorBeneficiario, padrinoPuedeRegistrar, resumenDecision,
   type DecisionEsquema, type HitoBeneficiario, type Validacion,
@@ -66,14 +67,15 @@ export interface PadrinoOpcion { cedula: string; nombre: string; tipo: "conducto
 export async function buscarProcesos(q: string, opciones: { simulador?: boolean } = {}): Promise<ProcesoOpcion[]> {
   if (opciones.simulador) await exigirSimulador();
   else await exigir("padrino_registro", { editar: true });
-  const t = q.replace(/[%,()]/g, " ").trim();
-  if (t.length < 3) return [];
-  const { data } = await createAdminClient()
+  // Por palabras en cualquier orden (2-dic-2026): «ALDAIR DORADO MORAN» encuentra «ALDAIR ISMAEL DORADO MORAN».
+  const b = armarBusqueda(q);
+  if (!b) return [];
+  let consulta = createAdminClient()
     .from("procesos_contratacion")
-    .select("id, cedula, nombre, estado, fecha_creacion, vacancies(title)")
-    .or(`cedula.ilike.%${t}%,nombre.ilike.%${t}%`)
-    .order("fecha_creacion", { ascending: false })
-    .limit(15);
+    .select("id, cedula, nombre, estado, fecha_creacion, vacancies(title)");
+  if (b.tipo === "documento") consulta = consulta.ilike("cedula", b.patron);
+  else for (const patron of b.patrones) consulta = consulta.ilike("nombre", patron);
+  const { data } = await consulta.order("fecha_creacion", { ascending: false }).limit(15);
   return (data ?? []).map((p) => {
     const v = p.vacancies as { title: string } | { title: string }[] | null;
     return { id: p.id as string, cedula: p.cedula as string, nombre: p.nombre as string, estado: p.estado as string, fecha_creacion: p.fecha_creacion as string, vacante: (Array.isArray(v) ? v[0]?.title : v?.title) ?? null };
@@ -89,19 +91,29 @@ export async function buscarPadrinos(q: string, opciones: { todosLosEmpleados?: 
   // El simulador busca entre todos los empleados (la v3 no usa lista blanca);
   // el registro, con la regla de la versión vigente.
   const { cedula: propia } = opciones.todosLosEmpleados ? await exigirSimulador() : await exigir("padrino_registro", { editar: true });
-  const t = q.replace(/[%,()]/g, " ").trim();
-  if (t.length < 3) return [];
+  // Por palabras en cualquier orden (2-dic-2026): «CHARLES GUZMAN» encuentra «GUZMAN VENECIA CHARLES ALBERTO».
+  const b = armarBusqueda(q);
+  if (!b) return [];
   const admin = createAdminClient();
   const vigente = await getPoliticaVigente(hoyBogota(), admin);
   const listaBlanca = !opciones.todosLosEmpleados && (vigente?.parametros.padrino.modo_empleados ?? "lista_blanca") === "lista_blanca";
   const { data: aut } = await admin.from("padrino_empleados_autorizados").select("cedula").is("revocado_at", null);
   const autorizados = (aut ?? []).map((a) => a.cedula as string);
   const empleados = () => {
-    const base = admin.from("employees").select("document_number, full_name, position").in("status", ["activo", "periodo_prueba"]);
-    return (listaBlanca ? base.in("document_number", autorizados) : base).or(`document_number.ilike.%${t}%,full_name.ilike.%${t}%`).limit(8);
+    let base = admin.from("employees").select("document_number, full_name, position").in("status", ["activo", "periodo_prueba"]);
+    if (listaBlanca) base = base.in("document_number", autorizados);
+    if (b.tipo === "documento") base = base.ilike("document_number", b.patron);
+    else for (const patron of b.patrones) base = base.ilike("full_name", patron);
+    return base.limit(8);
+  };
+  const conductores = () => {
+    let base = admin.from("conductores").select("cedula, nombre, tipo_conductor, codigo").eq("estado", "ACTIVO");
+    if (b.tipo === "documento") base = base.or(`cedula.ilike.${b.patron},codigo.ilike.${b.patron}`);
+    else for (const patron of b.patrones) base = base.ilike("nombre", patron);
+    return base.limit(12);
   };
   const [cond, emp] = await Promise.all([
-    admin.from("conductores").select("cedula, nombre, tipo_conductor, codigo").eq("estado", "ACTIVO").or(`cedula.ilike.%${t}%,nombre.ilike.%${t}%,codigo.ilike.%${t}%`).limit(12),
+    conductores(),
     !listaBlanca || autorizados.length
       ? empleados()
       : Promise.resolve({ data: [] as { document_number: string; full_name: string; position: string | null }[] }),

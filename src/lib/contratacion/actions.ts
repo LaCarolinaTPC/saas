@@ -431,7 +431,7 @@ async function actualizarProceso(id: string, input: ProcesoInput, original: Proc
   }
   const estadoActual = antes.estado as string;
   if (estado !== estadoActual) {
-    await cambiarEstadoProceso(id, estado, { actor, causa: causa_no_contrato });
+    await cambiarEstadoProceso(id, estado, { actor, causa: causa_no_contrato, puedeExcepcion: tienePermiso(perms, "candidatos.contratar_con_excepcion") });
   } else {
     if (estado === "cierre" && causa_no_contrato !== antes.causa_no_contrato) {
       await admin.from("procesos_contratacion").update({ causa_no_contrato }).eq("id", id);
@@ -462,7 +462,7 @@ export async function updateProcesoEstado(id: string, estado: string, causa?: st
     const perms = await assertEditor();
     // 27-nov-2026: las observaciones del cierre (diálogo del tablero) quedan en el historial y en la observación.
     const motivo = estado === "cierre" ? String(observaciones ?? "").trim().slice(0, 1500) : "";
-    await cambiarEstadoProceso(id, estado, { actor: actorUsuario(perms), causa, ...(motivo ? { detalle: { motivo } } : {}) });
+    await cambiarEstadoProceso(id, estado, { actor: actorUsuario(perms), causa, puedeExcepcion: tienePermiso(perms, "candidatos.contratar_con_excepcion"), ...(motivo ? { detalle: { motivo } } : {}) });
     // Cierre por antecedentes: al aspirante se le dice solo que no pasó el proceso, sin el motivo.
     if (estado === "cierre" && causa?.trim() === CAUSA_ANTECEDENTES) {
       await avisarCierrePorAntecedentes(id).catch((e) => console.error("[seleccion] aviso de cierre por antecedentes:", e));
