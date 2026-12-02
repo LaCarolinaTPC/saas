@@ -134,7 +134,7 @@ export const MODULE_HOME: Record<ModuleKey, string> = {
  * función del catálogo de permisos (src/lib/permisos/catalogo.ts, `vieja`).
  */
 export const MODULE_SUBS = {
-  tesoreria: ["caja", "analisis", "otros_devengados", "otros_devengados_detalle", "entregas", "parametros", "auditoria", "simulador", "cartulina", "abonos", "liq_afiliados", "liq_afiliados_cuentas", "liq_afiliados_soportes", "recobros_incobrable", "recobros_subgerencia", "recobros_operativo", "recobros_correcciones"],
+  tesoreria: ["caja", "analisis", "otros_devengados", "otros_devengados_detalle", "entregas", "parametros", "auditoria", "simulador", "cartulina", "abonos", "liq_afiliados", "liq_afiliados_cuentas", "liq_afiliados_soportes", "recobros_incobrable", "recobros_subgerencia", "recobros_operativo", "recobros_correcciones", "recobros_caja"],
   // Recuperación de incapacidades. Las claves llevan prefijo porque
   // SUBS_SENSIBLES, SUBS_SOLO_ADMIN y SUB_HOME se indexan por nombre de
   // sub-función sin el módulo, y "parametros" ya es de Tesorería. Decisión
@@ -189,6 +189,7 @@ export const SUBMODULE_LABELS: Record<string, string> = {
   recobros_subgerencia: "Recobros · subgerencia (decide Cobrar o No cobrar cuando la cámara no tiene conteo)",
   recobros_operativo: "Recobros · Operativo (instrucción sobre los recobros con plazo de pago vencido)",
   recobros_correcciones: "Recobros · validar correcciones (director de Mantenimiento: conteo, resultado, diferencia y valor recibido)",
+  recobros_caja: "Recobros · Caja (cajeros: gestión diaria del cobro, cargue del pago a otro viaje y solicitud de incobrable; sin Caja de devengados)",
   incap_expedientes: "Expedientes (bandeja, completar, liquidar, alta manual)",
   incap_radicacion: "Radicación (solicitud y radicado ante la entidad)",
   incap_recaudos: "Recaudos (giros de la entidad y su aplicación)",
@@ -231,6 +232,8 @@ export const SUBS_SENSIBLES = new Set([
   "recobros_subgerencia",
   "recobros_operativo",
   "recobros_correcciones",
+  // Los cajeros cobran los recobros sin entrar a Caja de devengados (2026-12-02).
+  "recobros_caja",
   // Plan Padrino: bonificaciones en dinero y datos de dos personas.
   "padrino_consulta",
   "padrino_registro",
@@ -291,6 +294,7 @@ export const SUB_HOME: Record<string, string> = {
   recobros_subgerencia: "/tesoreria/recobros",
   recobros_operativo: "/tesoreria/recobros",
   recobros_correcciones: "/tesoreria/recobros",
+  recobros_caja: "/tesoreria/recobros",
   incap_expedientes: "/incapacidades",
   incap_radicacion: "/incapacidades/radicacion",
   incap_recaudos: "/incapacidades/recaudos",

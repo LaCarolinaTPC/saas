@@ -7,14 +7,16 @@ import type { RolRecobros } from "./recobros";
  * función de Tesorería: cartulina (auxiliar), caja (cajeros),
  * recobros_incobrable (directora), y las sensibles de la fase 5:
  * recobros_subgerencia, recobros_operativo y recobros_correcciones (director
- * de Mantenimiento). Un cajero sin otro rol solo ve los recobros por cobrar.
+ * de Mantenimiento). La caja la da «Caja de devengados» o, sin esa pantalla,
+ * recobros_caja (los cajeros 1-6, desde el 2-dic-2026). Un cajero sin otro rol
+ * solo ve los recobros por cobrar.
  * Actuar exige además «Crear y editar» en esa función.
  */
 export function rolRecobros(perms: Permissions) {
   const sub = (s: string) => canAccessSub(perms, "tesoreria", s);
   const edita = (s: string) => sub(s) && puedeEditarEn(perms, `tesoreria.${s}`);
   const cartulina = sub("cartulina");
-  const caja = sub("caja");
+  const caja = sub("caja") || sub("recobros_caja");
   const directora = sub("recobros_incobrable");
   const subgerencia = sub("recobros_subgerencia");
   const operativo = sub("recobros_operativo");
@@ -26,7 +28,7 @@ export function rolRecobros(perms: Permissions) {
     mantenimiento: false,
     directorMantenimiento: edita("recobros_correcciones"),
     subgerencia: edita("recobros_subgerencia"),
-    caja: edita("caja"),
+    caja: edita("caja") || edita("recobros_caja"),
     operativo: edita("recobros_operativo"),
     directora: edita("recobros_incobrable"),
   };
@@ -81,5 +83,6 @@ export async function rolAvisosRecobros(perms: Permissions): Promise<RolRecobros
   for (const [k, f] of Object.entries(FUNCION_AVISO) as [keyof typeof FUNCION_AVISO, string][]) {
     rol[k] = tiene.has(`tesoreria.${f}.editar`);
   }
+  if (tiene.has("tesoreria.recobros_caja.editar")) rol.caja = true;
   return rol;
 }
