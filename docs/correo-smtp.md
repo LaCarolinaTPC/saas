@@ -170,6 +170,32 @@ recrear el contenedor (`docker compose up -d auth`).
 | `SMTP_SENDER_NAME` | `GESTIVO — La Carolina` |
 | `SITE_URL` | la URL de la aplicación en producción |
 | `ADDITIONAL_REDIRECT_URLS` | `<URL de producción>/nueva-contrasena,http://localhost:3000/nueva-contrasena` |
+| `API_EXTERNAL_URL` | la URL **pública** de Kong (`https://supabasekong-….sslip.io`), sin barra final |
+
+Si el enlace del correo empieza por `http://supabase-kong:8000/auth/v1/verify…`, falta
+`API_EXTERNAL_URL` (la plantilla de Coolify pone por defecto la dirección interna de
+Docker, que fuera del servidor no existe). Si `redirect_to=` del enlace no es la página
+`/nueva-contrasena` de la aplicación sino la URL de Kong, la dirección que pidió la
+aplicación no está en `ADDITIONAL_REDIRECT_URLS` y GoTrue cayó en `SITE_URL` (3-dic-2026).
+El enlace es PKCE: hay que abrirlo en el mismo navegador donde se pidió la recuperación.
+
+### Plantilla propia del correo de recuperación
+
+Brevo envuelve los enlaces con su rastreador de clics (no se puede apagar en el plan actual)
+y Outlook los abre para revisarlos: con el enlace de Supabase (`/auth/v1/verify`) eso gasta
+el token y la persona ve «enlace vencido». Por eso el correo usa una plantilla propia que
+enlaza directo a `/nueva-contrasena?token_hash=…&type=recovery`: abrir la página no gasta
+nada y el token se usa solo al pulsar «Guardar contraseña» (sirve en cualquier navegador).
+
+| Variable (Coolify, servicio Supabase) | Valor |
+|---|---|
+| `MAILER_TEMPLATES_RECOVERY` | `https://gestivo.lacarolina.com.co/api/auth/plantillas/recuperacion` |
+| `MAILER_SUBJECTS_RECOVERY` | `Restablecer su contraseña de Gestivo` (opcional) |
+
+La plantilla vive en `src/app/api/auth/plantillas/recuperacion/route.ts` (va en `/api/`
+porque el proxy no pasa por ahí). Orden: primero desplegar la aplicación (la URL tiene que
+responder), luego la variable y reiniciar el servicio. Si la variable queda vacía, Supabase
+vuelve a su plantilla y `/nueva-contrasena` sigue aceptando ese enlace (`?code=`).
 
 El `.env` de ejemplo de Supabase trae `SMTP_HOST=supabase-mail` (un buzón de
 pruebas que no entrega nada): si quedó así, ningún correo sale.

@@ -11,9 +11,12 @@ import { Label } from "@/components/ui/label";
 type Estado = "verificando" | "listo" | "invalido";
 
 /**
- * Destino del enlace de recuperación enviado por correo. Supabase deja la
- * sesión de recuperación en la URL (código PKCE o fragmento) y aquí solo se
- * define la nueva contraseña.
+ * Destino del enlace de recuperación enviado por correo. Dos formas:
+ *  - `?token_hash=…&type=recovery` (plantilla propia, src/app/api/auth/plantillas/recuperacion):
+ *    abrir la página no gasta el token; se usa con verifyOtp al pulsar «Guardar». Así el
+ *    rastreador de clics de Brevo o la revisión de enlaces de Outlook no lo dejan vencido.
+ *  - `?code=…` (PKCE) o fragmento: el enlace de la plantilla de Supabase, que ya pasó por
+ *    /auth/v1/verify; aquí solo se canjea la sesión.
  */
 export default function NuevaContrasenaPage() {
   const [estado, setEstado] = useState<Estado>("verificando");
@@ -22,6 +25,8 @@ export default function NuevaContrasenaPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [listoParaEntrar, setListoParaEntrar] = useState(false);
+  // token_hash del enlace, sin usar todavía: se gasta solo al guardar.
+  const [tokenHash, setTokenHash] = useState<string | null>(null);
 
   useEffect(() => {
     const supabase = createClient();
@@ -37,6 +42,13 @@ export default function NuevaContrasenaPage() {
       const hash = new URLSearchParams(url.hash.replace(/^#/, ""));
       if (url.searchParams.get("error_description") || hash.get("error_description")) {
         setEstado("invalido");
+        return;
+      }
+
+      const hashToken = url.searchParams.get("token_hash");
+      if (hashToken && url.searchParams.get("type") === "recovery") {
+        setTokenHash(hashToken);
+        setEstado("listo");
         return;
       }
 
@@ -72,6 +84,18 @@ export default function NuevaContrasenaPage() {
 
     setLoading(true);
     const supabase = createClient();
+    if (tokenHash) {
+      const { error: otpError } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "recovery" });
+      if (otpError) {
+        setLoading(false);
+        setEstado("invalido");
+        return;
+      }
+      // Ya se gastó: si el cambio de clave falla (p. ej. igual a la anterior), el
+      // siguiente intento usa la sesión que dejó, sin volver a verificar.
+      setTokenHash(null);
+      window.history.replaceState(null, "", "/nueva-contrasena");
+    }
     const { error: updError } = await supabase.auth.updateUser({
       password,
       // Ya definió una clave personal: no hay que forzarle otro cambio.

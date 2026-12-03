@@ -8,6 +8,15 @@ import { INICIO_POR_ROL, permisosDeUsuario } from "@/lib/permisos/fuente";
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Enlace de recuperación que cayó en la raíz: si la dirección que pidió la app no
+  // está en ADDITIONAL_REDIRECT_URLS, Supabase usa SITE_URL sin la ruta. Se lleva a
+  // /nueva-contrasena con el mismo token (plantilla de src/app/api/auth/plantillas).
+  if (pathname === "/" && request.nextUrl.searchParams.has("token_hash")) {
+    const destino = request.nextUrl.clone();
+    destino.pathname = "/nueva-contrasena";
+    return NextResponse.redirect(destino);
+  }
+
   // Pantallas de autenticación: se entra sin sesión. /nueva-contrasena es el
   // destino del enlace de recuperación; la sesión la establece el navegador
   // desde la URL, así que aquí todavía no hay cookie que validar.
