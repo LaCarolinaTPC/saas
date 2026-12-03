@@ -140,6 +140,66 @@ export interface FilaBandeja extends FilaRecobro {
   ultimoViaje?: ViajeConductor | null;
   /** Cuándo se trajo el despacho de GEMA del que salen `viajesHoy`. */
   despachoAt?: string | null;
+  /** Buseta del recobro (la guardada o la de su viaje en GEMA), para la regla del cargue. */
+  busRecobro?: string | null;
+  /** Flota y propietario de la buseta del recobro y de las de sus viajes (maestro de vehículos). */
+  flotaBuses?: Record<string, FlotaBus>;
+}
+
+/** Flota de una buseta según el maestro (`vehiculos.tipo_propietario_op`) y la cédula de su propietario. */
+export interface FlotaBus {
+  flota: "AFILIADO" | "EMPRESA" | null;
+  propietario: string | null;
+}
+
+export type ReglaCargue = "mismo_bus" | "mismo_afiliado" | "empresa";
+
+export const REGLA_CARGUE_LABEL: Record<ReglaCargue, string> = {
+  mismo_bus: "mismo bus",
+  mismo_afiliado: "mismo afiliado",
+  empresa: "bus de la empresa",
+};
+
+const busTxt = (c: string | null) => (c ? `la buseta ${c}` : "la buseta sin número");
+
+/**
+ * A qué buseta se puede cargar el recobro (regla de Tesorería del 3-dic-2026):
+ * 1. Si el conductor trabajó ese día en la buseta del recobro, a esa buseta.
+ * 2. Si no, a otra del mismo afiliado (buseta de afiliado) o a otra de la
+ *    empresa (buseta de la empresa).
+ * El conductor retirado no entra aquí: su saldo va a la liquidación definitiva.
+ * `enMismoBus`: el conductor tiene viajes ese día en la buseta del recobro.
+ */
+export function destinoCargue(p: {
+  origen: string | null;
+  destino: string | null;
+  flota: Readonly<Record<string, FlotaBus>>;
+  enMismoBus: boolean;
+}): { ok: true; regla: ReglaCargue } | { ok: false; motivo: string } {
+  const origen = p.origen?.trim() || null;
+  const destino = p.destino?.trim() || null;
+  if (origen && destino === origen) return { ok: true, regla: "mismo_bus" };
+  if (p.enMismoBus) {
+    return { ok: false, motivo: `Ese día el conductor trabajó en ${busTxt(origen)}, la del recobro: cárguelo a un viaje de esa buseta.` };
+  }
+  if (!origen) return { ok: false, motivo: "El recobro no tiene buseta identificada: solo se puede cargar a la misma buseta." };
+  if (!destino) return { ok: false, motivo: "El viaje no tiene buseta en GEMA." };
+  const o = p.flota[origen];
+  const d = p.flota[destino];
+  if (!o?.flota) return { ok: false, motivo: `No se sabe si ${busTxt(origen)} es de afiliado o de la empresa (maestro de vehículos).` };
+  if (!d?.flota) return { ok: false, motivo: `No se sabe si ${busTxt(destino)} es de afiliado o de la empresa (maestro de vehículos).` };
+  if (o.flota === "EMPRESA") {
+    return d.flota === "EMPRESA"
+      ? { ok: true, regla: "empresa" }
+      : { ok: false, motivo: `La buseta ${destino} es de un afiliado y el recobro es de una buseta de la empresa.` };
+  }
+  if (d.flota !== "AFILIADO") {
+    return { ok: false, motivo: `La buseta ${destino} es de la empresa y el recobro es de una buseta de afiliado.` };
+  }
+  if (!o.propietario || d.propietario !== o.propietario) {
+    return { ok: false, motivo: `La buseta ${destino} no es del mismo afiliado de la buseta ${origen}.` };
+  }
+  return { ok: true, regla: "mismo_afiliado" };
 }
 
 /** Un viaje del conductor que salió a rodar en GEMA (`historico_despacho`). */

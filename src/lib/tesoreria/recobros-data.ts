@@ -2,7 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getSettingValue } from "@/lib/settings";
 import { hoyBogota } from "@/lib/operativo/constants";
 import { salioARodar } from "@/lib/biometrico/despacho";
-import { avisosRecobros, enAlcanceRecobros, filaBandeja, ordenarViajes, type Aviso, type ViajeConductor } from "./recobros-vista";
+import { avisosRecobros, enAlcanceRecobros, filaBandeja, ordenarViajes, type Aviso, type FlotaBus, type ViajeConductor } from "./recobros-vista";
 import {
   TARIFAS_POR_DEFECTO,
   type ClaveResultado, type CobroEstado, type DecisionSubgerencia, type GestionBase, type OrigenSolicitud,
@@ -443,20 +443,59 @@ export async function getViajesConductorPorDia(pares: { cedula: string; fecha: s
  */
 export async function getCedulasDeViajes(numeros: number[]): Promise<Map<number, string>> {
   const out = new Map<number, string>();
+  for (const [n, d] of await getDatosDeViajes(numeros)) if (d.cedula) out.set(n, d.cedula);
+  return out;
+}
+
+/** Cédula del conductor y buseta de cada viaje según el despacho de GEMA. Mapa vacío si falla. */
+export async function getDatosDeViajes(numeros: number[]): Promise<Map<number, { cedula: string | null; codigo: string | null }>> {
+  const out = new Map<number, { cedula: string | null; codigo: string | null }>();
   const unicos = [...new Set(numeros.filter((n) => Number.isFinite(n)))];
   const db = createAdminClient();
   for (let i = 0; i < unicos.length; i += 500) {
     const { data, error } = await db
       .from("historico_despacho")
-      .select("numero, conductor_ced")
+      .select("numero, conductor_ced, codigo")
       .in("numero", unicos.slice(i, i + 500));
     if (error) return new Map();
-    for (const f of (data ?? []) as { numero: number | string; conductor_ced: string | number | null }[]) {
-      const ced = txt(f.conductor_ced)?.trim();
-      if (ced) out.set(Number(f.numero), ced);
+    for (const f of (data ?? []) as { numero: number | string; conductor_ced: string | number | null; codigo: string | number | null }[]) {
+      out.set(Number(f.numero), { cedula: txt(f.conductor_ced)?.trim() || null, codigo: txt(f.codigo)?.trim() || null });
     }
   }
   return out;
+}
+
+/**
+ * Flota (AFILIADO / EMPRESA, de `tipo_propietario_op`, la misma que usa
+ * Financiera) y cédula del propietario de cada buseta, para la regla del
+ * cargue a otro viaje. El maestro guarda el dueño de hoy. Mapa vacío si falla.
+ */
+export async function getFlotaBuses(codigos: (string | null | undefined)[]): Promise<Map<string, FlotaBus>> {
+  const out = new Map<string, FlotaBus>();
+  const unicos = [...new Set(codigos.map((c) => c?.trim()).filter((c): c is string => !!c))];
+  const db = createAdminClient();
+  for (let i = 0; i < unicos.length; i += 500) {
+    const { data, error } = await db
+      .from("vehiculos")
+      .select("codigo, tipo_propietario_op, cedula_propietario")
+      .in("codigo", unicos.slice(i, i + 500));
+    if (error) return new Map();
+    for (const r of (data ?? []) as { codigo: string; tipo_propietario_op: string | null; cedula_propietario: string | null }[]) {
+      const t = (r.tipo_propietario_op ?? "").trim().toUpperCase();
+      out.set(String(r.codigo).trim(), {
+        flota: t === "AFILIADO" || t === "EMPRESA" ? t : null,
+        propietario: txt(r.cedula_propietario)?.trim() || null,
+      });
+    }
+  }
+  return out;
+}
+
+/** Si el conductor está retirado en el maestro (`conductores.estado = 'RETIRADO'`); null si no se pudo leer. */
+export async function conductorRetirado(cedula: string): Promise<boolean | null> {
+  const { data, error } = await createAdminClient().from("conductores").select("estado").eq("cedula", cedula).limit(1);
+  if (error) return null;
+  return String(data?.[0]?.estado ?? "").trim().toUpperCase() === "RETIRADO";
 }
 
 /**

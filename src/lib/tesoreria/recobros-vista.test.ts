@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { RolRecobros } from "./recobros";
 import {
-  avisosRecobros, busesDelDia, enAlcanceRecobros, ordenarViajes, enRango, esClaveAviso, esDeCajero, estadoCaja, notaCaja, filaBandeja, indicadoresControlCaja,
+  avisosRecobros, busesDelDia, destinoCargue, enAlcanceRecobros, ordenarViajes, enRango, esClaveAviso, esDeCajero, estadoCaja, notaCaja, filaBandeja, indicadoresControlCaja,
   pasaAviso, totalAvisos, pasaBusqueda, pasaFiltroRapido, rangoPeriodo,
-  type GestionVista, type SolicitudVista, type ViajeConductor,
+  type FlotaBus, type GestionVista, type SolicitudVista, type ViajeConductor,
 } from "./recobros-vista";
 
 // Datos de prueba sin personas.
@@ -338,4 +338,45 @@ test("busesDelDia: agrupa por buseta en el orden de uso y cuenta viajes", () => 
     { codigo: "1030", placa: "TST030", viajes: 1 },
   ]);
   assert.deepEqual(busesDelDia([]), []);
+});
+// ── Regla de la buseta del cargue (3-dic-2026) ──────────────────────────────
+
+const flota: Record<string, FlotaBus> = {
+  "1": { flota: "AFILIADO", propietario: "P1" },
+  "2": { flota: "AFILIADO", propietario: "P1" },
+  "3": { flota: "AFILIADO", propietario: "P2" },
+  "7": { flota: "EMPRESA", propietario: "E1" },
+  "8": { flota: "EMPRESA", propietario: "E2" },
+  "9": { flota: null, propietario: null },
+};
+const destino = (origen: string | null, d: string | null, enMismoBus = false) => destinoCargue({ origen, destino: d, flota, enMismoBus });
+
+test("destinoCargue: la misma buseta siempre se permite", () => {
+  assert.deepEqual(destino("1", "1", true), { ok: true, regla: "mismo_bus" });
+  assert.deepEqual(destino("9", "9"), { ok: true, regla: "mismo_bus" });
+});
+
+test("destinoCargue: si ese día trabajó en la buseta del recobro, solo esa", () => {
+  const r = destino("1", "2", true);
+  assert.equal(r.ok, false);
+});
+
+test("destinoCargue: otra buseta del mismo afiliado sí, de otro afiliado o de la empresa no", () => {
+  assert.deepEqual(destino("1", "2"), { ok: true, regla: "mismo_afiliado" });
+  assert.equal(destino("1", "3").ok, false);
+  assert.equal(destino("1", "7").ok, false);
+});
+
+test("destinoCargue: buseta de la empresa a cualquier otra de la empresa", () => {
+  assert.deepEqual(destino("7", "8"), { ok: true, regla: "empresa" });
+  assert.equal(destino("7", "1").ok, false);
+});
+
+test("destinoCargue: sin flota en el maestro o sin buseta, no se permite", () => {
+  assert.equal(destino("9", "1").ok, false);
+  assert.equal(destino("1", "9").ok, false);
+  assert.equal(destino("1", "404").ok, false);
+  assert.equal(destino(null, "1").ok, false);
+  assert.equal(destino("1", null).ok, false);
+  assert.equal(destinoCargue({ origen: "1", destino: "2", flota: { ...flota, "2": { flota: "AFILIADO", propietario: null } }, enMismoBus: false }).ok, false);
 });
