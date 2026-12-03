@@ -18,10 +18,10 @@ import {
   type AccionRecobro, type CargueOtroViajeInput, type CorreccionInput, type CorreccionValorRecibido, type GestionInput,
 } from "@/lib/tesoreria/recobros";
 import {
-  getCatalogoResultados, getCedulasDeViajes, getTarifas, getViajesConductorPorDia, mapCorreccion, mapGestionV2, mapRecobroV2,
-  SELECT_CORRECCION, SELECT_GESTION_V2, SELECT_RECOBRO_V2, type Recobro,
+  conductorRetirado, getCatalogoResultados, getCedulasDeViajes, getDatosDeViajes, getFlotaBuses, getTarifas, getViajesConductorPorDia,
+  mapCorreccion, mapGestionV2, mapRecobroV2, SELECT_CORRECCION, SELECT_GESTION_V2, SELECT_RECOBRO_V2, type Recobro,
 } from "@/lib/tesoreria/recobros-data";
-import type { ViajeConductor } from "@/lib/tesoreria/recobros-vista";
+import { destinoCargue, REGLA_CARGUE_LABEL, type FlotaBus, type ViajeConductor } from "@/lib/tesoreria/recobros-vista";
 
 /**
  * Acciones de la página de Recobros (fase 5). Todas validan con las reglas
@@ -119,12 +119,24 @@ async function cedulaConductor(ctx: Awaited<ReturnType<typeof contexto>>): Promi
   return (await getCedulasDeViajes([ctx.sol.numero])).get(ctx.sol.numero) ?? ctx.sol.conductorCedula;
 }
 
+/** Buseta del recobro: la guardada o, si falta, la de su viaje en GEMA. */
+async function busOrigen(ctx: Awaited<ReturnType<typeof contexto>>): Promise<string | null> {
+  return ctx.sol.vehiculoCodigo?.trim() || (await getDatosDeViajes([ctx.sol.numero])).get(ctx.sol.numero)?.codigo || null;
+}
+
+/** Flota de la buseta del recobro y de las de los viajes, para marcar en la lista a cuáles se puede cargar. */
+async function flotaDe(ctx: Awaited<ReturnType<typeof contexto>>, viajes: ViajeConductor[]): Promise<Record<string, FlotaBus>> {
+  return Object.fromEntries(await getFlotaBuses([await busOrigen(ctx), ...viajes.map((v) => v.codigo)]));
+}
+
 /**
  * Viajes del conductor del recobro en GEMA un día dado, para «Cargado a otro
  * viaje» cuando el cajero elige una fecha distinta de hoy (los de hoy ya
  * llegan con la página). Solo lectura; lo puede pedir quien gestiona el cobro.
  */
-export async function viajesConductorDelDia(id: string, fecha: string): Promise<{ ok: boolean; error?: string; viajes?: ViajeConductor[] }> {
+export async function viajesConductorDelDia(id: string, fecha: string): Promise<{
+  ok: boolean; error?: string; viajes?: ViajeConductor[]; flota?: Record<string, FlotaBus>;
+}> {
   try {
     const ctx = await contexto(id);
     await exigirRol("gestionar", ctx);
@@ -136,7 +148,7 @@ export async function viajesConductorDelDia(id: string, fecha: string): Promise<
     const m = await getViajesConductorPorDia([{ cedula: ced, fecha }]);
     const viajes = m.get(`${ced}|${fecha}`);
     if (!viajes) return { ok: false, error: "No se pudo consultar el despacho de GEMA." };
-    return { ok: true, viajes };
+    return { ok: true, viajes, flota: await flotaDe(ctx, viajes) };
   } catch (e) {
     return falla(e);
   }
@@ -162,7 +174,7 @@ export async function obtenerEventosRecobro(id: string): Promise<{ ok: boolean; 
  * piden a GEMA (ya no cambian; los trajo el cron): solo se vuelven a leer.
  */
 export async function actualizarViajesConductor(id: string, fecha: string): Promise<{
-  ok: boolean; error?: string; mensaje?: string; viajes?: ViajeConductor[]; actualizadoAt?: string | null;
+  ok: boolean; error?: string; mensaje?: string; viajes?: ViajeConductor[]; flota?: Record<string, FlotaBus>; actualizadoAt?: string | null;
 }> {
   try {
     const ctx = await contexto(id);
@@ -183,6 +195,7 @@ export async function actualizarViajesConductor(id: string, fecha: string): Prom
     return {
       ok: true,
       viajes,
+      flota: await flotaDe(ctx, viajes),
       actualizadoAt: refresco.actualizadoAt,
       mensaje: reciente ? "Viajes actualizados desde GEMA." : "Viajes leídos de nuevo (los días anteriores a ayer ya no cambian en GEMA).",
     };
@@ -322,12 +335,28 @@ export async function registrarCargueOtroViaje(id: string, input: CargueOtroViaj
     // es lo único que la pantalla deja elegir; aquí se exige por si se la salta.
     const cedula = await cedulaConductor(ctx);
     if (!cedula) throw new Error("El recobro no tiene conductor identificado: no se puede cargar a otro viaje.");
+    const retirado = await conductorRetirado(cedula);
+    if (retirado == null) throw new Error("No se pudo consultar el estado del conductor. Intente de nuevo.");
+    if (retirado) throw new Error("El conductor está retirado: el saldo se descuenta en su liquidación definitiva.");
     if (d.conductor_ced == null || String(d.conductor_ced).trim() !== cedula) {
       throw new Error(`El viaje n.º ${c.viaje} es de otro conductor (${d.conductor ?? "sin nombre en GEMA"}). Elija un viaje del conductor del recobro.`);
     }
     if (!salioARodar(d as { estado: string | null; timbradas: number | null })) {
       throw new Error(`El viaje n.º ${c.viaje} no salió a rodar en GEMA: elija otro viaje.`);
     }
+    // La buseta: la misma del recobro si ese día trabajó en ella; si no, otra
+    // del mismo afiliado o de la empresa (`destinoCargue`, la misma regla de la lista).
+    const origen = await busOrigen(ctx);
+    const viajesDia = (await getViajesConductorPorDia([{ cedula, fecha: c.fecha }])).get(`${cedula}|${c.fecha}`);
+    if (!viajesDia) throw new Error("No se pudo consultar el despacho de GEMA. Intente de nuevo.");
+    const destino = d.codigo == null ? null : String(d.codigo).trim();
+    const regla = destinoCargue({
+      origen,
+      destino,
+      flota: Object.fromEntries(await getFlotaBuses([origen, destino])),
+      enMismoBus: !!origen && viajesDia.some((x) => x.codigo?.trim() === origen),
+    });
+    if (!regla.ok) throw new Error(regla.motivo);
 
     let valor = ctx.saldo;
     const cambios: Record<string, unknown> = {};
@@ -354,9 +383,10 @@ export async function registrarCargueOtroViaje(id: string, input: CargueOtroViaj
       incobrable_motivo: null, incobrable_solicitado_por_email: null, incobrable_solicitado_at: null,
     }, { nulas: ["cobro_estado"], iguales: { valor_recibido: ctx.sol.valorRecibido } });
 
-    const sobre = `buseta ${d.codigo ?? "—"}`;
+    const sobre = `buseta ${destino ?? "—"}, ${REGLA_CARGUE_LABEL[regla.regla]}`;
     await evento(ctx, "cobro_registrado", null, {
       soporte: `${soporte} (${sobre})`, valor, nota: c.observacion, viaje: c.viaje, fecha: c.fecha, timbradas: c.timbradas,
+      buseta_recobro: origen, buseta_cargue: destino, regla: regla.regla,
     }, perms.userEmail);
     await logTesoreriaAudit({
       accion: "recobro_camaras_cobro",
@@ -365,7 +395,9 @@ export async function registrarCargueOtroViaje(id: string, input: CargueOtroViaj
       ...conductor(ctx.sol),
       valor,
       valorNuevo: `${soporte}${c.timbradas != null ? ` · ${c.timbradas} timbradas` : ""}`,
-      detalle: detalle(ctx.sol, { viaje_cargue: c.viaje, fecha_cargue: c.fecha, observacion: c.observacion }),
+      detalle: detalle(ctx.sol, {
+        viaje_cargue: c.viaje, fecha_cargue: c.fecha, observacion: c.observacion, buseta_recobro: origen, buseta_cargue: destino, regla: regla.regla,
+      }),
     });
     revalidar();
     return {

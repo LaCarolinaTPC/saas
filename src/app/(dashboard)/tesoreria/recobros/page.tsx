@@ -4,7 +4,9 @@ import { getCurrentPermissions } from "@/lib/permissions";
 import { MODULE_HOME } from "@/lib/permissions-shared";
 import { PageHeader } from "@/components/layout/page-header";
 import { hoyBogota } from "@/lib/operativo/constants";
-import { getCedulasDeViajes, getConductoresRetirados, getDatosRecobros, getUltimoViajeConductores, getViajesConductorPorDia } from "@/lib/tesoreria/recobros-data";
+import {
+  getConductoresRetirados, getDatosDeViajes, getDatosRecobros, getFlotaBuses, getUltimoViajeConductores, getViajesConductorPorDia,
+} from "@/lib/tesoreria/recobros-data";
 import { sumarDias } from "@/lib/tesoreria/calendario-pago";
 import { ESTADOS_CAJERO } from "@/lib/tesoreria/recobros";
 import { avisosRecobros, diasParaViajes, enAlcanceRecobros, esClaveAviso, esDeCajero, filaBandeja, type FilaBandeja } from "@/lib/tesoreria/recobros-vista";
@@ -49,17 +51,18 @@ export default async function RecobrosPage({
   const avisos = avisosRecobros(filas, await rolAvisosRecobros(perms));
   if (rol.soloCajero) filas = filas.filter(esDeCajero);
   const { ver } = await searchParams;
-  // Conductores retirados con recobros por cobrar: su saldo va a la liquidación definitiva.
-  const retirados = await getConductoresRetirados(
-    filas.filter((f) => ESTADOS_CAJERO.has(f.estado.estado) && f.conductorCedula).map((f) => f.conductorCedula!),
-  );
 
   // «No vino a trabajar» frente al despacho de GEMA de ese día (y el de hoy, para el cajero).
   // La cédula sale del viaje del recobro en GEMA: los de Revisión cartulina
   // guardan el código del conductor en conductor_cedula.
   const conDias = filas.filter((f) => f.conductorCedula && diasParaViajes(f, hoy).length);
-  const cedulas = await getCedulasDeViajes(conDias.map((f) => f.numero));
-  const ced = (f: FilaBandeja) => cedulas.get(f.numero) ?? f.conductorCedula!;
+  const datosViaje = await getDatosDeViajes(conDias.map((f) => f.numero));
+  const ced = (f: FilaBandeja) => datosViaje.get(f.numero)?.cedula ?? f.conductorCedula!;
+  // Conductores retirados con recobros por cobrar: su saldo va a la liquidación
+  // definitiva. Se pasa lo guardado en conductor_cedula, que es lo que compara la bandeja.
+  const porCobrar = conDias.filter((f) => ESTADOS_CAJERO.has(f.estado.estado));
+  const cedRetiradas = new Set(await getConductoresRetirados(porCobrar.map(ced)));
+  const retirados = porCobrar.filter((f) => cedRetiradas.has(ced(f))).map((f) => f.conductorCedula!);
   const viajes = await getViajesConductorPorDia(
     conDias.flatMap((f) => diasParaViajes(f, hoy).map((fecha) => ({ cedula: ced(f), fecha }))),
   );
@@ -71,15 +74,27 @@ export default async function RecobrosPage({
     getUltimoViajeConductores(sinViajesHoy, sumarDias(hoy, -7), sumarDias(hoy, -1)),
     ultimaActualizacionDespacho(),
   ]);
+  // Buseta del recobro (la guardada o la de su viaje en GEMA) y flota de las
+  // busetas en juego: la lista marca a cuáles se puede cargar.
+  const origen = (f: FilaBandeja) => f.vehiculoCodigo?.trim() || datosViaje.get(f.numero)?.codigo || null;
+  const conCargueFilas = conDias.filter(conCargue);
+  const flota = await getFlotaBuses(conCargueFilas.flatMap((f) => [
+    origen(f), ...(viajes.get(`${ced(f)}|${hoy}`) ?? []).map((v) => v.codigo), ultimos.get(ced(f))?.codigo,
+  ]));
   filas = filas.map((f) => {
     const dias = f.conductorCedula ? diasParaViajes(f, hoy) : [];
     if (!dias.length) return f;
     const c = ced(f);
     const viajesHoy = viajes.get(`${c}|${hoy}`) ?? [];
+    const ultimoViaje = viajesHoy.length ? null : ultimos.get(c) ?? null;
+    const codigos = [origen(f), ...viajesHoy.map((v) => v.codigo), ultimoViaje?.codigo];
     return {
       ...f,
       viajesDelDia: Object.fromEntries(dias.map((d) => [d, viajes.get(`${c}|${d}`)?.length ?? 0])),
-      ...(conCargue(f) ? { viajesHoy, ultimoViaje: viajesHoy.length ? null : ultimos.get(c) ?? null, despachoAt } : {}),
+      ...(conCargue(f) ? {
+        viajesHoy, ultimoViaje, despachoAt, busRecobro: origen(f),
+        flotaBuses: Object.fromEntries(codigos.flatMap((k) => (k && flota.has(k) ? [[k, flota.get(k)!]] : []))),
+      } : {}),
     };
   });
 

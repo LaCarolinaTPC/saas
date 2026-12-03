@@ -8,7 +8,9 @@ import {
   CAMPO_CORRECCION_LABEL, CONCEPTOS_LIQUIDACION, ESTADOS_CAJERO, registraPago, RESULTADO_REVISION_LABEL, tarifaDelDia,
   type CampoCorreccion, type ConceptoLiquidacion, type ResultadoCatalogo, type RolRecobros,
 } from "@/lib/tesoreria/recobros";
-import { busesDelDia, type CorreccionVista, type FilaBandeja, type ViajeConductor } from "@/lib/tesoreria/recobros-vista";
+import {
+  busesDelDia, destinoCargue, REGLA_CARGUE_LABEL, type CorreccionVista, type FilaBandeja, type FlotaBus, type ViajeConductor,
+} from "@/lib/tesoreria/recobros-vista";
 import {
   cerrarLiquidacionRecobro, decidirCorreccionRecobro, decidirIncobrableRecobro, decidirSubgerenciaRecobro,
   marcarLiquidacionRecobro, reabrirIncobrableRecobro, registrarCargueOtroViaje, registrarGestionRecobro, solicitarCorreccionRecobro,
@@ -85,7 +87,7 @@ export function AccionesRecobro({ f, acciones, catalogo, retirado, hoy }: {
           {acciones.directora ? " Páselo a liquidación definitiva abajo." : " La directora de Tesorería debe pasarlo a liquidación definitiva."}
         </p>
       )}
-      {acciones.caja && porCobrar && e.estado !== "incobrable_por_autorizar" && f.gemaAbono == null && <CargueOtroViaje f={f} hoy={hoy} />}
+      {acciones.caja && porCobrar && e.estado !== "incobrable_por_autorizar" && f.gemaAbono == null && !retirado && <CargueOtroViaje f={f} hoy={hoy} />}
       {acciones.caja && porCobrar && e.estado !== "incobrable_por_autorizar" && <GestionDeHoy f={f} catalogo={catalogo} hoy={hoy} />}
       {acciones.operativo && e.estado === "plazo_vencido" && <InstruccionOperativo f={f} />}
       {acciones.subgerencia && e.estado === "decide_subgerencia" && <DecisionSubgerencia f={f} />}
@@ -178,6 +180,10 @@ function CargueOtroViaje({ f, hoy }: { f: FilaBandeja; hoy: string }) {
         Este recobro no tiene abono en GEMA. Cuando lo cargue a otro viaje del conductor en GEMA, elija ese viaje en la lista:
         la fecha y el número del viaje (despacho) se llenan solos. El recobro queda cerrado.
       </p>
+      <p className="text-xs text-gray-600">
+        Se carga en la misma buseta del recobro si ese día el conductor trabajó en ella; si no, en otra buseta del mismo
+        afiliado o, si la del recobro es de la empresa, en otra de la empresa.
+      </p>
       <label className={`${etiqueta} max-w-[12rem]`}>Ver viajes del día
         <input type="date" value={dia} min={f.fechaViaje} max={hoy}
           onChange={(ev) => { if (ev.target.value) setDia(ev.target.value); }} className={input} />
@@ -219,6 +225,8 @@ const horaBogota = (iso: string) => {
   return Number.isNaN(t) ? "—" : fmtHora.format(t);
 };
 
+const peso = (r: ReturnType<typeof destinoCargue>) => (!r.ok ? 2 : r.regla === "mismo_bus" ? 0 : 1);
+
 const textoBus = (codigo: string | null, placa: string | null) =>
   `${codigo ? `buseta ${codigo}` : "buseta sin número"}${placa ? ` (placa ${placa})` : ""}`;
 
@@ -232,6 +240,8 @@ function ViajesDelConductor({ f, hoy, fecha, elegido, onElegir }: {
 }) {
   const router = useRouter();
   const [otros, setOtros] = useState<Record<string, { viajes?: ViajeConductor[]; error?: string }>>({});
+  // Flota de las busetas que trajeron las consultas de otros días o el botón.
+  const [flotaExtra, setFlotaExtra] = useState<Record<string, FlotaBus>>({});
   const [traidoAt, setTraidoAt] = useState<string | null>(null);
   const [actualizando, startActualizar] = useTransition();
   const esHoy = fecha === hoy;
@@ -240,6 +250,7 @@ function ViajesDelConductor({ f, hoy, fecha, elegido, onElegir }: {
     const r = await actualizarViajesConductor(f.id, fecha);
     if (!r.ok) { toast.error(r.error ?? "No se pudo actualizar."); return; }
     setOtros((o) => ({ ...o, [fecha]: { viajes: r.viajes ?? [] } }));
+    setFlotaExtra((x) => ({ ...x, ...r.flota }));
     if (r.actualizadoAt) setTraidoAt(r.actualizadoAt);
     toast.success(r.mensaje ?? "Viajes actualizados.");
     router.refresh();
@@ -248,7 +259,9 @@ function ViajesDelConductor({ f, hoy, fecha, elegido, onElegir }: {
     if (!pedir) return;
     let vivo = true;
     viajesConductorDelDia(f.id, fecha).then((r) => {
-      if (vivo) setOtros((o) => ({ ...o, [fecha]: r.ok ? { viajes: r.viajes ?? [] } : { error: r.error } }));
+      if (!vivo) return;
+      setOtros((o) => ({ ...o, [fecha]: r.ok ? { viajes: r.viajes ?? [] } : { error: r.error } }));
+      if (r.flota) setFlotaExtra((x) => ({ ...x, ...r.flota }));
     });
     return () => { vivo = false; };
   }, [pedir, f.id, fecha]);
@@ -261,9 +274,23 @@ function ViajesDelConductor({ f, hoy, fecha, elegido, onElegir }: {
   const error = viajes ? null : otros[fecha]?.error;
   const buses = viajes ? busesDelDia(viajes) : [];
   const cuando = esHoy ? "Hoy" : `El ${fecha}`;
+  // Regla del cargue por viaje: la misma que exige el servidor (`destinoCargue`).
+  const flota = { ...f.flotaBuses, ...flotaExtra };
+  const origen = f.busRecobro ?? f.vehiculoCodigo;
+  const enMismoBus = !!origen && !!viajes?.some((v) => v.codigo?.trim() === origen.trim());
+  const reglaDe = (v: ViajeConductor) => destinoCargue({ origen, destino: v.codigo, flota, enMismoBus });
+  const flotaOrigen = origen ? flota[origen.trim()]?.flota : null;
+  // Primero los de la buseta del recobro, luego los permitidos, al final los que no.
+  const lista = viajes ? [...viajes].sort((a, b) => peso(reglaDe(a)) - peso(reglaDe(b))) : [];
+  const primera = lista.length ? reglaDe(lista[0]) : null;
+  const sinPermitidos = primera && !primera.ok ? primera : null;
 
   return (
     <div className="space-y-1.5 rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs">
+      <p className="text-gray-700">
+        Recobro de la {textoBus(origen ?? null, null)}
+        {flotaOrigen ? ` · ${flotaOrigen === "EMPRESA" ? "de la empresa" : "de afiliado"}` : " · sin flota en el maestro de vehículos"}
+      </p>
       <div className="flex flex-wrap items-center justify-between gap-2 text-gray-500">
         <span>Despacho de GEMA{actualizadoAt ? ` · actualizado ${horaBogota(actualizadoAt)}` : ""}</span>
         <button type="button" onClick={actualizar} disabled={actualizando}
@@ -290,20 +317,26 @@ function ViajesDelConductor({ f, hoy, fecha, elegido, onElegir }: {
           )}
         </p>
       )}
-      {!!viajes?.length && (
+      {!!lista.length && (
         <div className="flex flex-wrap gap-1.5">
-          {viajes.map((v) => {
+          {lista.map((v) => {
             const sel = elegido === String(v.numero) && fecha === v.fecha;
+            const r = reglaDe(v);
             return (
-              <button key={v.numero} type="button" onClick={() => onElegir(v)} title={v.ruta ?? undefined}
-                className={`rounded-md border px-2 py-1 text-left ${sel ? "border-[#4F46E5] bg-[#EEF2FF] text-[#3730A3]" : "border-[#E2E8F0] bg-white text-gray-700 hover:bg-[#F8FAFC]"}`}>
-                Viaje {v.viaje ?? "—"}{v.hora ? ` · ${v.hora}` : ""}{buses.length > 1 && v.codigo ? ` · ${v.codigo}` : ""} · n.º {v.numero}
+              <button key={v.numero} type="button" onClick={() => onElegir(v)} disabled={!r.ok}
+                title={r.ok ? v.ruta ?? undefined : r.motivo}
+                className={`rounded-md border px-2 py-1 text-left disabled:cursor-not-allowed disabled:bg-[#F1F5F9] disabled:text-gray-400 ${sel ? "border-[#4F46E5] bg-[#EEF2FF] text-[#3730A3]" : "border-[#E2E8F0] bg-white text-gray-700 hover:bg-[#F8FAFC]"}`}>
+                Viaje {v.viaje ?? "—"}{v.hora ? ` · ${v.hora}` : ""}{v.codigo ? ` · ${v.codigo}` : ""} · n.º {v.numero}
+                <span className={`ml-1.5 rounded px-1 text-[10px] font-medium ${r.ok ? "bg-emerald-100 text-emerald-800" : "bg-gray-200 text-gray-500"}`}>
+                  {r.ok ? REGLA_CARGUE_LABEL[r.regla] : "no permitido"}
+                </span>
               </button>
             );
           })}
         </div>
       )}
-      {!!viajes?.length && <p className="text-gray-500">Toque un viaje para llenar la fecha y el n.º de despacho.</p>}
+      {sinPermitidos && <p className="text-amber-800">Ninguno de estos viajes cumple la regla. {sinPermitidos.motivo}</p>}
+      {!!lista.length && !sinPermitidos && <p className="text-gray-500">Toque un viaje permitido para llenar la fecha y el n.º de despacho.</p>}
     </div>
   );
 }
