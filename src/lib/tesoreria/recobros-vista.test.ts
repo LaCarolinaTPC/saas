@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { RolRecobros } from "./recobros";
 import {
-  avisosRecobros, enAlcanceRecobros, enRango, esClaveAviso, esDeCajero, estadoCaja, notaCaja, filaBandeja, indicadoresControlCaja,
+  avisosRecobros, busesDelDia, enAlcanceRecobros, ordenarViajes, enRango, esClaveAviso, esDeCajero, estadoCaja, notaCaja, filaBandeja, indicadoresControlCaja,
   pasaAviso, totalAvisos, pasaBusqueda, pasaFiltroRapido, rangoPeriodo,
-  type GestionVista, type SolicitudVista,
+  type GestionVista, type SolicitudVista, type ViajeConductor,
 } from "./recobros-vista";
 
 // Datos de prueba sin personas.
@@ -313,4 +313,29 @@ test("cierre manual: cerrado sin cobro, fuera de Caja y con su texto", () => {
   assert.equal(f.semaforo, "gris");
   assert.equal(estadoCaja(f), null);
   assert.deepEqual(f.diasSinRegistro, []);
+});
+
+// ── Cargado a otro viaje: buseta y viajes del conductor ─────────────────────
+
+const vj = (p: Partial<ViajeConductor>): ViajeConductor => ({
+  numero: 1, fecha: "2026-12-03", codigo: "1024", placa: "TST001", viaje: 1, hora: "05:00", ruta: "D - 6", ...p,
+});
+
+test("ordenarViajes: por fecha y hora; sin hora al final del día", () => {
+  const r = ordenarViajes([
+    vj({ numero: 3, hora: null }), vj({ numero: 2, hora: "09:40" }), vj({ numero: 1, hora: "05:10" }), vj({ numero: 9, fecha: "2026-12-02", hora: "15:00" }),
+  ]);
+  assert.deepEqual(r.map((v) => v.numero), [9, 1, 2, 3]);
+});
+
+test("busesDelDia: agrupa por buseta en el orden de uso y cuenta viajes", () => {
+  const r = busesDelDia([
+    vj({ numero: 4, codigo: "1030", placa: "TST030", hora: "11:00" }),
+    vj({ numero: 1, hora: "05:00" }), vj({ numero: 2, hora: "07:00" }),
+  ]);
+  assert.deepEqual(r, [
+    { codigo: "1024", placa: "TST001", viajes: 2 },
+    { codigo: "1030", placa: "TST030", viajes: 1 },
+  ]);
+  assert.deepEqual(busesDelDia([]), []);
 });

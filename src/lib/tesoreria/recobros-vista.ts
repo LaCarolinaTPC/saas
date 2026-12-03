@@ -131,6 +131,48 @@ export interface FilaBandeja extends FilaRecobro {
    * a trabajar» y para hoy si está por cobrar. Lo agrega la página.
    */
   viajesDelDia?: Record<string, number>;
+  /**
+   * Viajes de hoy del conductor en GEMA, para «Cargado a otro viaje» (solo
+   * por cobrar sin abono). Lo agrega la página.
+   */
+  viajesHoy?: ViajeConductor[];
+  /** Si hoy no tiene viajes: el último que hizo en los días anteriores. */
+  ultimoViaje?: ViajeConductor | null;
+}
+
+/** Un viaje del conductor que salió a rodar en GEMA (`historico_despacho`). */
+export interface ViajeConductor {
+  /** N.º de despacho: el que se registra en el cargue. */
+  numero: number;
+  fecha: string;
+  /** N.º interno de la buseta. */
+  codigo: string | null;
+  placa: string | null;
+  /** Orden del viaje en el día. */
+  viaje: number | null;
+  hora: string | null;
+  ruta: string | null;
+}
+
+/** Busetas en que trabajó el conductor ese día, en el orden en que las usó, con cuántos viajes. */
+export function busesDelDia(viajes: readonly ViajeConductor[]): { codigo: string | null; placa: string | null; viajes: number }[] {
+  const out = new Map<string, { codigo: string | null; placa: string | null; viajes: number }>();
+  for (const v of ordenarViajes(viajes)) {
+    const k = v.codigo ?? v.placa ?? "—";
+    const b = out.get(k) ?? { codigo: v.codigo, placa: v.placa, viajes: 0 };
+    b.viajes += 1;
+    b.placa ??= v.placa;
+    out.set(k, b);
+  }
+  return [...out.values()];
+}
+
+/** Viajes por fecha y hora de despacho (los sin hora, al final del día). */
+export function ordenarViajes(viajes: readonly ViajeConductor[]): ViajeConductor[] {
+  return [...viajes].sort((a, b) =>
+    a.fecha !== b.fecha ? a.fecha.localeCompare(b.fecha)
+      : (a.hora ?? "99") !== (b.hora ?? "99") ? (a.hora ?? "99").localeCompare(b.hora ?? "99")
+        : (a.viaje ?? 0) - (b.viaje ?? 0) || a.numero - b.numero);
 }
 
 /** Días cuyo despacho del conductor hay que mirar: los de «No vino» y hoy si está por cobrar. */

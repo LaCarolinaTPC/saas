@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -8,11 +8,11 @@ import {
   CAMPO_CORRECCION_LABEL, CONCEPTOS_LIQUIDACION, ESTADOS_CAJERO, registraPago, RESULTADO_REVISION_LABEL, tarifaDelDia,
   type CampoCorreccion, type ConceptoLiquidacion, type ResultadoCatalogo, type RolRecobros,
 } from "@/lib/tesoreria/recobros";
-import type { CorreccionVista, FilaBandeja } from "@/lib/tesoreria/recobros-vista";
+import { busesDelDia, type CorreccionVista, type FilaBandeja, type ViajeConductor } from "@/lib/tesoreria/recobros-vista";
 import {
   cerrarLiquidacionRecobro, decidirCorreccionRecobro, decidirIncobrableRecobro, decidirSubgerenciaRecobro,
   marcarLiquidacionRecobro, reabrirIncobrableRecobro, registrarCargueOtroViaje, registrarGestionRecobro, solicitarCorreccionRecobro,
-  solicitarIncobrableRecobro,
+  solicitarIncobrableRecobro, viajesConductorDelDia,
 } from "./actions";
 
 const nf = new Intl.NumberFormat("es-CO");
@@ -173,6 +173,8 @@ function CargueOtroViaje({ f, hoy }: { f: FilaBandeja; hoy: string }) {
         Este recobro no tiene abono en GEMA. Cuando lo cargue a otro viaje del conductor, registre la fecha y el número del viaje
         (despacho) en GEMA. El recobro queda cerrado.
       </p>
+      <ViajesDelConductor f={f} hoy={hoy} fecha={fecha || hoy} elegido={viaje}
+        onElegir={(v) => { setFecha(v.fecha); setViaje(String(v.numero)); }} />
       <div className="grid grid-cols-2 gap-2">
         <label className={etiqueta}>Fecha del viaje
           <input type="date" value={fecha} min={f.fechaViaje} max={hoy} onChange={(ev) => setFecha(ev.target.value)} className={input} />
@@ -193,6 +195,73 @@ function CargueOtroViaje({ f, hoy }: { f: FilaBandeja; hoy: string }) {
         fecha, viaje: entero(viaje), timbradas: sinValor ? entero(timbradas) : null, observacion: obs || null,
       }), () => { setFecha(""); setViaje(""); setTimbradas(""); setObs(""); })}>Registrar cargue</Boton>
     </Bloque>
+  );
+}
+
+const textoBus = (codigo: string | null, placa: string | null) =>
+  `${codigo ? `buseta ${codigo}` : "buseta sin número"}${placa ? ` (placa ${placa})` : ""}`;
+
+/**
+ * En qué buseta trabaja el conductor (despacho de GEMA) y sus viajes del día
+ * elegido: al tocar uno se llenan la fecha y el n.º de despacho. Los de hoy
+ * llegan con la página; los de otro día se piden al servidor una vez.
+ */
+function ViajesDelConductor({ f, hoy, fecha, elegido, onElegir }: {
+  f: FilaBandeja; hoy: string; fecha: string; elegido: string; onElegir: (v: ViajeConductor) => void;
+}) {
+  const [otros, setOtros] = useState<Record<string, { viajes?: ViajeConductor[]; error?: string }>>({});
+  const esHoy = fecha === hoy;
+  const pedir = !esHoy && !!f.conductorCedula && !(fecha in otros);
+  useEffect(() => {
+    if (!pedir) return;
+    let vivo = true;
+    viajesConductorDelDia(f.id, fecha).then((r) => {
+      if (vivo) setOtros((o) => ({ ...o, [fecha]: r.ok ? { viajes: r.viajes ?? [] } : { error: r.error } }));
+    });
+    return () => { vivo = false; };
+  }, [pedir, f.id, fecha]);
+
+  if (!f.conductorCedula) return <p className="text-xs text-gray-500">El recobro no tiene conductor identificado.</p>;
+  const viajes = esHoy ? f.viajesHoy ?? [] : otros[fecha]?.viajes;
+  const error = esHoy ? null : otros[fecha]?.error;
+  const buses = viajes ? busesDelDia(viajes) : [];
+  const cuando = esHoy ? "Hoy" : `El ${fecha}`;
+
+  return (
+    <div className="space-y-1.5 rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs">
+      {viajes == null ? (
+        error ? <p className="text-red-700">{error}</p>
+          : <p className="flex items-center gap-1.5 text-gray-500"><Loader2 className="h-3.5 w-3.5 animate-spin" />Consultando el despacho de GEMA…</p>
+      ) : buses.length ? (
+        <p className="font-medium text-gray-800">
+          {cuando} {esHoy ? "trabaja" : "trabajó"} en {buses.map((b, i) => (
+            <span key={`${b.codigo}-${i}`}>{i > 0 ? (i === buses.length - 1 ? " y " : ", ") : ""}
+              la {textoBus(b.codigo, b.placa)} · {b.viajes} {b.viajes === 1 ? "viaje" : "viajes"}</span>
+          ))}
+        </p>
+      ) : (
+        <p className="text-gray-600">
+          {esHoy ? "En GEMA el conductor no tiene viajes hoy, hasta ahora." : `En GEMA el conductor no tuvo viajes el ${fecha}.`}
+          {esHoy && f.ultimoViaje && (
+            <> Último viaje: {textoBus(f.ultimoViaje.codigo, f.ultimoViaje.placa)} el {f.ultimoViaje.fecha}.</>
+          )}
+        </p>
+      )}
+      {!!viajes?.length && (
+        <div className="flex flex-wrap gap-1.5">
+          {viajes.map((v) => {
+            const sel = elegido === String(v.numero) && fecha === v.fecha;
+            return (
+              <button key={v.numero} type="button" onClick={() => onElegir(v)} title={v.ruta ?? undefined}
+                className={`rounded-md border px-2 py-1 text-left ${sel ? "border-[#4F46E5] bg-[#EEF2FF] text-[#3730A3]" : "border-[#E2E8F0] bg-white text-gray-700 hover:bg-[#F8FAFC]"}`}>
+                Viaje {v.viaje ?? "—"}{v.hora ? ` · ${v.hora}` : ""}{buses.length > 1 && v.codigo ? ` · ${v.codigo}` : ""} · n.º {v.numero}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {!!viajes?.length && <p className="text-gray-500">Toque un viaje para llenar la fecha y el n.º de despacho.</p>}
+    </div>
   );
 }
 
