@@ -10,6 +10,7 @@ import { ESTADOS_CAJERO } from "@/lib/tesoreria/recobros";
 import { avisosRecobros, diasParaViajes, enAlcanceRecobros, esClaveAviso, esDeCajero, filaBandeja, type FilaBandeja } from "@/lib/tesoreria/recobros-vista";
 import { rolAvisosRecobros, rolRecobros } from "@/lib/tesoreria/recobros-acceso";
 import { refrescarRecobrosDelDia } from "@/lib/gema/recobros-al-dia";
+import { ultimaActualizacionDespacho } from "@/lib/gema/despacho-al-dia";
 import { RecobrosClient } from "./recobros-client";
 
 export const dynamic = "force-dynamic";
@@ -66,7 +67,10 @@ export default async function RecobrosPage({
   // conductor, o la última en que trabajó en la semana si hoy no tiene viajes.
   const conCargue = (f: FilaBandeja) => ESTADOS_CAJERO.has(f.estado.estado) && f.gemaAbono == null;
   const sinViajesHoy = conDias.filter((f) => conCargue(f) && !viajes.get(`${ced(f)}|${hoy}`)?.length).map(ced);
-  const ultimos = await getUltimoViajeConductores(sinViajesHoy, sumarDias(hoy, -7), sumarDias(hoy, -1));
+  const [ultimos, despachoAt] = await Promise.all([
+    getUltimoViajeConductores(sinViajesHoy, sumarDias(hoy, -7), sumarDias(hoy, -1)),
+    ultimaActualizacionDespacho(),
+  ]);
   filas = filas.map((f) => {
     const dias = f.conductorCedula ? diasParaViajes(f, hoy) : [];
     if (!dias.length) return f;
@@ -75,7 +79,7 @@ export default async function RecobrosPage({
     return {
       ...f,
       viajesDelDia: Object.fromEntries(dias.map((d) => [d, viajes.get(`${c}|${d}`)?.length ?? 0])),
-      ...(conCargue(f) ? { viajesHoy, ultimoViaje: viajesHoy.length ? null : ultimos.get(c) ?? null } : {}),
+      ...(conCargue(f) ? { viajesHoy, ultimoViaje: viajesHoy.length ? null : ultimos.get(c) ?? null, despachoAt } : {}),
     };
   });
 

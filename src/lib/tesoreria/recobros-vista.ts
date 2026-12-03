@@ -138,6 +138,8 @@ export interface FilaBandeja extends FilaRecobro {
   viajesHoy?: ViajeConductor[];
   /** Si hoy no tiene viajes: el último que hizo en los días anteriores. */
   ultimoViaje?: ViajeConductor | null;
+  /** Cuándo se trajo el despacho de GEMA del que salen `viajesHoy`. */
+  despachoAt?: string | null;
 }
 
 /** Un viaje del conductor que salió a rodar en GEMA (`historico_despacho`). */

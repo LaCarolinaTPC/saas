@@ -8,6 +8,8 @@ import { hoyBogota } from "@/lib/operativo/constants";
 import { getEventosSolicitud, type EventoSolicitud } from "@/lib/tesoreria/recobros-camaras-data";
 import { rolRecobros } from "@/lib/tesoreria/recobros-acceso";
 import { refrescarRecobrosDelDia, type RefrescoRecobros } from "@/lib/gema/recobros-al-dia";
+import { refrescarDespachoDelDia } from "@/lib/gema/despacho-al-dia";
+import { sumarDias as sumarDiasIso } from "@/lib/tesoreria/calendario-pago";
 import {
   aplicarCorreccion, CONCEPTOS_LIQUIDACION, estadoRecobro, fechaBogota, motivoNoPermitido, saldoRecobro,
   validarCargueOtroViaje, validarCierreLiquidacion, validarCorreccion, validarDecisionSubgerencia, validarGestion,
@@ -146,6 +148,43 @@ export async function obtenerEventosRecobro(id: string): Promise<{ ok: boolean; 
     if (!rolRecobros(perms).ve) return { ok: false, error: "No tienes acceso a los recobros." };
     if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, error: "Recobro no válido." };
     return { ok: true, eventos: await getEventosSolicitud(id) };
+  } catch (e) {
+    return falla(e);
+  }
+}
+
+/**
+ * «Actualizar viajes» de «Cargado a otro viaje»: trae ya el despacho de hoy
+ * y ayer desde GEMA (sin esperar los 15 minutos) y devuelve los viajes del
+ * conductor en la fecha elegida. Solo el despacho: el cron completo trae 45
+ * días de todas las tablas y no cabe en una petición. Días más viejos no se
+ * piden a GEMA (ya no cambian; los trajo el cron): solo se vuelven a leer.
+ */
+export async function actualizarViajesConductor(id: string, fecha: string): Promise<{
+  ok: boolean; error?: string; mensaje?: string; viajes?: ViajeConductor[]; actualizadoAt?: string | null;
+}> {
+  try {
+    const ctx = await contexto(id);
+    await exigirRol("gestionar", ctx);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha > ctx.hoy || fecha < ctx.sol.fechaViaje) {
+      return { ok: false, error: "Fecha no válida para el cargue." };
+    }
+    const refresco = await refrescarDespachoDelDia(ctx.hoy, ctx.hoy, { forzar: true });
+    if (refresco.error) return { ok: false, error: `No se pudo traer el despacho de GEMA: ${refresco.error}` };
+    if (refresco.motivo === "lo está trayendo otro") {
+      return { ok: false, error: "Se está actualizando el despacho desde otra pantalla. Intente en unos segundos." };
+    }
+    const ced = await cedulaConductor(ctx);
+    const viajes = ced ? (await getViajesConductorPorDia([{ cedula: ced, fecha }])).get(`${ced}|${fecha}`) : [];
+    if (!viajes) return { ok: false, error: "Se actualizó GEMA, pero no se pudieron leer los viajes." };
+    revalidatePath(RUTA);
+    const reciente = fecha >= sumarDiasIso(ctx.hoy, -1);
+    return {
+      ok: true,
+      viajes,
+      actualizadoAt: refresco.actualizadoAt,
+      mensaje: reciente ? "Viajes actualizados desde GEMA." : "Viajes leídos de nuevo (los días anteriores a ayer ya no cambian en GEMA).",
+    };
   } catch (e) {
     return falla(e);
   }

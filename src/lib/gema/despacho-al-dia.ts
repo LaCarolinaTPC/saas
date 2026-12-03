@@ -97,6 +97,16 @@ function menosDias(fecha: string, dias: number): string {
   return new Date(t - dias * 86_400_000).toISOString().slice(0, 10);
 }
 
+/** Cuándo se trajo el despacho de GEMA por última vez (cron o refresco del día). */
+export async function ultimaActualizacionDespacho(): Promise<string | null> {
+  const { data } = await createAdminClient()
+    .from("gema_sync_state")
+    .select("last_run_at")
+    .eq("dataset", "historico_despacho")
+    .maybeSingle();
+  return (data?.last_run_at as string | null) ?? null;
+}
+
 /**
  * Trae de GEMA `historico_despacho` del día si el dato está viejo.
  *
