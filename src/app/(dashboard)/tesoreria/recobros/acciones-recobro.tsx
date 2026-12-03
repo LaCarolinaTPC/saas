@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 import {
   CAMPO_CORRECCION_LABEL, CONCEPTOS_LIQUIDACION, ESTADOS_CAJERO, registraPago, RESULTADO_REVISION_LABEL, tarifaDelDia,
   type CampoCorreccion, type ConceptoLiquidacion, type ResultadoCatalogo, type RolRecobros,
@@ -12,7 +12,7 @@ import { busesDelDia, type CorreccionVista, type FilaBandeja, type ViajeConducto
 import {
   cerrarLiquidacionRecobro, decidirCorreccionRecobro, decidirIncobrableRecobro, decidirSubgerenciaRecobro,
   marcarLiquidacionRecobro, reabrirIncobrableRecobro, registrarCargueOtroViaje, registrarGestionRecobro, solicitarCorreccionRecobro,
-  solicitarIncobrableRecobro, viajesConductorDelDia,
+  actualizarViajesConductor, solicitarIncobrableRecobro, viajesConductorDelDia,
 } from "./actions";
 
 const nf = new Intl.NumberFormat("es-CO");
@@ -158,31 +158,46 @@ function GestionDeHoy({ f, catalogo, hoy }: { f: FilaBandeja; catalogo: Resultad
 
 /**
  * Sin abono en GEMA (reporte de cartulina): el recobro se cobra cargándolo a
- * otro viaje en un día posterior. El cajero registra la fecha y el viaje.
+ * otro viaje en un día posterior. El cajero elige el viaje en la lista del
+ * despacho de GEMA; la fecha y el n.º de despacho no se escriben a mano.
  */
 function CargueOtroViaje({ f, hoy }: { f: FilaBandeja; hoy: string }) {
   const { ocupado, correr } = useAccion();
-  const [fecha, setFecha] = useState("");
-  const [viaje, setViaje] = useState("");
+  // Día cuyos viajes se listan (solo consulta) y viaje elegido de esa lista.
+  const [dia, setDia] = useState(hoy);
+  const [elegido, setElegido] = useState<ViajeConductor | null>(null);
   const [timbradas, setTimbradas] = useState("");
   const [obs, setObs] = useState("");
   const sinValor = f.saldo <= 0;
+  const fecha = elegido?.fecha ?? "";
+  const viaje = elegido ? String(elegido.numero) : "";
+  const soloLectura = `${input} cursor-not-allowed bg-[#F1F5F9] text-gray-700`;
   return (
     <Bloque titulo="Cargado a otro viaje" tono="alerta">
       <p className="text-xs text-gray-600">
-        Este recobro no tiene abono en GEMA. Cuando lo cargue a otro viaje del conductor, registre la fecha y el número del viaje
-        (despacho) en GEMA. El recobro queda cerrado.
+        Este recobro no tiene abono en GEMA. Cuando lo cargue a otro viaje del conductor en GEMA, elija ese viaje en la lista:
+        la fecha y el número del viaje (despacho) se llenan solos. El recobro queda cerrado.
       </p>
-      <ViajesDelConductor f={f} hoy={hoy} fecha={fecha || hoy} elegido={viaje}
-        onElegir={(v) => { setFecha(v.fecha); setViaje(String(v.numero)); }} />
+      <label className={`${etiqueta} max-w-[12rem]`}>Ver viajes del día
+        <input type="date" value={dia} min={f.fechaViaje} max={hoy}
+          onChange={(ev) => { if (ev.target.value) setDia(ev.target.value); }} className={input} />
+      </label>
+      <ViajesDelConductor f={f} hoy={hoy} fecha={dia} elegido={viaje} onElegir={setElegido} />
       <div className="grid grid-cols-2 gap-2">
         <label className={etiqueta}>Fecha del viaje
-          <input type="date" value={fecha} min={f.fechaViaje} max={hoy} onChange={(ev) => setFecha(ev.target.value)} className={input} />
+          <input type="date" value={fecha} readOnly tabIndex={-1} aria-readonly className={soloLectura} />
         </label>
         <label className={etiqueta}>N.º de viaje (despacho)
-          <input type="number" inputMode="numeric" min={1} value={viaje} onChange={(ev) => setViaje(ev.target.value)} className={input} />
+          <input value={viaje} readOnly tabIndex={-1} aria-readonly placeholder="Elija un viaje" className={soloLectura} />
         </label>
       </div>
+      {elegido && (
+        <p className="text-xs text-gray-600">
+          Viaje {elegido.viaje ?? "—"}{elegido.hora ? ` de las ${elegido.hora}` : ""} en la {textoBus(elegido.codigo, elegido.placa)}
+          {elegido.ruta ? ` · ${elegido.ruta}` : ""}.{" "}
+          <button type="button" onClick={() => setElegido(null)} className="font-medium text-[#4F46E5] hover:underline">Quitar</button>
+        </p>
+      )}
       {sinValor ? (
         <label className={etiqueta}>Timbradas cargadas (el recobro no tiene valor)
           <input type="number" inputMode="numeric" min={1} max={500} value={timbradas} onChange={(ev) => setTimbradas(ev.target.value)} className={input} />
@@ -193,10 +208,16 @@ function CargueOtroViaje({ f, hoy }: { f: FilaBandeja; hoy: string }) {
       <textarea value={obs} onChange={(ev) => setObs(ev.target.value)} maxLength={500} rows={2} className={input} placeholder="Observación (opcional)" />
       <Boton ocupado={ocupado} disabled={!fecha || !viaje || (sinValor && !timbradas)} onClick={() => correr(() => registrarCargueOtroViaje(f.id, {
         fecha, viaje: entero(viaje), timbradas: sinValor ? entero(timbradas) : null, observacion: obs || null,
-      }), () => { setFecha(""); setViaje(""); setTimbradas(""); setObs(""); })}>Registrar cargue</Boton>
+      }), () => { setElegido(null); setTimbradas(""); setObs(""); })}>Registrar cargue</Boton>
     </Bloque>
   );
 }
+
+const fmtHora = new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", hour: "numeric", minute: "2-digit", day: "numeric", month: "short" });
+const horaBogota = (iso: string) => {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? "—" : fmtHora.format(t);
+};
 
 const textoBus = (codigo: string | null, placa: string | null) =>
   `${codigo ? `buseta ${codigo}` : "buseta sin número"}${placa ? ` (placa ${placa})` : ""}`;
@@ -209,9 +230,20 @@ const textoBus = (codigo: string | null, placa: string | null) =>
 function ViajesDelConductor({ f, hoy, fecha, elegido, onElegir }: {
   f: FilaBandeja; hoy: string; fecha: string; elegido: string; onElegir: (v: ViajeConductor) => void;
 }) {
+  const router = useRouter();
   const [otros, setOtros] = useState<Record<string, { viajes?: ViajeConductor[]; error?: string }>>({});
+  const [traidoAt, setTraidoAt] = useState<string | null>(null);
+  const [actualizando, startActualizar] = useTransition();
   const esHoy = fecha === hoy;
   const pedir = !esHoy && !!f.conductorCedula && !(fecha in otros);
+  const actualizar = () => startActualizar(async () => {
+    const r = await actualizarViajesConductor(f.id, fecha);
+    if (!r.ok) { toast.error(r.error ?? "No se pudo actualizar."); return; }
+    setOtros((o) => ({ ...o, [fecha]: { viajes: r.viajes ?? [] } }));
+    if (r.actualizadoAt) setTraidoAt(r.actualizadoAt);
+    toast.success(r.mensaje ?? "Viajes actualizados.");
+    router.refresh();
+  });
   useEffect(() => {
     if (!pedir) return;
     let vivo = true;
@@ -222,13 +254,24 @@ function ViajesDelConductor({ f, hoy, fecha, elegido, onElegir }: {
   }, [pedir, f.id, fecha]);
 
   if (!f.conductorCedula) return <p className="text-xs text-gray-500">El recobro no tiene conductor identificado.</p>;
-  const viajes = esHoy ? f.viajesHoy ?? [] : otros[fecha]?.viajes;
-  const error = esHoy ? null : otros[fecha]?.error;
+  // La hora más reciente entre la de la página y la del botón (ISO: se comparan como texto).
+  const actualizadoAt = [traidoAt, f.despachoAt ?? null].filter((x): x is string => !!x).sort().at(-1) ?? null;
+  // Lo actualizado con el botón manda sobre lo que trajo la página.
+  const viajes = otros[fecha]?.viajes ?? (esHoy ? f.viajesHoy ?? [] : undefined);
+  const error = viajes ? null : otros[fecha]?.error;
   const buses = viajes ? busesDelDia(viajes) : [];
   const cuando = esHoy ? "Hoy" : `El ${fecha}`;
 
   return (
     <div className="space-y-1.5 rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-gray-500">
+        <span>Despacho de GEMA{actualizadoAt ? ` · actualizado ${horaBogota(actualizadoAt)}` : ""}</span>
+        <button type="button" onClick={actualizar} disabled={actualizando}
+          className="inline-flex items-center gap-1 rounded-md border border-[#E2E8F0] bg-white px-2 py-0.5 font-medium text-gray-700 hover:bg-[#F8FAFC] disabled:opacity-50">
+          {actualizando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+          {actualizando ? "Trayendo de GEMA…" : "Actualizar viajes"}
+        </button>
+      </div>
       {viajes == null ? (
         error ? <p className="text-red-700">{error}</p>
           : <p className="flex items-center gap-1.5 text-gray-500"><Loader2 className="h-3.5 w-3.5 animate-spin" />Consultando el despacho de GEMA…</p>
