@@ -674,7 +674,12 @@ function TablaViajes({
     },
     {
       clave: "revisado", titulo: "Revisado", tipo: "lista",
-      valor: (f) => (marcas.has(f.numero) ? "Sí" : requiereRevision(f) ? "Pendiente" : "No aplica"),
+      // El filtro lista cada concepto (resultado) además de «Sí» para el check simple.
+      valor: (f) => {
+        const m = marcas.get(f.numero);
+        if (m) return m.resultado || "Sí";
+        return requiereRevision(f) ? "Pendiente" : "No aplica";
+      },
       render: (f) => {
         const m = marcas.get(f.numero);
         if (m) return <span className="text-emerald-700" title={m.nota ?? ""}>{m.resultado ? m.resultado.split(" ")[0] : "Sí"}</span>;
