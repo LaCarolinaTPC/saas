@@ -4,7 +4,47 @@
  * para que la pantalla lo diga en vez de caerse.
  */
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { Novedad } from "./novedades-reglas";
+import { guardadoCompartido } from "@/lib/cache-compartido";
+import { normalizarDireccion, type DireccionCo } from "@/lib/direccion-colombia";
+import { rutasDistintas, type Novedad } from "./novedades-reglas";
+
+const restarDias = (f: string, dias: number) => new Date(Date.parse(`${f}T12:00:00Z`) - dias * 864e5).toISOString().slice(0, 10);
+
+/**
+ * Las rutas de GEMA (3-dic-2026): las de la última semana de programación y las de los
+ * últimos días de despacho (ruta programada y reprogramada), en las copias que
+ * sincroniza Gestivo. Son pocas (4 hoy) y cambian rara vez: se guardan una hora.
+ * Si GEMA no responde se devuelve la lista vacía y la validación lo dice.
+ */
+async function leerRutasGema(hoy: string): Promise<string[]> {
+  const db = createAdminClient();
+  // Desde la última programación que haya (no desde hoy): si la sincronización con GEMA se
+  // atrasa unos días, las rutas siguen saliendo.
+  const [ultProg, ultDesp] = await Promise.all([
+    db.from("programacion").select("fecha").lte("fecha", hoy).order("fecha", { ascending: false }).limit(1).maybeSingle(),
+    db.from("historico_despacho").select("fecha_viaje").lte("fecha_viaje", hoy).order("fecha_viaje", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  const fProg = (ultProg.data?.fecha as string | undefined) ?? hoy;
+  const fDesp = (ultDesp.data?.fecha_viaje as string | undefined) ?? hoy;
+  const [prog, desp] = await Promise.all([
+    db.from("programacion").select("ruta").gte("fecha", restarDias(fProg, 7)).lte("fecha", fProg).limit(1000),
+    db.from("historico_despacho").select("ruta_programada, ruta_reprogramada").gte("fecha_viaje", restarDias(fDesp, 2)).lte("fecha_viaje", fDesp).limit(1000),
+  ]);
+  if (prog.error && desp.error) throw new Error(`rutas de GEMA: ${prog.error.message}`);
+  return rutasDistintas([
+    ...(prog.data ?? []).map((r) => r.ruta as string | null),
+    ...(desp.data ?? []).flatMap((r) => [r.ruta_programada as string | null, r.ruta_reprogramada as string | null]),
+  ]);
+}
+
+const rutasGemaGuardadas = guardadoCompartido(leerRutasGema, "operativo-rutas-gema", 3600);
+
+export async function getRutasGema(hoy: string): Promise<string[]> {
+  return rutasGemaGuardadas(hoy).catch(() => []);
+}
+
+export const MIGRACIONES_NOVEDADES =
+  "Falta aplicar las migraciones de las novedades de la operación (20261130205244 y 20261203193103, la de la dirección y la ciudad).";
 
 export async function getNovedades(
   desde: string,
@@ -14,7 +54,7 @@ export async function getNovedades(
   const db = createAdminClient();
   let consulta = db
     .from("operativo_novedades")
-    .select("id, fecha, categoria, lugar, rutas, creado_por_email, created_at, anulada_at, anulada_por_email, anulada_motivo, operativo_novedades_detalles(id, hora, detalle, creado_por_email, created_at)")
+    .select("id, fecha, categoria, lugar, rutas, ciudad, direccion_dian, direccion, creado_por_email, created_at, anulada_at, anulada_por_email, anulada_motivo, operativo_novedades_detalles(id, hora, detalle, creado_por_email, created_at)")
     .gte("fecha", desde)
     .lte("fecha", hasta)
     .order("fecha", { ascending: false })
@@ -23,7 +63,7 @@ export async function getNovedades(
   const { data, error } = await consulta;
   if (error) {
     const falta = /operativo_novedades/.test(error.message) && /(does not exist|schema cache|Could not find)/i.test(error.message);
-    return { novedades: [], error: falta ? "Falta aplicar la migración de las novedades de la operación (20261130205244)." : error.message };
+    return { novedades: [], error: falta ? MIGRACIONES_NOVEDADES : error.message };
   }
   return {
     error: null,
@@ -33,6 +73,9 @@ export async function getNovedades(
       categoria: f.categoria as string,
       lugar: (f.lugar as string | null) ?? null,
       rutas: (f.rutas as string | null) ?? null,
+      ciudad: (f.ciudad as string | null) ?? null,
+      direccionDian: (f.direccion_dian as string | null) ?? null,
+      direccion: f.direccion ? normalizarDireccion(f.direccion as Partial<DireccionCo>) : null,
       autor: (f.creado_por_email as string | null) ?? null,
       creadoAt: f.created_at as string,
       anulada: f.anulada_at ? { at: f.anulada_at as string, por: (f.anulada_por_email as string | null) ?? null, motivo: (f.anulada_motivo as string | null) ?? null } : null,

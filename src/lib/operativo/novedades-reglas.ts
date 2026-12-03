@@ -6,6 +6,7 @@
  * ejemplo: 6:40 a. m. se cierra la vía; 8:15 a. m. se reabre). Reglas puras:
  * sin base de datos, para poder probarlas.
  */
+import { validarDireccion, type DireccionCo } from "@/lib/direccion-colombia";
 
 /** Las novedades principales, en el orden en que se muestran. La clave es la que se guarda. */
 export const CATEGORIAS_NOVEDAD = [
@@ -29,6 +30,36 @@ export const MAX_LUGAR = 200;
 export const MAX_RUTAS = 200;
 /** Días que se consultan de una vez en la lista. */
 export const MAX_DIAS_CONSULTA = 62;
+
+/**
+ * Rutas afectadas (3-dic-2026, «que las rutas sean validadas»): se eligen de las rutas de
+ * GEMA (programación y despacho) y se guardan con su nombre de GEMA, separadas por coma.
+ */
+export const SEPARADOR_RUTAS = ", ";
+
+/** Espacios de más fuera; el nombre tal cual lo trae GEMA. PURO. */
+export function normalizarRuta(r: string | null | undefined): string {
+  return String(r ?? "").trim().replace(/\s+/g, " ");
+}
+
+/** «A - 16 MIRAMAR, D - 6 ECOLOGICA - CALLE 30» → lista, sin vacías ni repetidas. PURO. */
+export function separarRutas(texto: string | null | undefined): string[] {
+  const out: string[] = [];
+  for (const r of String(texto ?? "").split(",").map(normalizarRuta)) {
+    if (r && !out.some((x) => x.toLowerCase() === r.toLowerCase())) out.push(r);
+  }
+  return out;
+}
+
+/** Nombres de ruta de GEMA (con repetidas y vacías) → lista limpia, en orden natural. PURO. */
+export function rutasDistintas(nombres: (string | null | undefined)[]): string[] {
+  const vistas = new Map<string, string>();
+  for (const n of nombres) {
+    const r = normalizarRuta(n);
+    if (r && !vistas.has(r.toLowerCase())) vistas.set(r.toLowerCase(), r);
+  }
+  return [...vistas.values()].sort((a, b) => a.localeCompare(b, "es", { numeric: true }));
+}
 
 export function esCategoria(v: unknown): v is CategoriaNovedad {
   return CATEGORIAS_NOVEDAD.some((c) => c.clave === v);
@@ -69,6 +100,18 @@ export interface DatosNovedad {
   categoria: string;
   lugar?: string | null;
   rutas?: string | null;
+  /** Dirección por partes, al estilo DIAN, con ciudad (3-dic-2026). Con ella, `lugar` se arma solo. */
+  direccion?: Partial<DireccionCo> | null;
+}
+
+export interface ValorNovedad {
+  fecha: string;
+  categoria: CategoriaNovedad;
+  lugar: string | null;
+  rutas: string | null;
+  ciudad: string | null;
+  direccion_dian: string | null;
+  direccion: DireccionCo | null;
 }
 
 export interface DatosDetalle {
@@ -76,20 +119,49 @@ export interface DatosDetalle {
   detalle: string;
 }
 
-/** Valida y limpia los datos de una novedad. Devuelve el error o los datos listos para guardar. PURO. */
+/**
+ * Valida y limpia los datos de una novedad. Devuelve el error o los datos listos para guardar.
+ * Con `rutasValidas` (las de GEMA), cada ruta tiene que estar en esa lista y se guarda con su
+ * nombre de GEMA. PURO.
+ */
 export function validarNovedad(
   d: DatosNovedad,
-  hoy: string
-): { ok: true; valor: { fecha: string; categoria: CategoriaNovedad; lugar: string | null; rutas: string | null } } | { ok: false; error: string } {
+  hoy: string,
+  rutasValidas?: readonly string[]
+): { ok: true; valor: ValorNovedad } | { ok: false; error: string } {
   const fecha = String(d.fecha ?? "").trim();
   if (!FECHA_RE.test(fecha)) return { ok: false, error: "La fecha no es válida." };
   if (fecha > hoy) return { ok: false, error: "No se pueden anotar novedades de días que no han llegado." };
   if (!esCategoria(d.categoria)) return { ok: false, error: "Elija la novedad principal de la lista." };
-  const lugar = String(d.lugar ?? "").trim().replace(/\s+/g, " ");
+  let lugar = String(d.lugar ?? "").trim().replace(/\s+/g, " ");
+  let ciudad: string | null = null;
+  let dian: string | null = null;
+  let direccion: DireccionCo | null = null;
+  if (d.direccion !== undefined) {
+    const dir = validarDireccion(d.direccion);
+    if (!dir.ok) return { ok: false, error: dir.error };
+    lugar = dir.valor?.texto ?? "";
+    ciudad = dir.valor?.ciudad ?? null;
+    dian = dir.valor?.dian || null;
+    direccion = dir.valor?.direccion ?? null;
+  }
   if (lugar.length > MAX_LUGAR) return { ok: false, error: `El lugar no puede pasar de ${MAX_LUGAR} caracteres.` };
-  const rutas = String(d.rutas ?? "").trim().replace(/\s+/g, " ");
+  let lista = separarRutas(d.rutas);
+  if (rutasValidas) {
+    if (lista.length && !rutasValidas.length) {
+      return { ok: false, error: "No se pudieron leer las rutas de GEMA para validarlas (¿la programación está sincronizada?). Guarde sin rutas o intente más tarde." };
+    }
+    const canonicas: string[] = [];
+    for (const r of lista) {
+      const c = rutasValidas.find((v) => normalizarRuta(v).toLowerCase() === r.toLowerCase());
+      if (!c) return { ok: false, error: `La ruta «${r}» no está en GEMA. Elija las rutas de la lista.` };
+      canonicas.push(normalizarRuta(c));
+    }
+    lista = canonicas;
+  }
+  const rutas = lista.join(SEPARADOR_RUTAS);
   if (rutas.length > MAX_RUTAS) return { ok: false, error: `Las rutas no pueden pasar de ${MAX_RUTAS} caracteres.` };
-  return { ok: true, valor: { fecha, categoria: d.categoria, lugar: lugar || null, rutas: rutas || null } };
+  return { ok: true, valor: { fecha, categoria: d.categoria, lugar: lugar || null, rutas: rutas || null, ciudad, direccion_dian: dian, direccion } };
 }
 
 /** Valida y limpia un detalle adicional (hora obligatoria). PURO. */
@@ -116,6 +188,9 @@ export interface Novedad {
   categoria: string;
   lugar: string | null;
   rutas: string | null;
+  ciudad: string | null;
+  direccionDian: string | null;
+  direccion: DireccionCo | null;
   autor: string | null;
   creadoAt: string;
   detalles: DetalleNovedad[];

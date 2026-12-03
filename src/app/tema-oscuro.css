@@ -447,6 +447,7 @@
   :where(.dark) .text-\[\#7F1D1D\] { color: oklch(83.2% 0.133 25.7); }
   :where(.dark) .even\:bg-\[\#FBFCFE\]:nth-child(even) { background-color: oklch(14.7% 0.002 264.5); }
   :where(.dark) .bg-\[\#0EA5E9\] { background-color: oklch(68.5% 0.148 237.3); }
+  @media (hover: hover) { :where(.dark) .hover\:border-\[\#94A3B8\]:hover { border-color: oklch(43.1% 0.028 256.8); } }
   @media (hover: hover) { :where(.dark) .hover\:bg-\[\#F1F5F9\]:hover { background-color: oklch(16.6% 0.005 247.9); } }
   @media (hover: hover) { :where(.dark) .hover\:text-\[\#B91C1C\]:hover { color: oklch(76.7% 0.180 27.5); } }
   :where(.dark) .bg-\[\#B91C1C\] { background-color: oklch(50.5% 0.190 27.5); }
@@ -492,7 +493,6 @@
   :where(.dark) .border-\[\#cbd5e1\] { border-color: oklch(30.5% 0.016 252.9); }
   :where(.dark) .bg-\[\#f1f5f9\] { background-color: oklch(16.6% 0.005 247.9); }
   :where(.dark) .bg-\[\#F8FAFC\]\/95 { background-color: color-mix(in oklab, oklch(15.3% 0.003 247.9) 95%, transparent); }
-  @media (hover: hover) { :where(.dark) .hover\:border-\[\#94A3B8\]:hover { border-color: oklch(43.1% 0.028 256.8); } }
   @media (hover: hover) { :where(.dark) .hover\:text-\[\#64748B\]:hover { color: oklch(73.7% 0.041 257.4); } }
   :where(.dark) .bg-\[\#2a78d6\] { background-color: oklch(57.5% 0.163 255.5); }
   @media (hover: hover) { :where(.dark) .hover\:bg-\[\#2366b8\]:hover { background-color: oklch(51.3% 0.146 255.8); } }

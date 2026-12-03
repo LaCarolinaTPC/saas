@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
 import { MODULE_HOME } from "@/lib/permissions-shared";
 import { hoyBogota } from "@/lib/operativo/constants";
-import { getNovedades } from "@/lib/operativo/novedades";
+import { getNovedades, getRutasGema } from "@/lib/operativo/novedades";
 import { FECHA_RE, MAX_DIAS_CONSULTA } from "@/lib/operativo/novedades-reglas";
 import { EncabezadoOperativo, PestanasOperativo } from "../ui";
 import { NovedadesClient } from "./novedades-client";
@@ -36,7 +36,12 @@ export default async function NovedadesPage({
     aviso = `El periodo se recortó a ${MAX_DIAS_CONSULTA} días (desde el ${desde}): es el máximo que se consulta de una vez.`;
   }
   const incluirAnuladas = sp.anuladas === "1";
-  const { novedades, error } = await getNovedades(desde, hasta, { incluirAnuladas });
+  const puedeEditar = perms.isAdmin || puedeEditarEn(perms, "operativo");
+  const [{ novedades, error }, rutasGema] = await Promise.all([
+    getNovedades(desde, hasta, { incluirAnuladas }),
+    // Solo quien edita elige rutas (validadas contra GEMA).
+    puedeEditar ? getRutasGema(hoy) : Promise.resolve([] as string[]),
+  ]);
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
@@ -51,7 +56,8 @@ export default async function NovedadesPage({
         novedades={novedades}
         error={error}
         aviso={aviso}
-        puedeEditar={perms.isAdmin || puedeEditarEn(perms, "operativo")}
+        puedeEditar={puedeEditar}
+        rutasGema={rutasGema}
       />
     </div>
   );
