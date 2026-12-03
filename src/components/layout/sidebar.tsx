@@ -24,6 +24,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useSidebar } from "./sidebar-provider";
 import { BotonBuscador } from "./boton-buscador";
+import { BotonTema } from "./tema";
 
 function isLeafActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -42,6 +43,7 @@ export function Sidebar({
   isAdmin = false,
   userEmail = null,
   rol = null,
+  entorno = null,
 }: {
   /** Permisos efectivos del usuario (src/lib/permisos). */
   permisos: string[];
@@ -50,6 +52,8 @@ export function Sidebar({
   userEmail?: string | null;
   /** Sus roles («tesoreria, rrhh»), para mostrar bajo el usuario. */
   rol?: string | null;
+  /** Fuera de producción: insignia junto al logo (src/lib/entorno.ts). */
+  entorno?: { tipo: "desarrollo" | "local-produccion"; insignia: string } | null;
 }) {
   const pathname = usePathname();
   const [saliendo, setSaliendo] = useState(false);
@@ -126,6 +130,7 @@ export function Sidebar({
     cerrarSesion,
     saliendo,
     userEmail,
+    entorno,
     rol: isAdmin ? "Administrador" : (rol ?? "").replace(/_/g, " ") || "Usuario",
   };
 
@@ -183,6 +188,7 @@ type DatosMenu = {
   saliendo: boolean;
   userEmail: string | null;
   rol: string;
+  entorno: { tipo: "desarrollo" | "local-produccion"; insignia: string } | null;
 };
 
 /**
@@ -201,6 +207,7 @@ function ContenidoMenu({
   saliendo,
   userEmail,
   rol,
+  entorno,
   compacto,
   enCajon = false,
   cerrarCajon = () => {},
@@ -380,6 +387,16 @@ function ContenidoMenu({
           <ShieldCheck className="h-7 w-7 shrink-0 text-sidebar-primary" />
           {!compacto && <span className="text-xl font-bold text-foreground">GESTIVO</span>}
         </Link>
+        {entorno && (
+          <span
+            title="No es producción"
+            className="rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide"
+            // Colores fijos en style (sin colores()): iguales en claro y en oscuro, donde la paleta se invierte.
+            style={entorno.tipo === "desarrollo" ? { backgroundColor: "#FBBF24", color: "#451A03" } : { backgroundColor: "#DC2626", color: "#FFFFFF" }}
+          >
+            {entorno.insignia}
+          </span>
+        )}
         {enCajon ? (
           <SheetClose
             aria-label="Cerrar menú"
@@ -487,6 +504,16 @@ function ContenidoMenu({
             <KeyRound className="h-5 w-5 shrink-0 text-[#64748B]" />
             <span className="truncate">Cambiar mi contraseña</span>
           </Link>
+        )}
+
+        {compacto ? (
+          // Sin Tooltip: BotonTema no reenvía la ref que necesita el disparador; usa el title nativo.
+          <BotonTema soloIcono className={claseItem(false)} claseIcono="text-[#64748B]" />
+        ) : (
+          <BotonTema
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            claseIcono="text-[#64748B]"
+          />
         )}
 
         {compacto ? (

@@ -17,6 +17,7 @@ import { exportarIndicadoresPdf } from "@/lib/ausentismo/indicadores-pdf";
 import {
   BarrasHorizontales, BarrasMensuales, COLOR_MEDIDA, ETIQUETA_MEDIDA, type Medida,
 } from "@/components/graficos/graficos-ausentismo";
+import { colores } from "@/lib/tema-color";
 
 export interface FiltrosIndicadoresUI {
   desde: string;
@@ -271,7 +272,7 @@ function Kpi({ label, valor, nota, destacado }: { label: string; valor: string; 
 function Leyenda({ medida }: { medida: Medida }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600">
-      <span className="h-2.5 w-2.5 rounded-sm" style={{ background: COLOR_MEDIDA[medida] }} />
+      <span className="h-2.5 w-2.5 rounded-sm" style={colores({ background: COLOR_MEDIDA[medida] })} />
       {ETIQUETA_MEDIDA[medida]}
     </span>
   );

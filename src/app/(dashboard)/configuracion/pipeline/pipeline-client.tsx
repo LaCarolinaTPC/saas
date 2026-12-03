@@ -6,6 +6,7 @@ import { GitBranch, Plus, ChevronUp, ChevronDown, Trash2, Check } from "lucide-r
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { createStage, updateStage, deleteStage, moveStage } from "./actions";
+import { colores } from "@/lib/tema-color";
 
 interface Stage {
   id: string;
@@ -103,7 +104,7 @@ function StageRow({
 
         <span
           className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
-          style={{ backgroundColor: color, color: textColor }}
+          style={colores({ backgroundColor: color, color: textColor })}
         >
           {label || "—"}
         </span>

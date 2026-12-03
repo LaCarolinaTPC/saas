@@ -5,6 +5,7 @@ import { cop, fechaCorta, fechaHora } from "@/lib/incapacidades/formato";
 import { ESTADOS_CONCILIACION, TIPOS_AJUSTE, type Saldo } from "@/lib/incapacidades/recaudo-reglas";
 import type { AjusteMonetarioFila, AplicacionFila } from "@/lib/incapacidades/recaudos";
 import { accionAjusteMonetario, accionAnularAjusteMonetario, accionAnularAplicacion, accionCerrar, accionReabrir } from "./actions";
+import { colores } from "@/lib/tema-color";
 
 /**
  * Saldo operativo con sus componentes, recaudos aplicados, ajustes monetarios
@@ -79,7 +80,7 @@ export function SaldoPanel({
         <Componente label="Ajustes que extinguen" valor={Number(v.ajustes_saldo ?? 0)} signo="−" />
         <div className="rounded-lg p-3" style={{ background: `${ESTADOS_CONCILIACION[saldo.estado].color}14` }}>
           <p className="text-[11px] uppercase tracking-wide text-gray-500">= Saldo operativo</p>
-          <p className="mt-0.5 text-lg font-semibold tabular-nums" style={{ color: ESTADOS_CONCILIACION[saldo.estado].color }}>
+          <p className="mt-0.5 text-lg font-semibold tabular-nums" style={colores({ color: ESTADOS_CONCILIACION[saldo.estado].color })}>
             {saldo.estado === "sin_base" ? <span className="text-sm italic text-gray-400">sin valor reclamado</span> : cop(saldo.saldo)}
           </p>
           {saldo.estado === "sobrepago" && <p className="text-xs text-violet-700">La entidad giró más de lo reclamado.</p>}

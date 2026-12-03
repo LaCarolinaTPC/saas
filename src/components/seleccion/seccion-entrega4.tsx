@@ -129,7 +129,7 @@ export function SeccionDiaContratacion({ procesoId, version }: { procesoId: stri
                 </label>
                 <label className="text-xs text-gray-500">
                   Fecha
-                  <input type="date" required max={hoyBogota()} value={externa.fecha} onChange={(e) => setExterna({ ...externa, fecha: e.target.value })} className={`${campo} mt-0.5`} />
+                  <input type="date" max={hoyBogota()} value={externa.fecha} onChange={(e) => setExterna({ ...externa, fecha: e.target.value })} className={`${campo} mt-0.5`} />
                 </label>
                 <label className="text-xs text-gray-500">
                   Puntaje (opcional)
@@ -140,7 +140,9 @@ export function SeccionDiaContratacion({ procesoId, version }: { procesoId: stri
                   <input value={externa.entidad} maxLength={120} onChange={(e) => setExterna({ ...externa, entidad: e.target.value })} className={`${campo} mt-0.5`} />
                 </label>
                 <div className="flex gap-2 sm:col-span-4">
-                  <button type="button" onClick={() => correr(() => registrarPsicoExternaFicha(procesoId, externa), "Resultado registrado.", () => setVerExterna(false))} className={botonPri} disabled={ocupado}>
+                  {/* Sin required en la fecha: este bloque va dentro del formulario de la ficha y un campo obligatorio
+                      vacío en una pestaña oculta bloqueaba en silencio «Guardar cambios» (3-dic-2026). */}
+                  <button type="button" onClick={() => correr(() => registrarPsicoExternaFicha(procesoId, externa), "Resultado registrado.", () => setVerExterna(false))} className={botonPri} disabled={ocupado || !externa.fecha}>
                     Guardar resultado
                   </button>
                   <button type="button" className={botonSec} onClick={() => setVerExterna(false)}>

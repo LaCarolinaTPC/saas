@@ -60,6 +60,7 @@ import { LecturaCedulaPanel } from "./lectura-cedula-panel";
 import { ProbarLectura } from "./probar-lectura";
 import { documentosAspiranteAccion } from "@/app/(dashboard)/candidatos/seleccion/laboratorios-actions";
 import { ACEPTA_ARCHIVOS, FORMATOS_LEGIBLES, MAX_BYTES_DOCUMENTO_PRUEBA, esFoto } from "@/lib/seleccion/lectura/formatos-aceptados";
+import { colores } from "@/lib/tema-color";
 
 /** Cómo se llama en pantalla cada clase de documento leído. */
 const ETIQUETA_CLASE_DOCUMENTO: Record<string, string> = { hoja_vida: "hoja de vida", carta_laboral: "carta laboral", cedula: "cédula", licencia: "licencia", otro: "otro documento" };
@@ -1104,7 +1105,7 @@ export function ChatPrueba({
                 </span>
               )}
               {est && (
-                <span className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold" style={{ backgroundColor: est.bg, color: est.color }}>
+                <span className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold" style={colores({ backgroundColor: est.bg, color: est.color })}>
                   {est.label}
                 </span>
               )}

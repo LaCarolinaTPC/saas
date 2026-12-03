@@ -10,7 +10,10 @@ import { Eye, Mail, Send, X } from "lucide-react";
 import { enviarReporteAhora, guardarConfigReporte, vistaReporteDiario } from "./reporte-actions";
 
 const CAMPO = "mt-1 h-9 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#4F46E5] disabled:bg-[#F8FAFC]";
-const BOTON = "inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-sm font-medium text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-50";
+const BASE_BOTON = "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-50";
+const BOTON = `${BASE_BOTON} border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAFC]`;
+// Aparte: añadir bg-[#4F46E5] text-white encima de BOTON chocaba con bg-white y el botón quedaba en blanco.
+const BOTON_PRINCIPAL = `${BASE_BOTON} border-[#4F46E5] bg-[#4F46E5] text-white hover:bg-[#4338CA]`;
 
 export function ReporteDiarioConfig({ inicial }: { inicial: { activo: boolean; para: string[]; copia: string[]; puedeEditar: boolean } }) {
   const [activo, setActivo] = useState(inicial.activo);
@@ -60,7 +63,7 @@ export function ReporteDiarioConfig({ inicial }: { inicial: { activo: boolean; p
         <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"
-            className={`${BOTON} border-[#4F46E5] bg-[#4F46E5] text-white hover:bg-[#4338CA]`}
+            className={BOTON_PRINCIPAL}
             disabled={ocupado || !cambio}
             onClick={() =>
               correr(async () => {

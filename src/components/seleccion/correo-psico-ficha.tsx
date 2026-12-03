@@ -157,8 +157,12 @@ export function CorreoPsicoFicha({ procesoId }: { procesoId: string }) {
         // Un <div> y no un <form>: esta sección va dentro del formulario de la ficha, y un formulario
         // dentro de otro es HTML inválido (al enviarlo también se guardaba la ficha). 25-nov-2026.
         <div className="mt-3 space-y-2 rounded-md bg-gray-50 p-2">
+          {/* type="text" y no "email": va dentro del formulario de la ficha, y un correo a medio escribir
+              bloqueaba en silencio «Guardar cambios» (validación del navegador). La valida correoValido. 3-dic-2026. */}
           <input
-            type="email"
+            type="text"
+            inputMode="email"
+            autoComplete="off"
             value={correo}
             onChange={(e) => setCorreo(e.target.value)}
             onKeyDown={(e) => {

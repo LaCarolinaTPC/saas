@@ -10,6 +10,7 @@ import {
   type FilaMovilidad, type HoraPerfil, type PerfilRuta, type Recomendacion, type TipoDia,
 } from "@/lib/operativo/movilidad-reglas";
 import { sumarDias } from "@/lib/operativo/velocidad-reglas";
+import { colores } from "@/lib/tema-color";
 
 const inputCls =
   "h-9 rounded-lg border border-[#E2E8F0] bg-white px-2 text-sm text-gray-700 outline-none focus:border-[#4F46E5]";
@@ -279,7 +280,7 @@ export function MovilidadClient({
                                 elegirRuta(p.ruta, hora);
                               }}
                               className={`min-w-[44px] rounded-md px-1 py-1.5 text-center font-semibold tabular-nums ${marcada ? "ring-2 ring-[#4F46E5]" : ""}`}
-                              style={{ backgroundColor: c.bg, color: c.fg }}
+                              style={colores({ backgroundColor: c.bg, color: c.fg })}
                               title={
                                 h
                                   ? `${p.ruta} · ${hh(hora)}\nVuelta: ${minutosTexto(h.mediana)} (p10 ${Math.round(h.p10 ?? 0)} – p90 ${Math.round(h.p90 ?? 0)})\nSalidas por día: ${fmt(h.salidasDia)}\nTimbradas por día: ${h.timbradasDia != null ? fmtEntero(h.timbradasDia) : "—"}\nTimbradas por viaje (mediana): ${h.pasajeros != null ? fmt(h.pasajeros) : "—"}\nViajes con llegada: ${h.conDuracion}`
@@ -331,7 +332,7 @@ function Tarjeta({ titulo, valor, detalle, icono, color }: {
 }) {
   return (
     <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
-      <div className="flex items-center gap-2 text-sm font-medium text-gray-600" style={color ? { color } : undefined}>
+      <div className="flex items-center gap-2 text-sm font-medium text-gray-600" style={color ? colores({ color }) : undefined}>
         {icono}
         {titulo}
       </div>
@@ -345,7 +346,7 @@ function ChipFranja({ h }: { h: HoraPerfil }) {
   if (!h.franja) return <span className="text-xs text-gray-400">Pocos datos</span>;
   const c = FRANJA_COLOR[h.franja];
   return (
-    <span className="rounded-full px-2 py-0.5 text-xs font-semibold" style={{ backgroundColor: c.suave, color: c.texto }}>
+    <span className="rounded-full px-2 py-0.5 text-xs font-semibold" style={colores({ backgroundColor: c.suave, color: c.texto })}>
       {FRANJA_LABEL[h.franja]}
     </span>
   );
@@ -446,7 +447,7 @@ function DetalleRuta({ perfil: p, recs, onCsv, horaSel, metrica, hayTimbradas }:
           <div className="mt-1 flex gap-3 text-xs text-gray-500">
             {(["valle", "normal", "pico"] as const).map((f) => (
               <span key={f} className="inline-flex items-center gap-1">
-                <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: FRANJA_COLOR[f].fuerte }} />
+                <span className="inline-block h-2.5 w-2.5 rounded-sm" style={colores({ backgroundColor: FRANJA_COLOR[f].fuerte })} />
                 {FRANJA_LABEL[f]}
               </span>
             ))}
@@ -501,8 +502,8 @@ function DetalleRuta({ perfil: p, recs, onCsv, horaSel, metrica, hayTimbradas }:
             {p.bloques.map((b) => {
               const c = FRANJA_COLOR[b.franja];
               return (
-                <div key={b.desde} className="min-w-[150px] rounded-lg border px-3 py-2" style={{ borderColor: c.fuerte, backgroundColor: c.suave }}>
-                  <div className="text-xs font-medium" style={{ color: c.texto }}>
+                <div key={b.desde} className="min-w-[150px] rounded-lg border px-3 py-2" style={colores({ borderColor: c.fuerte, backgroundColor: c.suave })}>
+                  <div className="text-xs font-medium" style={colores({ color: c.texto })}>
                     {rangoHoras(b.desde, b.hasta)} · {FRANJA_LABEL[b.franja]}
                   </div>
                   <div className="mt-0.5 text-lg font-bold text-gray-900">{b.minutos} min</div>

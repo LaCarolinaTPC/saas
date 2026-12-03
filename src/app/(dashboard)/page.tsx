@@ -8,6 +8,7 @@ import { etapaDePostulacion } from "@/lib/contratacion/constants";
 import { SiPuede } from "@/components/permisos/permisos-provider";
 import { getCurrentPermissions, tienePermiso } from "@/lib/permissions";
 import { ResumenComunicaciones, ResumenComunicacionesCargando } from "@/components/comunicaciones/resumen-panel";
+import { colores } from "@/lib/tema-color";
 
 function getInitials(name: string) {
   return name
@@ -140,10 +141,10 @@ export default async function DashboardPage() {
                     <div className="w-[120px]">
                       <span
                         className="inline-block rounded-full px-2.5 py-1 text-xs font-medium"
-                        style={{
+                        style={colores({
                           backgroundColor: stage.bg,
                           color: stage.color,
-                        }}
+                        })}
                       >
                         {stage.label}
                       </span>

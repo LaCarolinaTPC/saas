@@ -6,6 +6,7 @@ import { cop, decimal, entero, porcentaje } from "@/lib/financiera/formato";
 import { SEMAFORO_ETIQUETAS, type NivelSemaforo, type VistaRentabilidad } from "@/lib/financiera/motor";
 import type { Cobertura } from "@/lib/financiera/analisis";
 import type { Salvedad } from "@/lib/financiera/salvedades";
+import { colores } from "@/lib/tema-color";
 
 // ── Semáforo ─────────────────────────────────────────────────────────────────
 
@@ -69,8 +70,8 @@ export function TarjetasSemaforo({
         return (
           <div key={g.nivel} className="rounded-xl border border-[#E2E8F0] bg-white p-4">
             <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-sm font-medium" style={{ color: c.texto }}>
-                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: c.fuerte }} />
+              <span className="inline-flex items-center gap-1.5 text-sm font-medium" style={colores({ color: c.texto })}>
+                <span className="inline-block h-2.5 w-2.5 rounded-full" style={colores({ backgroundColor: c.fuerte })} />
                 {e.etiqueta}
               </span>
               <span className="text-xs text-gray-500">{decimal(g.porcentaje, 0)} %</span>

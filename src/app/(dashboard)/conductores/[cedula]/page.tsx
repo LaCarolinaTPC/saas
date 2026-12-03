@@ -14,6 +14,7 @@ import { ResumenModulosConductor } from "@/components/conductores/resumen-modulo
 import { SeccionSimitConductor } from "@/components/conductores/seccion-simit";
 import { esPersona } from "@/lib/biometrico/plantilla";
 import { antiguedad, edad, estadoVencimiento, type EstadoVencimiento } from "@/lib/conductores/ficha-reglas";
+import { colores } from "@/lib/tema-color";
 
 export const dynamic = "force-dynamic";
 // «Consultar SIMIT» espera a Croma hasta ~45 s (2-dic-2026).
@@ -170,7 +171,7 @@ export default async function ConductorFichaPage({
           </div>
           <span
             className="inline-flex items-center rounded-full px-3 py-1 text-xs font-medium"
-            style={{ backgroundColor: st.bg, color: st.color }}
+            style={colores({ backgroundColor: st.bg, color: st.color })}
           >
             {c.estado ?? "—"}
           </span>

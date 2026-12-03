@@ -34,7 +34,10 @@ const TONO: Record<string, string> = {
   no_asistio: "bg-red-50 text-red-700",
 };
 
-const BOTON = "flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50";
+const BASE_BOTON = "flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium disabled:opacity-50";
+const BOTON = `${BASE_BOTON} border-[#E2E8F0] bg-white text-gray-700 hover:bg-gray-50`;
+// Aparte: añadir bg-[#4F46E5] text-white encima de BOTON chocaba con bg-white y el botón quedaba en blanco.
+const BOTON_PRINCIPAL = `${BASE_BOTON} border-[#4F46E5] bg-[#4F46E5] text-white hover:bg-[#4338CA]`;
 
 export function AgendaDia({ puedeEditar }: { puedeEditar: boolean }) {
   const [fecha, setFecha] = useState(hoyBogota);
@@ -217,7 +220,7 @@ export function AgendaDia({ puedeEditar }: { puedeEditar: boolean }) {
               <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
                 {puedeEditar && vigente && (
                   <>
-                    <button type="button" onClick={() => accion(c, "llego")} disabled={!!ocupado} className={`${BOTON} border-[#4F46E5] bg-[#4F46E5] text-white hover:bg-[#4338CA]`}>
+                    <button type="button" onClick={() => accion(c, "llego")} disabled={!!ocupado} className={BOTON_PRINCIPAL}>
                       {ocupado === `${c.id}-llego` && <Loader2 className="h-4 w-4 animate-spin" />} Llegó
                     </button>
                     <button type="button" onClick={() => accion(c, "no_asistio")} disabled={!!ocupado} className={BOTON}>
@@ -320,7 +323,7 @@ function MoverReconocimiento({ cita, onClose, onHecho }: { cita: CitaDelDia; onC
           <button
             type="button"
             disabled={enviando || !por || !fecha || !hora}
-            className={`${BOTON} border-[#4F46E5] bg-[#4F46E5] text-white hover:bg-[#4338CA]`}
+            className={BOTON_PRINCIPAL}
             onClick={async () => {
               setEnviando(true);
               setError(null);

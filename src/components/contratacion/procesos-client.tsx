@@ -19,12 +19,16 @@ import { createProceso, ingresoDeContratado, updateProceso, updateProcesoEstado,
 import type { IngresoContratado } from "@/lib/contratacion/servidor";
 import { toast } from "sonner";
 import { usePermisos } from "@/components/permisos/permisos-provider";
-import { PanelSeleccion } from "@/components/seleccion/panel-seleccion";
+import { PanelSeleccion, type Pestana } from "@/components/seleccion/panel-seleccion";
+import { ModalContratar } from "@/components/seleccion/modal-contratar";
+import { contratarFicha } from "@/app/(dashboard)/candidatos/entrega3-actions";
+import { leerFicha } from "@/lib/lectura-ficha";
 import { confirmacionBorrado, pideParaBorrar } from "@/lib/contratacion/borrado";
 import { NovedadesDelDia } from "@/components/seleccion/novedades-del-dia";
 import { movimientoAlSoltar, type EtapaConPaso } from "@/lib/seleccion/mover-tablero";
 import { SemaforoPuntos } from "@/components/seleccion/semaforo";
 import { requiereLentes } from "@/lib/seleccion/preseleccion";
+import { colores } from "@/lib/tema-color";
 
 interface Filters { q: string; estado: string; medio: string; campo: string; desde: string; hasta: string }
 
@@ -467,7 +471,7 @@ export function ContratacionClient({ rows, total, stats, page, pageSize, filters
                         ) : est ? (
                           <span
                             className="inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium"
-                            style={{ backgroundColor: est.bg, color: est.color }}
+                            style={colores({ backgroundColor: est.bg, color: est.color })}
                           >
                             {est.label}
                           </span>
@@ -608,7 +612,7 @@ function pageNumbers(current: number, total: number): (number | null)[] {
 function Stat({ label, value, color = "#0F172A" }: { label: string; value: number; color?: string }) {
   return (
     <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
-      <p className="text-2xl font-bold" style={{ color }}>{value.toLocaleString("es-CO")}</p>
+      <p className="text-2xl font-bold" style={colores({ color })}>{value.toLocaleString("es-CO")}</p>
       <p className="text-xs text-gray-500">{label}</p>
     </div>
   );
@@ -650,7 +654,7 @@ function EstadoSelect({ proceso, onCierre, onAvanzar }: { proceso: ProcesoContra
       disabled={isPending}
       onChange={(e) => handleChange(e.target.value)}
       className="cursor-pointer appearance-none rounded-full border-0 py-0.5 pl-2.5 pr-2.5 text-xs font-medium outline-none disabled:opacity-60"
-      style={{ backgroundColor: est?.bg ?? "#F1F5F9", color: est?.color ?? "#64748B" }}
+      style={colores({ backgroundColor: est?.bg ?? "#F1F5F9", color: est?.color ?? "#64748B" })}
       title="Cambiar estado"
     >
       {PROCESO_ESTADOS.map((e) => (
@@ -720,6 +724,9 @@ export function ProcesoFormDialog({
 }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // 3-dic-2026: «Contratado» sin cumplir las condiciones abre «Para contratar falta» en vez del error.
+  const [faltaContratar, setFaltaContratar] = useState(false);
+  const [irA, setIrA] = useState<{ pestana: Pestana; n: number } | null>(null);
   // Eliminar (27-nov-2026): solo aquí, con la cédula escrita.
   const [borrando, setBorrando] = useState(false);
   const [confirmacion, setConfirmacion] = useState("");
@@ -803,6 +810,12 @@ export function ProcesoFormDialog({
     startTransition(async () => {
       try {
         if (proceso) {
+          // Pasa a «Contratado» y no cumple: la ventana dice qué falta, deja registrarlo a mano o
+          // contratar con excepción. Si la lectura falla, sigue como antes (el servidor decide).
+          if (form.estado === "contratado" && formAlAbrir.estado !== "contratado") {
+            const d = await leerFicha("datosEntrega3", proceso.id).catch(() => null);
+            if (d && d.condiciones.exigir && !d.condiciones.ok) return setFaltaContratar(true);
+          }
           const r = await updateProceso(proceso.id, form, formAlAbrir);
           if (!r.ok) return setError(r.error);
         } else {
@@ -836,7 +849,7 @@ export function ProcesoFormDialog({
               <p className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
                 <span>CC {proceso.cedula}</span>
                 {estadoInfo(proceso.estado) && (
-                  <span className="rounded-full px-2 py-0.5 font-medium" style={{ backgroundColor: estadoInfo(proceso.estado)!.bg, color: estadoInfo(proceso.estado)!.color }}>
+                  <span className="rounded-full px-2 py-0.5 font-medium" style={colores({ backgroundColor: estadoInfo(proceso.estado)!.bg, color: estadoInfo(proceso.estado)!.color })}>
                     {estadoInfo(proceso.estado)!.label}
                   </span>
                 )}
@@ -1205,12 +1218,35 @@ export function ProcesoFormDialog({
 
         {proceso && (
           <div className="min-h-0 border-t border-[#F1F5F9] p-5 lg:overflow-y-auto lg:border-t-0">
-            <PanelSeleccion proceso={proceso} puedeEditar={puedeEditar} onCerrado={onClose} destino={destino} lateral />
+            <PanelSeleccion proceso={proceso} puedeEditar={puedeEditar} onCerrado={onClose} destino={destino} lateral irA={irA} />
           </div>
         )}
         </div>
 
         {error && <p className="mx-5 mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
+
+        {proceso && faltaContratar && (
+          <ModalContratar
+            procesoId={proceso.id}
+            nombre={form.nombre || proceso.nombre || "el candidato"}
+            fechaInicial={form.fecha_contrato || null}
+            onVolver={() => setFaltaContratar(false)}
+            onIrA={(pestana) => {
+              setFaltaContratar(false);
+              setIrA({ pestana, n: Date.now() });
+            }}
+            onContratar={async (justificacion, fecha) => {
+              // Primero lo demás que cambió en el formulario (sin el estado), después contrata.
+              const resto = await updateProceso(proceso.id, { ...form, estado: formAlAbrir.estado }, formAlAbrir);
+              if (!resto.ok) return resto.error;
+              const r = await contratarFicha(proceso.id, justificacion ?? undefined, fecha);
+              if (!r.ok) return r.error ?? "No se pudo contratar.";
+              toast.success(justificacion ? `${form.nombre || "El candidato"} quedó contratado con excepción.` : `${form.nombre || "El candidato"} quedó contratado.`);
+              onClose();
+              return null;
+            }}
+          />
+        )}
 
         {proceso && puedeEditar && borrando && (
           <div className="mx-5 mt-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">

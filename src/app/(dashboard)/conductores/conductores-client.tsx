@@ -12,6 +12,7 @@ import {
 } from "@/lib/conductores/retiro";
 import { construirExcelConductores, filasExport } from "@/lib/conductores/retiros-excel";
 import { ChipCausa, ModalCausaRetiro, type ConductorRetirado } from "./causa-retiro";
+import { colores } from "@/lib/tema-color";
 
 interface Conductor {
   id: string;
@@ -350,7 +351,7 @@ export function ConductoresClient({
                       <td className="px-6 py-4">
                         <span
                           className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
-                          style={{ backgroundColor: st.bg, color: st.color }}
+                          style={colores({ backgroundColor: st.bg, color: st.color })}
                         >
                           {c.estado ?? "—"}
                         </span>

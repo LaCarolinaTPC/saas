@@ -22,7 +22,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="es" className={`${inter.variable} h-full antialiased`}>
+    // suppressHydrationWarning: el panel pone la clase `dark` antes de hidratar (src/components/layout/tema.tsx).
+    <html lang="es" className={`${inter.variable} h-full antialiased`} suppressHydrationWarning>
       <body className="min-h-full flex flex-col">
         <TooltipProvider>
           {children}

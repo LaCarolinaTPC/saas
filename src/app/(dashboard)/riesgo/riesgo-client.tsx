@@ -24,6 +24,7 @@ import type {
   NivelesCorrida,
 } from "@/lib/riesgo/persistir";
 import { recalcularRiesgo, registrarExportacion } from "./actions";
+import { colores } from "@/lib/tema-color";
 
 const pct = (x: number, d = 1) => `${(x * 100).toFixed(d).replace(".", ",")}%`;
 const num = (x: number) => x.toLocaleString("es-CO");
@@ -74,7 +75,7 @@ function Kpi({
   return (
     <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
       <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</p>
-      <p className="mt-1 text-2xl font-semibold" style={{ color: color ?? "#111827" }}>
+      <p className="mt-1 text-2xl font-semibold" style={colores({ color: color ?? "#111827" })}>
         {valor}
       </p>
       {nota && <p className="mt-0.5 text-xs text-gray-500">{nota}</p>}
@@ -549,11 +550,11 @@ export default function RiesgoClient({
                 Peso estandarizado: cuánto cambia el riesgo cuando la variable sube una desviación
                 estándar, con las demás fijas.{" "}
                 <span className="inline-flex items-center gap-1 align-middle">
-                  <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: MAS_RIESGO }} />
+                  <span className="inline-block h-2.5 w-2.5 rounded-sm" style={colores({ background: MAS_RIESGO })} />
                   a más valor, más riesgo
                 </span>{" "}
                 <span className="inline-flex items-center gap-1 align-middle">
-                  <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: MENOS_RIESGO }} />
+                  <span className="inline-block h-2.5 w-2.5 rounded-sm" style={colores({ background: MENOS_RIESGO })} />
                   a más valor, menos riesgo
                 </span>
               </p>

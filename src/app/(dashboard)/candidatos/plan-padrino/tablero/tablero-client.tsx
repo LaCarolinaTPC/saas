@@ -7,6 +7,7 @@ import { formatDateBogota } from "@/lib/utils";
 import { ESTADOS_REFERIDO } from "@/lib/padrino/reglas";
 import { FUENTE_PADRINO, HORIZONTES } from "@/lib/padrino/tablero";
 import type { getTablero } from "@/lib/padrino/tablero-datos";
+import { colores } from "@/lib/tema-color";
 
 type Datos = Awaited<ReturnType<typeof getTablero>>;
 
@@ -80,7 +81,7 @@ export function TableroClient({ datos, error, filtros, hoy }: { datos: Datos | n
           <ul className="space-y-2">
             {ESTADOS_REFERIDO.filter((e) => r.porEstado[e.value]).map((e) => (
               <li key={e.value} className="flex items-center justify-between gap-3 text-sm">
-                <span className="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium" style={{ backgroundColor: e.bg, color: e.color }}>{e.label}</span>
+                <span className="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium" style={colores({ backgroundColor: e.bg, color: e.color })}>{e.label}</span>
                 <span className="font-medium tabular-nums text-gray-800">{r.porEstado[e.value]}</span>
               </li>
             ))}

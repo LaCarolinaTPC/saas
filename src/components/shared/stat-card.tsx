@@ -1,4 +1,5 @@
 import { type LucideIcon } from "lucide-react";
+import { colores } from "@/lib/tema-color";
 
 interface StatCardProps {
   label: string;
@@ -14,7 +15,7 @@ export function StatCard({ label, value, change, changeColor = "#10B981", icon: 
       <p className="text-[13px] font-medium text-[#64748B]">{label}</p>
       <div className="mt-2 flex items-end gap-2">
         <span className="text-[28px] font-bold leading-none text-[#0F172A]">{value}</span>
-        <span className="text-[13px] font-medium" style={{ color: changeColor }}>
+        <span className="text-[13px] font-medium" style={colores({ color: changeColor })}>
           {change}
         </span>
       </div>

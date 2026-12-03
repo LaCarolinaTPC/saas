@@ -13,6 +13,7 @@
 import {
   Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
+import { colores } from "@/lib/tema-color";
 
 const AZUL = "#2a78d6";
 const NARANJA = "#eb6834";
@@ -229,7 +230,7 @@ export function BarrasPorDia({
             <LabelList
               dataKey={clave}
               position="top"
-              style={{ fontSize: 11, fill: TINTA, fontWeight: 600 }}
+              style={colores({ fontSize: 11, fill: TINTA, fontWeight: 600 })}
               formatter={(v: unknown) => (Number(v) === max ? fmt(Number(v)) : "")}
             />
           </Bar>

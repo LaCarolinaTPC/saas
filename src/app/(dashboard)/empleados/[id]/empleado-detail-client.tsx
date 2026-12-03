@@ -39,6 +39,7 @@ import {
   updateEmployee,
   addNote,
 } from "@/lib/actions";
+import { colores } from "@/lib/tema-color";
 
 interface EmployeeDisplay {
   id: string;
@@ -921,7 +922,7 @@ export function EmpleadoDetailClient({
                 <h1 className="text-2xl font-semibold text-gray-900">{employee.full_name}</h1>
                 <span
                   className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
-                  style={{ backgroundColor: employee.statusBg, color: employee.statusColor }}
+                  style={colores({ backgroundColor: employee.statusBg, color: employee.statusColor })}
                 >
                   {employee.statusLabel}
                 </span>

@@ -166,7 +166,8 @@ export function movimientoListo(estado: string | null | undefined, exigir: boole
 export const mensajeFaltan = (faltan: readonly string[], puedeExcepcion?: boolean): string => {
   const base = `Para contratar falta: ${faltan.join("; ")}.`;
   if (puedeExcepcion === true) {
-    return `${base} Tienes el permiso «contratar con excepción»: hazlo desde la ficha, pestaña Resumen › Condiciones para contratar › «Contratar con excepción», con la justificación.`;
+    // 3-dic-2026: desde el formulario, al guardar «Contratado» sale la ventana con lo que falta.
+    return `${base} Tienes el permiso «contratar con excepción»: abre el proceso con el lápiz, elige «Contratado» y guarda; te mostrará qué falta para registrarlo a mano o «Contratar con excepción», con la justificación.`;
   }
   if (puedeExcepcion === false) {
     return `${base} No tienes el permiso «contratar con excepción», así que todavía no puedes pasarlo a «Contratado». Para guardar los demás cambios, deja el estado como estaba; si hay que contratarlo sin cumplir todo, pídeselo a quien tenga ese permiso.`;

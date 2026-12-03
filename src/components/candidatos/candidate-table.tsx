@@ -13,6 +13,7 @@ import {
 import { formatDateBogota } from "@/lib/utils";
 import { etapaDePostulacion } from "@/lib/contratacion/constants";
 import { Paginador, usePaginacion } from "@/components/shared/paginacion";
+import { colores } from "@/lib/tema-color";
 
 interface PipelineRecord {
   id: string;
@@ -116,10 +117,10 @@ export function CandidateTable({ pipeline }: CandidateTableProps) {
                 <TableCell>
                   <span
                     className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
-                    style={{
+                    style={colores({
                       backgroundColor: stage.bg,
                       color: stage.color,
-                    }}
+                    })}
                   >
                     {stage.label}
                   </span>

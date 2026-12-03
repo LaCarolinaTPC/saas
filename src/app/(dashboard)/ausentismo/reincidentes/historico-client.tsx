@@ -11,6 +11,7 @@ import type { FilaHistorico, HistoricoReincidencias } from "@/lib/ausentismo/dat
 import { exportarHistoricoReincidencias, textoSituacion } from "@/lib/ausentismo/exportar";
 import { obtenerHistoricoReincidencias } from "../actions";
 import { BotonesExportar } from "../botones-exportar";
+import { colores } from "@/lib/tema-color";
 
 const inputCls =
   "h-9 rounded-lg border border-[#E2E8F0] bg-white px-2 text-sm text-gray-900 outline-none focus:border-[#4F46E5]";
@@ -22,7 +23,7 @@ function CeldaMes({ fila, mes }: { fila: FilaHistorico; mes: string }) {
   return (
     <td
       className="px-2 py-2 text-center text-xs"
-      style={{ backgroundColor: v.noJustificadas > 0 ? "#FEF2F2" : "#EEF2FF" }}
+      style={colores({ backgroundColor: v.noJustificadas > 0 ? "#FEF2F2" : "#EEF2FF" })}
       title={`${etiquetaMes(mes)}: ${v.total} ausencia${v.total === 1 ? "" : "s"}${
         v.noJustificadas > 0 ? `, ${v.noJustificadas} sin justificar` : ""
       }`}

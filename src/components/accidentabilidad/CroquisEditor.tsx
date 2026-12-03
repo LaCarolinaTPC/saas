@@ -12,6 +12,7 @@ import {
   ajustarPunto, largoTrazo, leyenda, siguienteEtiqueta, simplificarTrazo,
   type Croquis, type Elemento, type EstiloTrazo, type Figura, type Plantilla, type Senal, type VehiculoCroquis,
 } from "@/lib/accidentabilidad/croquis";
+import { colores } from "@/lib/tema-color";
 
 // ── Dibujo (compartido por el editor y la lámina que se exporta) ────────────
 
@@ -618,7 +619,7 @@ export default function CroquisEditor({
       <div className="flex flex-wrap gap-2">
         {vehiculos.map((v) => (
           <button key={v.etiqueta} type="button" onClick={() => agregarVehiculo(v)}
-            className={chip} style={{ borderColor: colorDe(v.etiqueta), color: colorDe(v.etiqueta) }} title={v.descripcion}>
+            className={chip} style={colores({ borderColor: colorDe(v.etiqueta), color: colorDe(v.etiqueta) })} title={v.descripcion}>
             <span className="font-bold">{v.etiqueta}</span>
             <span className="max-w-36 truncate font-normal text-gray-600">{v.descripcion}</span>
           </button>

@@ -19,6 +19,7 @@ import {
 } from "recharts";
 import type { MesFlota, PuntoTrayectoria } from "@/lib/analisis-liquidacion/analisis";
 import { MAS_RIESGO } from "./graficos-riesgo";
+import { colores } from "@/lib/tema-color";
 
 const MARCA = "#4F46E5";
 const TINTA = "#0f172a";
@@ -78,7 +79,7 @@ export function LineasTrayectoria({ datos, medida }: { datos: PuntoTrayectoria[]
               <Caja>
                 <p className="font-semibold text-gray-900">{label}</p>
                 {payload.map((p) => (
-                  <p key={String(p.dataKey)} style={{ color: p.color }}>
+                  <p key={String(p.dataKey)} style={colores({ color: p.color })}>
                     {p.dataKey === "retirados" ? "Se retiraron" : "Activos hoy"}:{" "}
                     <span className="font-medium">{p.value == null ? "sin dato" : fmt(Number(p.value))}</span>
                   </p>
@@ -92,7 +93,7 @@ export function LineasTrayectoria({ datos, medida }: { datos: PuntoTrayectoria[]
           height={24}
           iconType="plainline"
           formatter={(v: string) => (
-            <span style={{ color: TINTA, fontSize: 12 }}>{v === "retirados" ? "Se retiraron" : "Activos hoy"}</span>
+            <span style={colores({ color: TINTA, fontSize: 12 })}>{v === "retirados" ? "Se retiraron" : "Activos hoy"}</span>
           )}
         />
         <Line type="monotone" dataKey="retirados" stroke={MAS_RIESGO} strokeWidth={2.5} dot={{ r: 3 }} connectNulls isAnimationActive={false} />

@@ -17,6 +17,7 @@ import {
 import { exportarVencimientos } from "@/lib/operativo/exportar";
 import { actualizarUmbrales } from "./actions";
 import { ChipNivel, Indicador } from "./ui";
+import { colores } from "@/lib/tema-color";
 
 const inputCls =
   "h-9 rounded-lg border border-[#E2E8F0] bg-white px-2 text-sm text-gray-900 outline-none focus:border-[#4F46E5]";
@@ -87,7 +88,7 @@ export function TableroClient({ hoy, tipos, filas, puedeEditar }: {
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm"
-          style={{ borderColor: NIVEL_COLOR[grave].fuerte, backgroundColor: NIVEL_COLOR[grave].suave, color: NIVEL_COLOR[grave].texto }}
+          style={colores({ borderColor: NIVEL_COLOR[grave].fuerte, backgroundColor: NIVEL_COLOR[grave].suave, color: NIVEL_COLOR[grave].texto })}
         >
           <span className="flex items-start gap-2">
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
@@ -181,7 +182,7 @@ export function TableroClient({ hoy, tipos, filas, puedeEditar }: {
                 return (
                   <Fragment key={g.nivel}>
                     <tr>
-                      <td colSpan={10} className="border-y border-[#E2E8F0] px-3 py-1.5" style={{ backgroundColor: c.suave, color: c.texto }}>
+                      <td colSpan={10} className="border-y border-[#E2E8F0] px-3 py-1.5" style={colores({ backgroundColor: c.suave, color: c.texto })}>
                         <button type="button" onClick={() => secciones.alternar(g.nivel)} className="inline-flex items-center gap-2 text-xs font-semibold">
                           {abierto ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                           {NIVEL_LABEL[g.nivel]} · {NIVEL_ACCION[g.nivel]} ({g.filas.length})
@@ -208,8 +209,8 @@ export function TableroClient({ hoy, tipos, filas, puedeEditar }: {
                             </span>
                           )}
                         </td>
-                        <td className="px-3 py-2 font-semibold" style={{ color: c.texto }}>{fechaLegible(f.fecha_vigente)}</td>
-                        <td className="px-3 py-2 text-xs" style={{ color: c.texto }}>{textoDias(f.dias)}</td>
+                        <td className="px-3 py-2 font-semibold" style={colores({ color: c.texto })}>{fechaLegible(f.fecha_vigente)}</td>
+                        <td className="px-3 py-2 text-xs" style={colores({ color: c.texto })}>{textoDias(f.dias)}</td>
                         <td className="px-3 py-2 text-xs text-gray-500">{[f.numero, f.entidad].filter(Boolean).join(" · ") || "—"}</td>
                         <td className="px-3 py-2 text-right">
                           <Link href={`/operativo/vehiculos/${f.codigo}`} title="Abrir la ficha del vehículo" className="inline-flex rounded p-1 text-gray-400 hover:bg-white hover:text-[#4F46E5]">
@@ -287,8 +288,8 @@ function Umbrales({ tipos, puedeEditar, abierto, onAlternar }: {
       {abierto && (
         <div className="border-t border-[#F1F5F9] px-4 py-3">
           <p className="mb-3 text-xs text-gray-500">
-            Días antes del vencimiento en los que el documento pasa a <strong style={{ color: NIVEL_COLOR.proximo.texto }}>próximo a vencer</strong> y a{" "}
-            <strong style={{ color: NIVEL_COLOR.critico.texto }}>crítico</strong>. Vencido y sin dato no dependen de umbral.
+            Días antes del vencimiento en los que el documento pasa a <strong style={colores({ color: NIVEL_COLOR.proximo.texto })}>próximo a vencer</strong> y a{" "}
+            <strong style={colores({ color: NIVEL_COLOR.critico.texto })}>crítico</strong>. Vencido y sin dato no dependen de umbral.
             {!puedeEditar && " Tu tipo de usuario solo consulta."}
           </p>
           <table className="w-full text-sm">

@@ -10,6 +10,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { PROCESO_ESTADOS } from "@/lib/contratacion/constants";
 import { cerrarReferidoPorProceso, reabrirReferidoPorProceso, sincronizarConProceso } from "@/lib/padrino/servidor";
 import { buscarFichaReal, notaDeRevision } from "@/lib/conductores/duplicados";
+import { esReingreso } from "@/lib/contratacion/reingreso";
 
 export interface ActorProceso {
   tipo: "usuario" | "agente" | "sistema";
@@ -145,10 +146,13 @@ export async function asegurarAltaContratado(p: {
     const fechaIngreso = p.fecha_contrato || new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
 
     if (esConductor) {
-      const { data: existente } = await admin.from("conductores").select("id, estado").eq("cedula", p.cedula).maybeSingle();
+      const { data: existente } = await admin.from("conductores").select("id, estado, fecha_retiro").eq("cedula", p.cedula).maybeSingle();
       if (existente) {
-        // Reingreso: reactivar sin pisar el histórico que mantiene GEMA.
-        if (existente.estado !== "ACTIVO") {
+        // Reingreso: reactivar sin pisar el histórico que mantiene GEMA. Solo si se retiró ANTES de
+        // esta contratación: al regularizar un proceso de alguien que ya entró y salió (3-dic-2026,
+        // Freddy Zorro: ingresó el 18-nov y se retiró el 24-nov), contratarlo con fecha 18-nov lo
+        // reactivaba como si hubiera vuelto.
+        if (existente.estado !== "ACTIVO" && esReingreso(existente.fecha_retiro as string | null, fechaIngreso)) {
           await admin
             .from("conductores")
             .update({ estado: "ACTIVO", fecha_reingreso: fechaIngreso, fecha_retiro: null })
@@ -190,12 +194,12 @@ export async function asegurarAltaContratado(p: {
     } else {
       const { data: existente } = await admin
         .from("employees")
-        .select("id, status")
+        .select("id, status, end_date")
         .eq("document_number", p.cedula)
         .limit(1)
         .maybeSingle();
       if (existente) {
-        if (existente.status === "retirado" || existente.status === "inactivo") {
+        if ((existente.status === "retirado" || existente.status === "inactivo") && esReingreso(existente.end_date as string | null, fechaIngreso)) {
           await admin.from("employees").update({ status: "activo", end_date: null }).eq("id", existente.id);
         }
       } else {

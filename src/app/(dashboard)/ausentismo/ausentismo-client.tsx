@@ -35,6 +35,7 @@ import { MatrizClient, type FiltrosMatrizUI } from "./matriz/matriz-client";
 import { IndicadoresClient, type FiltrosIndicadoresUI } from "./indicadores/indicadores-client";
 import type { FilaIndicador } from "@/lib/ausentismo/indicadores";
 import type { CatalogoItem } from "@/lib/ausentismo/matriz";
+import { colores } from "@/lib/tema-color";
 
 /** Colores de los conceptos sembrados; los creados después salen neutros. */
 const TIPO_COLOR: Record<string, { bg: string; color: string }> = {
@@ -51,7 +52,7 @@ function tipoBadge(tipo: string, labels: Record<string, string>) {
   return (
     <span
       className="inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium"
-      style={{ backgroundColor: c.bg, color: c.color }}
+      style={colores({ backgroundColor: c.bg, color: c.color })}
     >
       {labels[tipo] ?? tipo}
     </span>
@@ -170,7 +171,7 @@ export function AusentismoClient({
                       .map((n) => `${NIVEL_ALERTA_LABEL[n]}: ${alertasReincidentes.porNivel[n]}`).join(" · ")
                   }
                   className="rounded-full px-1.5 text-[11px] font-semibold leading-4 text-white"
-                  style={{ backgroundColor: colorGrave.fuerte }}
+                  style={colores({ backgroundColor: colorGrave.fuerte })}
                 >
                   {alertasReincidentes.total}
                 </span>
@@ -197,7 +198,7 @@ export function AusentismoClient({
               <div
                 role="alert"
                 className="space-y-2 rounded-xl border px-4 py-3 text-sm"
-                style={{ borderColor: colorGrave.fuerte, backgroundColor: colorGrave.suave, color: colorGrave.texto }}
+                style={colores({ borderColor: colorGrave.fuerte, backgroundColor: colorGrave.suave, color: colorGrave.texto })}
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <span className="flex items-start gap-2">

@@ -17,6 +17,7 @@ import {
 import { exportarInformeVelocidad, type VistaVelocidad } from "@/lib/operativo/velocidad-export";
 import { actualizarParametrosVelocidad, anularReporteVelocidad, marcarReporteVelocidad } from "./actions";
 import { Paginador, usePaginacion } from "@/components/shared/paginacion";
+import { colores } from "@/lib/tema-color";
 
 const inputCls =
   "h-9 rounded-lg border border-[#E2E8F0] bg-white px-2 text-sm text-gray-700 outline-none focus:border-[#4F46E5] disabled:bg-[#F8FAFC] disabled:text-gray-500";
@@ -630,7 +631,7 @@ function ChipVelocidad({ kmh }: { kmh: number }) {
   return (
     <span
       className="inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold text-white"
-      style={{ backgroundColor: c.fuerte }}
+      style={colores({ backgroundColor: c.fuerte })}
       title={NIVEL_VELOCIDAD_LABEL[n]}
     >
       {kmh.toFixed(0)} km/h

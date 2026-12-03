@@ -9,6 +9,7 @@ import {
 } from "@/lib/gema/gps-reglas";
 import { sumarDias } from "@/lib/operativo/velocidad-reglas";
 import type { KpisGps, PosicionesFlota } from "@/lib/operativo/gps-flota";
+import { colores } from "@/lib/tema-color";
 
 const inputCls = "h-9 rounded-lg border border-[#E2E8F0] bg-white px-2 text-sm text-gray-900 outline-none focus:border-[#4F46E5]";
 const labelCls = "mb-1 block text-xs font-medium uppercase tracking-wide text-gray-500";
@@ -116,8 +117,8 @@ export function GpsClient({ hoy, desde, hasta, posiciones, kpis, errorKpis }: {
               onClick={() => setFiltro(filtro === e ? "problemas" : e)}
               className={`${tarjeta} text-left transition hover:bg-[#F8FAFC] ${filtro === e ? "ring-2 ring-[#4F46E5]" : ""}`}
             >
-              <div className="flex items-center gap-1.5 text-xs font-medium" style={{ color: COLOR_ESTADO[e].texto }}>
-                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: COLOR_ESTADO[e].punto }} />
+              <div className="flex items-center gap-1.5 text-xs font-medium" style={colores({ color: COLOR_ESTADO[e].texto })}>
+                <span className="h-2 w-2 rounded-full" style={colores({ backgroundColor: COLOR_ESTADO[e].punto })} />
                 {ESTADO_REPORTE_LABEL[e]}
               </div>
               <div className="mt-1 text-2xl font-semibold tabular-nums text-gray-900">{n(resumen.porEstado[e])}</div>
@@ -223,8 +224,8 @@ function Fila({ p, min, estado }: { p: PosicionGps; min: number | null; estado: 
   return (
     <tr>
       <td className="py-2 pr-3">
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: COLOR_ESTADO[estado].texto }}>
-          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: COLOR_ESTADO[estado].punto }} />
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium" style={colores({ color: COLOR_ESTADO[estado].texto })}>
+          <span className="h-2 w-2 rounded-full" style={colores({ backgroundColor: COLOR_ESTADO[estado].punto })} />
           {ESTADO_REPORTE_LABEL[estado].split(" (")[0]}
         </span>
       </td>
@@ -233,7 +234,7 @@ function Fila({ p, min, estado }: { p: PosicionGps; min: number | null; estado: 
         {p.placa && <span className="ml-1.5 text-xs text-gray-500">{p.placa}</span>}
       </td>
       <td className="py-2 pr-3 tabular-nums text-gray-700">{p.fecha_hora ?? "—"}</td>
-      <td className={`py-2 pr-3 tabular-nums ${estado === "al_dia" ? "text-gray-600" : "font-semibold"}`} style={estado === "al_dia" ? undefined : { color: COLOR_ESTADO[estado].texto }}>
+      <td className={`py-2 pr-3 tabular-nums ${estado === "al_dia" ? "text-gray-600" : "font-semibold"}`} style={estado === "al_dia" ? undefined : colores({ color: COLOR_ESTADO[estado].texto })}>
         {textoTiempo(min)}
       </td>
       <td className="py-2 pr-3 text-gray-600">{p.evento ?? "—"}</td>

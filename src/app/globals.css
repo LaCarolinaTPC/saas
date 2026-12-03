@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+/* Modo oscuro generado (npm run tema:oscuro): va después de las utilidades de Tailwind en su misma capa. */
+@import "./tema-oscuro.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -89,7 +91,7 @@
   --accent-foreground: #4F46E5;
   --destructive: #EF4444;
   --border: #E2E8F0;
-  --input: #E2E8F0;
+  --input: #CBD5E1; /* slate-300: el borde de los campos se notaba poco (3-dic-2026) */
   --ring: #4F46E5;
   --chart-1: #4F46E5;
   --chart-2: #10B981;

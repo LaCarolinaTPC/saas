@@ -14,6 +14,7 @@ import { hoyArchivo, type DatosExport } from "@/lib/incapacidades/exportar";
 import { etiquetaEstado } from "@/lib/incapacidades/formato";
 import { ChipConciliacion } from "../[id]/saldo-panel";
 import { Fallo, SinAcceso } from "../sin-acceso";
+import { colores } from "@/lib/tema-color";
 
 export const dynamic = "force-dynamic";
 
@@ -140,7 +141,7 @@ export default async function ConciliacionPage({ searchParams }: { searchParams:
                     <td className="px-3 py-2 text-right tabular-nums">{cop(g.reclamado)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{cop(g.abonos)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{cop(g.ajustes)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums font-semibold" style={{ color: g.saldo > 0 ? "#B45309" : g.saldo < 0 ? "#7C3AED" : "#059669" }}>{cop(g.saldo)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums font-semibold" style={colores({ color: g.saldo > 0 ? "#B45309" : g.saldo < 0 ? "#7C3AED" : "#059669" })}>{cop(g.saldo)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -182,7 +183,7 @@ export default async function ConciliacionPage({ searchParams }: { searchParams:
                     <td className="px-3 py-2 text-right tabular-nums">{cop(f.valor_reclamado)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{cop(f.abonos_aplicados)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{cop(f.ajustes_saldo)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums font-semibold" style={{ color: ESTADOS_CONCILIACION[s.estado].color }}>{cop(s.saldo)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums font-semibold" style={colores({ color: ESTADOS_CONCILIACION[s.estado].color })}>{cop(s.saldo)}</td>
                     <td className="px-3 py-2"><ChipConciliacion estado={s.estado} /></td>
                     <td className="px-3 py-2">
                       <ChipEstado estado={f.estado} />

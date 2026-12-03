@@ -11,6 +11,7 @@ import { formatDateBogota } from "@/lib/utils";
 import { BENEFICIARIO_LABEL, VISTAS_HITOS, estadoHito, type FiltrosHitos, type HitoFila } from "@/lib/padrino/hitos";
 import { decidirHito, evaluarHitosAhora, hitosParaPdf, marcarPagados } from "@/lib/padrino/actions";
 import { descargarPdfHitos } from "@/lib/padrino/hitos-pdf";
+import { colores } from "@/lib/tema-color";
 
 const COP = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 const inputCls =
@@ -21,7 +22,7 @@ const areaCls =
 export function HitoBadge({ estado }: { estado: string }) {
   const e = estadoHito(estado);
   return (
-    <span className="inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium" style={{ backgroundColor: e?.bg ?? "#F1F5F9", color: e?.color ?? "#64748B" }}>
+    <span className="inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium" style={colores({ backgroundColor: e?.bg ?? "#F1F5F9", color: e?.color ?? "#64748B" })}>
       {e?.label ?? estado}
     </span>
   );

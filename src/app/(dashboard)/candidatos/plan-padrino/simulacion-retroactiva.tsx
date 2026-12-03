@@ -14,6 +14,7 @@ import { BENEFICIARIO_LABEL, estadoHito } from "@/lib/padrino/hitos";
 import { resumenRetroactivo, type FilaRetroactiva, type HitoVista, type SimulacionRetroactiva } from "@/lib/padrino/retroactivo";
 import { simularRetroactivo } from "@/lib/padrino/actions";
 import { inputCls } from "./buscadores";
+import { colores } from "@/lib/tema-color";
 
 const COP = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 
@@ -68,7 +69,7 @@ function ListaHitos({ titulo, hitos }: { titulo: string; hitos: HitoVista[] }) {
                   </td>
                   <td className="whitespace-nowrap py-1 pr-2 text-right tabular-nums text-gray-900">{COP.format(h.valor)}</td>
                   <td className="py-1">
-                    <span className="rounded-full px-1.5 py-0.5 text-[10px] font-medium" style={{ background: e?.bg, color: e?.color }}>{e?.label ?? h.estado}</span>
+                    <span className="rounded-full px-1.5 py-0.5 text-[10px] font-medium" style={colores({ background: e?.bg, color: e?.color })}>{e?.label ?? h.estado}</span>
                   </td>
                 </tr>
               );

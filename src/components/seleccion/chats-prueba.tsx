@@ -31,6 +31,7 @@ import { activarReloj, adelantarReloj, adelantoActual, ahoraPrueba, cambiarVeloc
 import { ETIQUETA_MENSAJE, avisarPrueba } from "./profesor-tipos";
 import { cronPrueba, pendientesChatPrueba } from "@/lib/seleccion/prueba-profesor-actions";
 import type { ItemCronPrueba } from "@/lib/seleccion/cron-prueba-servidor";
+import { colores } from "@/lib/tema-color";
 
 /** Copia en el navegador de la lista de chats de prueba (cada chat guarda lo suyo con PREFIJO_GUARDADO). La fuente es la base. */
 const CLAVE_LISTA = "gestivo:seleccion:chats-prueba";
@@ -312,7 +313,7 @@ export function ChatsPrueba({
                     }`}
                   >
                     <span aria-hidden className={`absolute inset-y-0 left-0 w-0.5 ${seleccionado ? "bg-primary" : "bg-transparent"}`} />
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-semibold" style={{ background: tono.bg, color: tono.fg }}>
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-semibold" style={colores({ background: tono.bg, color: tono.fg })}>
                       {iniciales(r?.nombre ?? null, c.numero)}
                     </span>
                     <div className="min-w-0 flex-1">
@@ -367,7 +368,7 @@ export function ChatsPrueba({
                           {c.config.cromaReal ? "Croma real" : `Simulado · ${resumenEscenario(c.config.escenario)}`}
                         </span>
                         {est && (
-                          <span className="shrink-0 rounded px-1.5 py-px text-[10px] font-medium" style={{ backgroundColor: est.bg, color: est.color }}>
+                          <span className="shrink-0 rounded px-1.5 py-px text-[10px] font-medium" style={colores({ backgroundColor: est.bg, color: est.color })}>
                             {est.label}
                           </span>
                         )}

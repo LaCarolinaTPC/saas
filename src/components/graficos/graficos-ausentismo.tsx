@@ -16,6 +16,7 @@ import {
 } from "recharts";
 import type { Grupo, GrupoMensual } from "@/lib/ausentismo/indicadores";
 import { SIN_DATO } from "@/lib/ausentismo/indicadores";
+import { colores } from "@/lib/tema-color";
 
 export type Medida = "dias" | "eventos";
 
@@ -107,7 +108,7 @@ export function BarrasHorizontales({ datos, medida, anchoEtiqueta = 190, anchoFi
               dataKey={medida}
               position="right"
               offset={6}
-              style={{ fontSize: 11, fill: TINTA, fontWeight: 500 }}
+              style={colores({ fontSize: 11, fill: TINTA, fontWeight: 500 })}
               formatter={(v: unknown) => fmt(Number(v))}
             />
           </Bar>
@@ -169,7 +170,7 @@ export function BarrasMensuales({ datos, medida, alto = 220, anchoFijo }: {
             <LabelList
               dataKey={medida}
               position="top"
-              style={{ fontSize: 11, fill: TINTA, fontWeight: 600 }}
+              style={colores({ fontSize: 11, fill: TINTA, fontWeight: 600 })}
               formatter={(v: unknown) => (Number(v) === max && max > 0 ? fmt(Number(v)) : "")}
             />
           </Bar>

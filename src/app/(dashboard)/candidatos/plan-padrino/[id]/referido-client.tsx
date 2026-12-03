@@ -20,6 +20,7 @@ import {
 import type { getReferido } from "@/lib/padrino/datos";
 import { EstadoBadge } from "../plan-padrino-client";
 import { HitoBadge } from "../hitos/hitos-client";
+import { colores } from "@/lib/tema-color";
 
 type Datos = NonNullable<Awaited<ReturnType<typeof getReferido>>>;
 
@@ -98,7 +99,7 @@ export function ReferidoClient({ datos, alertas = [], puedeRegistrar, puedeAprob
               proceso ? (
                 <span className="inline-flex flex-wrap items-center gap-1">
                   {procEstado && (
-                    <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: procEstado.bg, color: procEstado.color }}>
+                    <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={colores({ backgroundColor: procEstado.bg, color: procEstado.color })}>
                       {procEstado.label}
                     </span>
                   )}

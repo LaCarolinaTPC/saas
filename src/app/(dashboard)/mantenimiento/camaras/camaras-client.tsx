@@ -14,6 +14,7 @@ import {
   type Elemento, type TipoNovedad,
 } from "@/lib/mantenimiento/camaras-reglas";
 import { consultarViajes, crearTipoNovedad, eliminarRevision, registrarRevision } from "./actions";
+import { colores } from "@/lib/tema-color";
 
 const OTRO = "otro";
 
@@ -33,7 +34,7 @@ export function ChipDiferencia({ conteo, aforo, etiqueta }: {
   return (
     <span
       className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium"
-      style={{ background: c.suave, color: c.texto }}
+      style={colores({ background: c.suave, color: c.texto })}
       title={d.porcentaje != null ? `${d.porcentaje} % del aforo` : undefined}
     >
       {etiqueta && <span className="opacity-70">{etiqueta}</span>}

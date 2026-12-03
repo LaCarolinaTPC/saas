@@ -16,6 +16,7 @@ import { RESULTADOS_PSICO_EXTERNA, type ResultadoPsicoExterna } from "@/lib/sele
 import { estadoInfo } from "@/lib/contratacion/constants";
 import { ETIQUETA_ESTADO_PRUEBA, textoCortes, type EstadoPrueba } from "@/lib/seleccion/psico-resultados";
 import { descargarPlantilla, guardarResultadosAccion, leerResultadosAccion, marcarInscritosAccion, reprogramarAccion } from "./actions";
+import { colores } from "@/lib/tema-color";
 
 const BOTON = "inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-sm font-medium text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-50";
 const PRIMARIO = "inline-flex items-center gap-1.5 rounded-lg bg-[#4F46E5] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#4338CA] disabled:opacity-50";
@@ -52,7 +53,7 @@ function Prueba() {
 function Etapa({ estado }: { estado: string }) {
   const e = estadoInfo(estado);
   return e ? (
-    <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ backgroundColor: e.bg, color: e.color }}>
+    <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium" style={colores({ backgroundColor: e.bg, color: e.color })}>
       {e.label}
     </span>
   ) : (
