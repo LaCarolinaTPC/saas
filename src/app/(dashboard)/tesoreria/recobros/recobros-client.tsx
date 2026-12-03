@@ -534,6 +534,7 @@ const ACCION_EVENTO: Record<string, string> = {
   pago_registrado: "Pago registrado",
   rescate_migracion: "Recuperado en la migración",
   cierre_manual: "Cierre manual (Tesorería)",
+  reabierto_caja: "Reabierto para Caja (Tesorería)",
 };
 
 interface ItemTiempo { orden: string; cuando: string; titulo: string; quien: string | null; detalle?: string | null; rojo?: boolean }

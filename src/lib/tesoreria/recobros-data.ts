@@ -73,7 +73,7 @@ export const SELECT_RECOBRO_V2 =
   "cobro_estado, cobro_valor, cobro_fecha, cobro_at, incobrable_motivo, incobrable_solicitado_at, " +
   "incobrable_autoriza_nombre, incobrable_autoriza_fecha, incobrable_soporte, incobrable_autorizado_por_email, incobrable_autorizado_at, " +
   "liquidacion_marcada_at, liquidacion_concepto, liquidacion_valor_descontado, liquidacion_soporte, liquidacion_nota, liquidacion_at, " +
-  "gema_cargue_confirmado_at, alertas";
+  "gema_cargue_confirmado_at, alertas, caja_desde";
 
 const uno = <T extends string>(v: unknown, validos: readonly T[]): T | null =>
   validos.includes(v as T) ? (v as T) : null;
@@ -95,6 +95,7 @@ export function mapRecobroV2(r: Record<string, unknown>): Recobro {
     notaSolicitud: txt(r.nota_solicitud),
     solicitadoPorEmail: txt(r.solicitado_por_email),
     solicitadoAt: String(r.solicitado_at),
+    cajaDesde: txt(r.caja_desde),
     abonoId: num(r.abono_id),
     abonoFecha: txt(r.abono_fecha),
     anuladaAt: txt(r.anulada_at),

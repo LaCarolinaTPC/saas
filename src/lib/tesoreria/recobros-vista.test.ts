@@ -204,7 +204,8 @@ test("control de Caja desde el 1-dic-2026: cartulina → cámaras → caja", () 
   // Sin registro del cajero desde que llegó a Caja (2-dic), nunca antes del inicio del control.
   assert.deepEqual(f.diasSinRegistro, ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-07"]);
   // El 30-nov a las 23:00 de Bogotá ya es 1-dic en UTC: cuenta el día de Bogotá.
-  const borde = filaBandeja(sol({ ...dic, origen: "cartulina", solicitadoAt: "2026-12-01T04:00:00Z" }), [], [], nombre, hoy);
+  // (Sin revisar todavía: si Cámaras ya lo hubiera confirmado en diciembre, entraría por la confirmación.)
+  const borde = filaBandeja(sol({ ...dic, origen: "cartulina", solicitadoAt: "2026-12-01T04:00:00Z", estado: "pendiente", resultado: null, resueltoAt: null }), [], [], nombre, hoy);
   assert.equal(borde.enControl, false);
 });
 
@@ -253,6 +254,53 @@ test("indicadores del control de Caja", () => {
   assert.equal(c.valorCobrado, 37_000);
   assert.equal(c.diasPrimeraGestion, 1.5);  // b: 1→3 dic = 2; c: 1→2 dic = 1
   assert.equal(c.diasAlCobro, 4);           // c: 1→5 dic
+});
+
+test("reabierto para Caja: reportado el 30-nov, entra a Caja desde caja_desde", () => {
+  const hoy = "2026-12-07";
+  // Reportado el 30-nov, confirmado por Cámaras el 1-dic, reabierto por Tesorería el 3-dic.
+  const s = sol({ origen: "cartulina", solicitadoAt: "2026-11-30T22:18:00Z", resueltoAt: "2026-12-02T00:31:00Z", cajaDesde: "2026-12-03" });
+  const f = filaBandeja(s, [], [], nombre, hoy, "2026-11-01");
+  assert.equal(f.enControl, true);
+  assert.equal(f.desdeInicio, true);
+  assert.equal(enAlcanceRecobros(f), true);
+  assert.equal(estadoCaja(f), "por_gestionar");
+  // Los días sin registro cuentan desde que llegó a Caja, no desde el 1-dic.
+  assert.deepEqual(f.diasSinRegistro.filter((d) => d < "2026-12-03"), []);
+  // El atraso cuenta desde el 3-dic, no desde que Cámaras lo confirmó (1-dic):
+  // el 4-dic lleva 1 día hábil (desde el 1-dic serían 3 y ya saldría atrasado).
+  const el4 = filaBandeja(s, [], [], nombre, "2026-12-04", "2026-11-01");
+  assert.equal(indicadoresControlCaja([el4], "2026-12-04").atrasados, 0);
+  assert.equal(indicadoresControlCaja([f], hoy).atrasados, 1);
+  // Con cierre manual y sin la marca sigue fuera, como los otros cerrados el 2-dic.
+  const sinMarca = filaBandeja({ ...s, cajaDesde: null, cobroEstado: "cierre_manual", cobroAt: "2026-12-02T19:00:00Z" }, [], [], nombre, hoy, "2026-11-01");
+  assert.equal(enAlcanceRecobros(sinMarca), false);
+});
+
+test("previo al 1-dic que Cámaras confirma en diciembre: entra a Caja ese día", () => {
+  const hoy = "2026-12-04";
+  // Reportado el 30-nov, todavía sin revisar: fuera.
+  const pendiente = sol({ origen: "cartulina", solicitadoAt: "2026-11-30T22:22:00Z", estado: "pendiente", resultado: null, resueltoAt: null });
+  assert.equal(enAlcanceRecobros(filaBandeja(pendiente, [], [], nombre, hoy, "2026-11-01")), false);
+  // Cámaras lo confirma como recobro el 3-dic: entra, por gestionar, desde el 3-dic.
+  const conf = filaBandeja({ ...pendiente, estado: "resuelto", resultado: "recobro", resueltoAt: "2026-12-03T15:00:00Z" },
+    [], [], nombre, hoy, "2026-11-01");
+  assert.equal(conf.enControl, true);
+  assert.equal(enAlcanceRecobros(conf), true);
+  assert.equal(estadoCaja(conf), "por_gestionar");
+  assert.deepEqual(conf.diasSinRegistro.filter((d) => d < "2026-12-03"), []);
+  // Normalidad: nada que cobrar, sigue fuera.
+  const normal = filaBandeja({ ...pendiente, estado: "resuelto", resultado: "normalidad_timbradas", resueltoAt: "2026-12-03T15:00:00Z" },
+    [], [], nombre, hoy, "2026-11-01");
+  assert.equal(enAlcanceRecobros(normal), false);
+  // Con cierre manual no vuelve solo, aunque Cámaras lo confirmara en diciembre.
+  const cerrado = filaBandeja({ ...pendiente, estado: "resuelto", resultado: "recobro", resueltoAt: "2026-12-01T17:00:00Z",
+    cobroEstado: "cierre_manual", cobroAt: "2026-12-02T19:00:00Z" }, [], [], nombre, hoy, "2026-11-01");
+  assert.equal(enAlcanceRecobros(cerrado), false);
+  // Confirmado antes del 1-dic: fuera, como estaba.
+  const viejo = filaBandeja({ ...pendiente, estado: "resuelto", resultado: "recobro", resueltoAt: "2026-11-30T23:00:00Z" },
+    [], [], nombre, hoy, "2026-11-01");
+  assert.equal(enAlcanceRecobros(viejo), false);
 });
 
 test("cierre manual: cerrado sin cobro, fuera de Caja y con su texto", () => {

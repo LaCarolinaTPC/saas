@@ -7,7 +7,7 @@
 
 import { sumarDias } from "./calendario-pago";
 import {
-  ABONO_GESTIONADO, ABONO_POR_GESTIONAR, diasHabilesEntre, diasSinRegistro, enControlCaja, ESTADOS_CAJERO, estadoRecobro, fechaBogota,
+  ABONO_GESTIONADO, ABONO_POR_GESTIONAR, diasHabilesEntre, diasSinRegistro, enControlCaja, ESTADOS_CAJERO, fechaEntradaCaja, estadoRecobro, fechaBogota,
   INICIO_CONTROL_CAJA, inicioRevision, semaforo, sinGestionHoy, textoEstado, valorRecibidoTotal,
   type CorreccionValorRecibido, type EstadoCalculado, type EstadoRecobro, type FilaRecobro, type GestionBase,
   type OrigenSolicitud, type ResultadoRevision, type RolRecobros, type Semaforo, type SolicitudBase, type TipoSolicitud,
@@ -92,6 +92,8 @@ export interface FilaBandeja extends FilaRecobro {
   enControl: boolean;
   /** Reportado (o abono de GEMA creado) desde el 1-dic-2026: solo eso aparece en Recobros. */
   desdeInicio: boolean;
+  /** Día en que Tesorería lo reabrió para Caja (recobro previo al 1-dic); null si cuenta la solicitud. */
+  cajaDesde: string | null;
   semaforo: Semaforo;
   textoEstado: string;
   diasEnEstado: number;
@@ -164,7 +166,7 @@ export function filaBandeja(
   // Sin abono en GEMA, Caja responde solo por lo que está en el control (desde el 1-dic).
   const conAbono = s.origen === "abono_gema" || s.gemaAbonoEstado != null;
   const deCaja = conAbono || enControl;
-  const inicioCaja = !deCaja ? null : conAbono ? inicioRegistro : masTarde(inicioRegistro, INICIO_CONTROL_CAJA);
+  const inicioCaja = !deCaja ? null : conAbono ? inicioRegistro : masTarde(inicioRegistro, masTarde(fechaEntradaCaja(s), INICIO_CONTROL_CAJA));
   return {
     id: s.id,
     tipo: s.tipo,
@@ -186,7 +188,8 @@ export function filaBandeja(
     saldo: pagado ? 0 : Math.max(0, (valor ?? 0) - recibido),
     gemaAbono: s.gemaAbonoEstado ?? null,
     enControl,
-    desdeInicio: !!s.solicitadoAt && fechaBogota(s.solicitadoAt) >= INICIO_CONTROL_CAJA,
+    desdeInicio: !!s.solicitadoAt && fechaEntradaCaja(s) >= INICIO_CONTROL_CAJA,
+    cajaDesde: s.cajaDesde ?? null,
     inicioRevision: inicioRevision(s),
     resueltoEn: s.estado === "resuelto" && s.resueltoAt ? fechaBogota(s.resueltoAt) : null,
     estado: e,
@@ -368,7 +371,7 @@ export interface IndicadoresControlCaja {
 }
 
 type FilaControl = Pick<FilaBandeja, "enControl" | "estado" | "gestiones" | "saldo" | "recibido" | "valorRecobro" | "diasSinRegistro"
-  | "origen" | "gemaAbono">;
+  | "origen" | "gemaAbono"> & Partial<Pick<FilaBandeja, "cajaDesde">>;
 
 /**
  * Cómo va el seguimiento de Caja de lo que entró al control desde el 1-dic:
@@ -385,7 +388,8 @@ export function indicadoresControlCaja(filas: readonly FilaControl[], hoy: strin
   for (const f of filas) {
     if (!f.enControl || f.gemaAbono != null) continue;
     const est = f.estado.estado;
-    const llego = f.estado.habilitadoDesde;
+    // Lo reabierto por Tesorería cuenta desde que llegó a Caja, no desde que Cámaras lo confirmó.
+    const llego = f.estado.habilitadoDesde ? masTarde(f.cajaDesde ?? undefined, f.estado.habilitadoDesde) : null;
     if (!llego) continue;
     r.diasSinRegistro += f.diasSinRegistro.length;
     const primera = f.gestiones[0]?.fecha ?? null;
