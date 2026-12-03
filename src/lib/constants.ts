@@ -7,7 +7,7 @@ import {
   Calculator, ReceiptText, TrendingUp, Wrench, Flame, Gauge, Timer, Scale, Satellite,
   MessageCircle, Bus, CalendarClock, ClipboardPlus, BadgeDollarSign, Activity, HeartPulse,
   Landmark, Coins, MinusCircle, ClipboardCheck, LineChart, Cctv, Fuel, HeartHandshake, MessageSquareText, Tv,
-  Stethoscope, Receipt, type LucideIcon,
+  Stethoscope, Receipt, NotebookPen, type LucideIcon,
 } from "lucide-react";
 
 export type NavLeaf = {
@@ -88,6 +88,8 @@ export const NAV_TREE: NavEntry[] = [
     icon: Bus,
     items: [
       { label: "Preoperacional", href: "/operativo/preoperacional", icon: ClipboardCheck },
+      // Novedades de la operación (cierre de vías, congestión, flota…): acceso directo (3-dic-2026).
+      { label: "Novedades", href: "/operativo/novedades", icon: NotebookPen },
       { label: "Vencimientos", href: "/operativo", icon: CalendarClock },
       { label: "Vehículos", href: "/operativo/vehiculos", icon: Bus },
       { label: "Exceso velocidad", href: "/operativo/velocidad", icon: Gauge },

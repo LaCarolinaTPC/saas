@@ -10,7 +10,8 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
 import { hoyBogota } from "@/lib/operativo/constants";
-import { validarDetalle, validarNovedad, type DatosDetalle, type DatosNovedad } from "@/lib/operativo/novedades-reglas";
+import { separarRutas, validarDetalle, validarNovedad, type DatosDetalle, type DatosNovedad } from "@/lib/operativo/novedades-reglas";
+import { MIGRACIONES_NOVEDADES, getRutasGema } from "@/lib/operativo/novedades";
 
 const RUTA = "/operativo/novedades";
 type Resultado = { ok: true } | { ok: false; error: string };
@@ -24,8 +25,8 @@ async function exigirEdicion() {
 
 const fallo = (e: unknown): Resultado => {
   const msg = e instanceof Error ? e.message : String(e);
-  if (/operativo_novedades/.test(msg) && /(does not exist|schema cache|Could not find)/i.test(msg)) {
-    return { ok: false, error: "Falta aplicar la migración de las novedades de la operación (20261130205244)." };
+  if (/operativo_novedades|ciudad|direccion/.test(msg) && /(does not exist|schema cache|Could not find)/i.test(msg)) {
+    return { ok: false, error: MIGRACIONES_NOVEDADES };
   }
   return { ok: false, error: msg };
 };
@@ -34,7 +35,9 @@ const fallo = (e: unknown): Resultado => {
 export async function crearNovedad(input: DatosNovedad & DatosDetalle): Promise<Resultado> {
   try {
     const perms = await exigirEdicion();
-    const n = validarNovedad(input, hoyBogota());
+    const hoy = hoyBogota();
+    // Las rutas se validan contra las de GEMA (3-dic-2026).
+    const n = validarNovedad(input, hoy, await getRutasGema(hoy));
     if (!n.ok) throw new Error(n.error);
     const d = validarDetalle(input);
     if (!d.ok) throw new Error(d.error);
@@ -89,9 +92,14 @@ export async function agregarDetalle(novedadId: string, input: DatosDetalle): Pr
 export async function editarNovedad(novedadId: string, input: DatosNovedad): Promise<Resultado> {
   try {
     const perms = await exigirEdicion();
-    const n = validarNovedad(input, hoyBogota());
+    const hoy = hoyBogota();
+    const db = createAdminClient();
+    // Las de GEMA, más las que la novedad ya tenía: corregir otra cosa no obliga a quitar
+    // una ruta que GEMA dejó de usar.
+    const { data: actual } = await db.from("operativo_novedades").select("rutas").eq("id", novedadId).maybeSingle();
+    const n = validarNovedad(input, hoy, [...(await getRutasGema(hoy)), ...separarRutas(actual?.rutas as string | null)]);
     if (!n.ok) throw new Error(n.error);
-    const { data, error } = await createAdminClient()
+    const { data, error } = await db
       .from("operativo_novedades")
       .update({ ...n.valor, updated_at: new Date().toISOString(), actualizado_por_email: perms.userEmail })
       .eq("id", novedadId)

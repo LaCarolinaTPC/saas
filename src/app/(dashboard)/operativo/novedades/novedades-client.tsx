@@ -5,11 +5,14 @@ import { useRouter } from "next/navigation";
 import { Ban, Clock, MapPin, Pencil, Plus, Route, Search, Trash2, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import {
-  CATEGORIAS_NOVEDAD, MAX_DETALLE, agruparPorDia, colorCategoria, conteoPorCategoria, etiquetaCategoria, horaAhoraBogota, horaLegible,
+  CATEGORIAS_NOVEDAD, MAX_DETALLE, SEPARADOR_RUTAS, agruparPorDia, colorCategoria, conteoPorCategoria, etiquetaCategoria, horaAhoraBogota,
+  horaLegible, separarRutas,
   type Novedad,
 } from "@/lib/operativo/novedades-reglas";
 import { agregarDetalle, anularNovedad, crearNovedad, editarNovedad, quitarDetalle } from "./actions";
 import { colores } from "@/lib/tema-color";
+import { CampoDireccionColombia } from "@/components/direccion-colombia-campo";
+import { CIUDAD_POR_DEFECTO, direccionVacia, type DireccionCo } from "@/lib/direccion-colombia";
 
 type NovedadVista = Novedad & { anulada: { at: string; por: string | null; motivo: string | null } | null };
 
@@ -28,9 +31,47 @@ function restarDias(f: string, dias: number): string {
   return new Date(Date.parse(`${f}T12:00:00Z`) - dias * 864e5).toISOString().slice(0, 10);
 }
 
+/**
+ * Rutas afectadas: se marcan de las rutas de GEMA (3-dic-2026); el servidor vuelve a validarlas.
+ * Una ruta que la novedad ya tenía y GEMA dejó de usar se muestra aparte y se puede quitar.
+ */
+function SelectorRutas({ rutasGema, valor, onCambio, disabled }: { rutasGema: string[]; valor: string[]; onCambio: (v: string[]) => void; disabled: boolean }) {
+  const enGema = (r: string) => rutasGema.some((g) => g.toLowerCase() === r.toLowerCase());
+  const marcada = (r: string) => valor.some((v) => v.toLowerCase() === r.toLowerCase());
+  const alternar = (r: string) => onCambio(marcada(r) ? valor.filter((v) => v.toLowerCase() !== r.toLowerCase()) : [...valor, r]);
+  const fuera = valor.filter((v) => !enGema(v));
+  const chip = (activa: boolean) =>
+    `inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium disabled:opacity-50 ${
+      activa ? "border-[#4F46E5] bg-[#EEF2FF] text-[#3730A3]" : "border-[#CBD5E1] bg-white text-gray-600 hover:border-[#94A3B8]"
+    }`;
+  return (
+    <div role="group" aria-labelledby="nov-rutas-titulo">
+      <p id="nov-rutas-titulo" className={labelCls}>Rutas afectadas (opcional, de GEMA)</p>
+      {rutasGema.length === 0 && !fuera.length ? (
+        <p className="text-xs text-amber-700">No se pudieron leer las rutas de GEMA: guarde la novedad sin rutas o intente más tarde.</p>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {rutasGema.map((r) => (
+            <button key={r} type="button" aria-pressed={marcada(r)} disabled={disabled} onClick={() => alternar(r)} className={chip(marcada(r))}>
+              <Route className="h-3 w-3" />
+              {r}
+            </button>
+          ))}
+          {fuera.map((r) => (
+            <button key={r} type="button" aria-pressed disabled={disabled} onClick={() => alternar(r)} className="inline-flex items-center gap-1 rounded-full border border-amber-400 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 disabled:opacity-50" title="Ya no está en GEMA: pulse para quitarla">
+              {r} (no está en GEMA) <X className="h-3 w-3" />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Formulario de la novedad (crear o corregir). Al crear lleva también el primer detalle con su hora. */
 function FormNovedad({
   hoy,
+  rutasGema,
   inicial,
   conDetalle,
   ocupado,
@@ -38,16 +79,22 @@ function FormNovedad({
   onCancelar,
 }: {
   hoy: string;
-  inicial?: { fecha: string; categoria: string; lugar: string | null; rutas: string | null };
+  rutasGema: string[];
+  inicial?: { fecha: string; categoria: string; lugar: string | null; rutas: string | null; ciudad: string | null; direccion: DireccionCo | null };
   conDetalle: boolean;
   ocupado: boolean;
-  onGuardar: (v: { fecha: string; categoria: string; lugar: string; rutas: string; hora: string; detalle: string }) => void;
+  onGuardar: (v: { fecha: string; categoria: string; direccion: DireccionCo; rutas: string; hora: string; detalle: string }) => void;
   onCancelar: () => void;
 }) {
   const [fecha, setFecha] = useState(inicial?.fecha ?? hoy);
   const [categoria, setCategoria] = useState(inicial?.categoria ?? "");
-  const [lugar, setLugar] = useState(inicial?.lugar ?? "");
-  const [rutas, setRutas] = useState(inicial?.rutas ?? "");
+  // Una novedad anterior a la dirección por partes trae solo el texto: va a la referencia.
+  const [direccion, setDireccion] = useState<DireccionCo>(
+    () =>
+      inicial?.direccion ??
+      (inicial?.lugar ? { ...direccionVacia(inicial.ciudad ?? CIUDAD_POR_DEFECTO), referencia: inicial.lugar } : direccionVacia())
+  );
+  const [rutas, setRutas] = useState<string[]>(() => separarRutas(inicial?.rutas));
   const [hora, setHora] = useState(horaAhoraBogota());
   const [detalle, setDetalle] = useState("");
   return (
@@ -55,7 +102,7 @@ function FormNovedad({
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
-        onGuardar({ fecha, categoria, lugar, rutas, hora, detalle });
+        onGuardar({ fecha, categoria, direccion, rutas: rutas.join(SEPARADOR_RUTAS), hora, detalle });
       }}
     >
       <div className="grid gap-3 sm:grid-cols-[150px_1fr]">
@@ -73,16 +120,8 @@ function FormNovedad({
           </select>
         </div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className={labelCls} htmlFor="nov-lugar">Lugar o vía (opcional)</label>
-          <input id="nov-lugar" value={lugar} onChange={(e) => setLugar(e.target.value)} maxLength={200} placeholder="Ej.: Calle 30 con Carrera 8, sentido norte" className={`${inputCls} w-full`} />
-        </div>
-        <div>
-          <label className={labelCls} htmlFor="nov-rutas">Rutas afectadas (opcional)</label>
-          <input id="nov-rutas" value={rutas} onChange={(e) => setRutas(e.target.value)} maxLength={200} placeholder="Ej.: R12, R15" className={`${inputCls} w-full`} />
-        </div>
-      </div>
+      <CampoDireccionColombia titulo="Lugar o vía" valor={direccion} onCambio={setDireccion} disabled={ocupado} />
+      <SelectorRutas rutasGema={rutasGema} valor={rutas} onCambio={setRutas} disabled={ocupado} />
       {conDetalle && (
         <div className="grid gap-3 sm:grid-cols-[150px_1fr]">
           <div>
@@ -113,7 +152,7 @@ function FormNovedad({
 }
 
 /** Una novedad: novedad principal, lugar, rutas y sus detalles por hora. */
-function TarjetaNovedad({ n, hoy, puedeEditar }: { n: NovedadVista; hoy: string; puedeEditar: boolean }) {
+function TarjetaNovedad({ n, hoy, puedeEditar, rutasGema }: { n: NovedadVista; hoy: string; puedeEditar: boolean; rutasGema: string[] }) {
   const router = useRouter();
   const [ocupado, empezar] = useTransition();
   const [modo, setModo] = useState<"ver" | "editar" | "anular">("ver");
@@ -145,7 +184,12 @@ function TarjetaNovedad({ n, hoy, puedeEditar }: { n: NovedadVista; hoy: string;
               {n.anulada && <span className="ml-2 rounded-full bg-[#F1F5F9] px-2 py-0.5 text-xs font-medium text-gray-600">Anulada</span>}
               <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-700">
                 {n.lugar && (
-                  <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5 text-gray-400" />{n.lugar}</span>
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5 text-gray-400" />
+                    {n.lugar}
+                    {n.ciudad && <>, {n.ciudad}</>}
+                    {n.direccionDian && <span className="ml-1 rounded bg-[#F1F5F9] px-1 font-mono text-[11px] text-gray-500" title="Codificación DIAN">{n.direccionDian}</span>}
+                  </span>
                 )}
                 {n.rutas && (
                   <span className="inline-flex items-center gap-1"><Route className="h-3.5 w-3.5 text-gray-400" />Rutas: {n.rutas}</span>
@@ -168,6 +212,7 @@ function TarjetaNovedad({ n, hoy, puedeEditar }: { n: NovedadVista; hoy: string;
             <div className="mt-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3">
               <FormNovedad
                 hoy={hoy}
+                rutasGema={rutasGema}
                 inicial={n}
                 conDetalle={false}
                 ocupado={ocupado}
@@ -273,6 +318,7 @@ export function NovedadesClient({
   error,
   aviso,
   puedeEditar,
+  rutasGema,
 }: {
   hoy: string;
   desde: string;
@@ -282,6 +328,7 @@ export function NovedadesClient({
   error: string | null;
   aviso: string | null;
   puedeEditar: boolean;
+  rutasGema: string[];
 }) {
   const router = useRouter();
   const [creando, setCreando] = useState(false);
@@ -306,6 +353,7 @@ export function NovedadesClient({
         (!filtro || n.categoria === filtro) &&
         (!t ||
           (n.lugar ?? "").toLowerCase().includes(t) ||
+          (n.ciudad ?? "").toLowerCase().includes(t) ||
           (n.rutas ?? "").toLowerCase().includes(t) ||
           etiquetaCategoria(n.categoria).toLowerCase().includes(t) ||
           n.detalles.some((d) => d.detalle.toLowerCase().includes(t)))
@@ -366,6 +414,7 @@ export function NovedadesClient({
           </div>
           <FormNovedad
             hoy={hoy}
+            rutasGema={rutasGema}
             conDetalle
             ocupado={ocupado}
             onCancelar={() => setCreando(false)}
@@ -420,7 +469,7 @@ export function NovedadesClient({
               </span>
             </h2>
             {d.novedades.map((n) => (
-              <TarjetaNovedad key={n.id} n={n} hoy={hoy} puedeEditar={puedeEditar} />
+              <TarjetaNovedad key={n.id} n={n} hoy={hoy} puedeEditar={puedeEditar} rutasGema={rutasGema} />
             ))}
           </section>
         ))
