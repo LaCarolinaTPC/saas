@@ -4,7 +4,8 @@ import { getCurrentPermissions } from "@/lib/permissions";
 import { MODULE_HOME } from "@/lib/permissions-shared";
 import { PageHeader } from "@/components/layout/page-header";
 import { hoyBogota } from "@/lib/operativo/constants";
-import { getConductoresRetirados, getDatosRecobros, getViajesConductorPorDia } from "@/lib/tesoreria/recobros-data";
+import { getCedulasDeViajes, getConductoresRetirados, getDatosRecobros, getUltimoViajeConductores, getViajesConductorPorDia } from "@/lib/tesoreria/recobros-data";
+import { sumarDias } from "@/lib/tesoreria/calendario-pago";
 import { ESTADOS_CAJERO } from "@/lib/tesoreria/recobros";
 import { avisosRecobros, diasParaViajes, enAlcanceRecobros, esClaveAviso, esDeCajero, filaBandeja, type FilaBandeja } from "@/lib/tesoreria/recobros-vista";
 import { rolAvisosRecobros, rolRecobros } from "@/lib/tesoreria/recobros-acceso";
@@ -53,13 +54,29 @@ export default async function RecobrosPage({
   );
 
   // «No vino a trabajar» frente al despacho de GEMA de ese día (y el de hoy, para el cajero).
+  // La cédula sale del viaje del recobro en GEMA: los de Revisión cartulina
+  // guardan el código del conductor en conductor_cedula.
+  const conDias = filas.filter((f) => f.conductorCedula && diasParaViajes(f, hoy).length);
+  const cedulas = await getCedulasDeViajes(conDias.map((f) => f.numero));
+  const ced = (f: FilaBandeja) => cedulas.get(f.numero) ?? f.conductorCedula!;
   const viajes = await getViajesConductorPorDia(
-    filas.flatMap((f) => (f.conductorCedula ? diasParaViajes(f, hoy).map((fecha) => ({ cedula: f.conductorCedula!, fecha })) : [])),
+    conDias.flatMap((f) => diasParaViajes(f, hoy).map((fecha) => ({ cedula: ced(f), fecha }))),
   );
+  // «Cargado a otro viaje» (por cobrar sin abono): en qué buseta trabaja hoy el
+  // conductor, o la última en que trabajó en la semana si hoy no tiene viajes.
+  const conCargue = (f: FilaBandeja) => ESTADOS_CAJERO.has(f.estado.estado) && f.gemaAbono == null;
+  const sinViajesHoy = conDias.filter((f) => conCargue(f) && !viajes.get(`${ced(f)}|${hoy}`)?.length).map(ced);
+  const ultimos = await getUltimoViajeConductores(sinViajesHoy, sumarDias(hoy, -7), sumarDias(hoy, -1));
   filas = filas.map((f) => {
     const dias = f.conductorCedula ? diasParaViajes(f, hoy) : [];
     if (!dias.length) return f;
-    return { ...f, viajesDelDia: Object.fromEntries(dias.map((d) => [d, viajes.get(`${f.conductorCedula}|${d}`) ?? 0])) };
+    const c = ced(f);
+    const viajesHoy = viajes.get(`${c}|${hoy}`) ?? [];
+    return {
+      ...f,
+      viajesDelDia: Object.fromEntries(dias.map((d) => [d, viajes.get(`${c}|${d}`)?.length ?? 0])),
+      ...(conCargue(f) ? { viajesHoy, ultimoViaje: viajesHoy.length ? null : ultimos.get(c) ?? null } : {}),
+    };
   });
 
   return (

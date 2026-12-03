@@ -198,6 +198,7 @@ export const MODULOS: ModuloDef[] = [
       { clave: "recobros_subgerencia", vieja: "recobros_subgerencia", etiqueta: "Recobros · subgerencia (cobrar o no cobrar sin conteo de cámara)", inicio: "/tesoreria/recobros", sensible: true },
       { clave: "recobros_operativo", vieja: "recobros_operativo", etiqueta: "Recobros · Operativo (instrucción sobre plazos vencidos)", inicio: "/tesoreria/recobros", sensible: true },
       { clave: "recobros_correcciones", vieja: "recobros_correcciones", etiqueta: "Recobros · validar correcciones (director de Mantenimiento)", inicio: "/tesoreria/recobros", sensible: true },
+      { clave: "recobros_caja", vieja: "recobros_caja", etiqueta: "Recobros · Caja (cajeros: gestión diaria del cobro, cargue del pago a otro viaje y solicitud de incobrable)", inicio: "/tesoreria/recobros", sensible: true },
     ],
   },
   { clave: "comunicaciones", etiqueta: "Comunicaciones (WhatsApp)", inicio: "/comunicaciones", rutas: ["/comunicaciones"] },

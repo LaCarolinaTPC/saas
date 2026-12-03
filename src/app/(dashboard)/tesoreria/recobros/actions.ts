@@ -15,9 +15,10 @@ import {
   type AccionRecobro, type CargueOtroViajeInput, type CorreccionInput, type CorreccionValorRecibido, type GestionInput,
 } from "@/lib/tesoreria/recobros";
 import {
-  getCatalogoResultados, getTarifas, mapCorreccion, mapGestionV2, mapRecobroV2,
+  getCatalogoResultados, getCedulasDeViajes, getTarifas, getViajesConductorPorDia, mapCorreccion, mapGestionV2, mapRecobroV2,
   SELECT_CORRECCION, SELECT_GESTION_V2, SELECT_RECOBRO_V2, type Recobro,
 } from "@/lib/tesoreria/recobros-data";
+import type { ViajeConductor } from "@/lib/tesoreria/recobros-vista";
 
 /**
  * Acciones de la página de Recobros (fase 5). Todas validan con las reglas
@@ -106,6 +107,37 @@ const textoLibre = (t: string | null | undefined, falta: string) => {
 };
 
 // ── Lectura y GEMA ───────────────────────────────────────────────────────────
+
+/**
+ * Cédula del conductor del recobro según su viaje en GEMA: los de Revisión
+ * cartulina guardan el código del conductor en conductor_cedula.
+ */
+async function cedulaConductor(ctx: Awaited<ReturnType<typeof contexto>>): Promise<string | null> {
+  return (await getCedulasDeViajes([ctx.sol.numero])).get(ctx.sol.numero) ?? ctx.sol.conductorCedula;
+}
+
+/**
+ * Viajes del conductor del recobro en GEMA un día dado, para «Cargado a otro
+ * viaje» cuando el cajero elige una fecha distinta de hoy (los de hoy ya
+ * llegan con la página). Solo lectura; lo puede pedir quien gestiona el cobro.
+ */
+export async function viajesConductorDelDia(id: string, fecha: string): Promise<{ ok: boolean; error?: string; viajes?: ViajeConductor[] }> {
+  try {
+    const ctx = await contexto(id);
+    await exigirRol("gestionar", ctx);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha > ctx.hoy || fecha < ctx.sol.fechaViaje) {
+      return { ok: false, error: "Fecha no válida para el cargue." };
+    }
+    const ced = await cedulaConductor(ctx);
+    if (!ced) return { ok: true, viajes: [] };
+    const m = await getViajesConductorPorDia([{ cedula: ced, fecha }]);
+    const viajes = m.get(`${ced}|${fecha}`);
+    if (!viajes) return { ok: false, error: "No se pudo consultar el despacho de GEMA." };
+    return { ok: true, viajes };
+  } catch (e) {
+    return falla(e);
+  }
+}
 
 /** Eventos de la línea de tiempo de un recobro (toma, resolución, cobros, correcciones…). */
 export async function obtenerEventosRecobro(id: string): Promise<{ ok: boolean; error?: string; eventos?: EventoSolicitud[] }> {
@@ -257,7 +289,8 @@ export async function registrarCargueOtroViaje(id: string, input: CargueOtroViaj
     }
     if (valor <= 0) throw new Error("El recobro no tiene saldo por cobrar.");
     const total = ctx.recibido + valor;
-    const otroConductor = !!ctx.sol.conductorCedula && d.conductor_ced != null && String(d.conductor_ced) !== ctx.sol.conductorCedula;
+    const cedula = await cedulaConductor(ctx);
+    const otroConductor = !!cedula && d.conductor_ced != null && String(d.conductor_ced).trim() !== cedula;
     const soporte = `Cargado al viaje n.º ${c.viaje} del ${c.fecha}`;
     const ahora = new Date().toISOString();
     await actualizar(ctx, {

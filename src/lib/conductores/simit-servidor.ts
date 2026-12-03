@@ -16,6 +16,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { proveedorSimit, type ResultadoSimit } from "@/lib/verificacion/proveedores";
 import { siCromaActivo } from "@/lib/verificacion/pausa";
 import { cuentaComoConductor } from "./confirmacion";
+import { esPersona } from "@/lib/biometrico/plantilla";
 import { ETIQUETAS_SIMIT, columnasResumen, diasDesde, resumirSimit, type EstadoSimit, type EtiquetaSimit, type ResumenSimit } from "./simit";
 
 /** Espera en línea del trabajo de Croma en una consulta desde la pantalla. Lo que no alcance lo termina el cron. */
@@ -67,6 +68,7 @@ export async function consultarSimitConductor(cedulaEntrada: string, actorEmail:
   try {
     const cedula = String(cedulaEntrada ?? "").replace(/\D/g, "");
     if (cedula.length < 5) return { ok: false, error: "La cédula no es válida." };
+    if (!esPersona(cedula)) return { ok: false, error: "Esa cédula es una ficha comodín de GEMA, no un conductor." };
     const db = createAdminClient();
     const { data: conductor } = await db.from("conductores").select("id, cedula").eq("cedula", cedula).maybeSingle();
     if (!conductor) return { ok: false, error: "No hay un conductor con esa cédula." };
@@ -198,7 +200,7 @@ export interface FiltroReporteSimit {
 
 const hoyBogota = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
 
-/** Conductores activos (sin las fichas fantasma de Contratación), en lotes de 1000. */
+/** Conductores activos (sin las fichas fantasma de Contratación ni las comodín de GEMA 99999999 / 999999991), en lotes de 1000. */
 async function conductoresActivos() {
   const db = createAdminClient();
   const filas: { id: string; cedula: string; nombre: string; codigo: string | null; estado: string | null; created_at: string | null; solo_informativo?: boolean | null }[] = [];
@@ -214,7 +216,7 @@ async function conductoresActivos() {
     if (!data || data.length < 1000) break;
   }
   const hoy = hoyBogota();
-  return filas.filter((c) => cuentaComoConductor({ codigo: c.codigo, created_at: c.created_at, solo_informativo: c.solo_informativo }, hoy));
+  return filas.filter((c) => esPersona(c.cedula) && cuentaComoConductor({ codigo: c.codigo, created_at: c.created_at, solo_informativo: c.solo_informativo }, hoy));
 }
 
 /** Todas las consultas de esas cédulas (la más reciente primero). Con resultado solo si se pide (Excel). */

@@ -2,7 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getSettingValue } from "@/lib/settings";
 import { hoyBogota } from "@/lib/operativo/constants";
 import { salioARodar } from "@/lib/biometrico/despacho";
-import { avisosRecobros, enAlcanceRecobros, filaBandeja, type Aviso } from "./recobros-vista";
+import { avisosRecobros, enAlcanceRecobros, filaBandeja, ordenarViajes, type Aviso, type ViajeConductor } from "./recobros-vista";
 import {
   TARIFAS_POR_DEFECTO,
   type ClaveResultado, type CobroEstado, type DecisionSubgerencia, type GestionBase, type OrigenSolicitud,
@@ -73,7 +73,7 @@ export const SELECT_RECOBRO_V2 =
   "cobro_estado, cobro_valor, cobro_fecha, cobro_at, incobrable_motivo, incobrable_solicitado_at, " +
   "incobrable_autoriza_nombre, incobrable_autoriza_fecha, incobrable_soporte, incobrable_autorizado_por_email, incobrable_autorizado_at, " +
   "liquidacion_marcada_at, liquidacion_concepto, liquidacion_valor_descontado, liquidacion_soporte, liquidacion_nota, liquidacion_at, " +
-  "gema_cargue_confirmado_at, alertas";
+  "gema_cargue_confirmado_at, alertas, caja_desde";
 
 const uno = <T extends string>(v: unknown, validos: readonly T[]): T | null =>
   validos.includes(v as T) ? (v as T) : null;
@@ -95,6 +95,7 @@ export function mapRecobroV2(r: Record<string, unknown>): Recobro {
     notaSolicitud: txt(r.nota_solicitud),
     solicitadoPorEmail: txt(r.solicitado_por_email),
     solicitadoAt: String(r.solicitado_at),
+    cajaDesde: txt(r.caja_desde),
     abonoId: num(r.abono_id),
     abonoFecha: txt(r.abono_fecha),
     anuladaAt: txt(r.anulada_at),
@@ -371,17 +372,37 @@ export async function contarSolicitudesCamaraPendientes(): Promise<number> {
   return error ? 0 : count ?? 0;
 }
 
+const SELECT_VIAJE = "numero, fecha_viaje, codigo, placa, viaje, hora_despacho, ruta_programada, ruta_reprogramada, conductor_ced, estado, timbradas";
+
+type FilaViaje = {
+  numero: number | string; fecha_viaje: string; codigo: string | number | null; placa: string | null; viaje: number | null;
+  hora_despacho: string | null; ruta_programada: string | null; ruta_reprogramada: string | null;
+  conductor_ced: string | number | null; estado: string | null; timbradas: number | null;
+};
+
+const aViaje = (f: FilaViaje): ViajeConductor => ({
+  numero: Number(f.numero),
+  fecha: String(f.fecha_viaje).slice(0, 10),
+  codigo: txt(f.codigo),
+  placa: txt(f.placa),
+  viaje: num(f.viaje),
+  hora: f.hora_despacho ? String(f.hora_despacho).slice(0, 5) : null,
+  ruta: txt(f.ruta_reprogramada) ?? txt(f.ruta_programada),
+});
+
 /**
  * Viajes que salieron a rodar en GEMA (`historico_despacho`) por conductor y
- * día, para contrastar la gestión «No vino a trabajar». Clave
- * `cedula|fecha`; los pares sin viajes quedan en 0. Mapa vacío si falla.
+ * día: para contrastar la gestión «No vino a trabajar» (se cuentan) y para
+ * mostrar en «Cargado a otro viaje» la buseta y el n.º de despacho. Clave
+ * `cedula|fecha`; los pares sin viajes quedan con lista vacía. Mapa vacío si
+ * falla.
  */
-export async function getViajesConductorPorDia(pares: { cedula: string; fecha: string }[]): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
+export async function getViajesConductorPorDia(pares: { cedula: string; fecha: string }[]): Promise<Map<string, ViajeConductor[]>> {
+  const out = new Map<string, ViajeConductor[]>();
   const porFecha = new Map<string, Set<string>>();
   for (const p of pares) {
     if (!p.cedula) continue;
-    out.set(`${p.cedula}|${p.fecha}`, 0);
+    out.set(`${p.cedula}|${p.fecha}`, []);
     const s = porFecha.get(p.fecha) ?? new Set<string>();
     s.add(p.cedula);
     porFecha.set(p.fecha, s);
@@ -390,17 +411,85 @@ export async function getViajesConductorPorDia(pares: { cedula: string; fecha: s
   for (const [fecha, set] of porFecha) {
     const cedulas = [...set];
     for (let i = 0; i < cedulas.length; i += 300) {
+      // Paginado: 300 conductores con varios viajes cada uno pasan de 1.000 filas.
+      for (let desde = 0; ; desde += PAGE) {
+        const { data, error } = await db
+          .from("historico_despacho")
+          .select(SELECT_VIAJE)
+          .eq("fecha_viaje", fecha)
+          .in("conductor_ced", cedulas.slice(i, i + 300))
+          .order("numero")
+          .range(desde, desde + PAGE - 1);
+        if (error) return new Map();
+        const filas = (data ?? []) as unknown as FilaViaje[];
+        for (const f of filas) {
+          if (f.conductor_ced == null || !salioARodar(f)) continue;
+          const lista = out.get(`${String(f.conductor_ced).trim()}|${fecha}`);
+          if (lista) lista.push(aViaje(f));
+        }
+        if (filas.length < PAGE) break;
+      }
+    }
+  }
+  for (const [k, v] of out) out.set(k, ordenarViajes(v));
+  return out;
+}
+
+/**
+ * Cédula del conductor de cada viaje según el despacho de GEMA (`numero` →
+ * `conductor_ced`). Hace falta porque los recobros de Revisión cartulina
+ * guardan en `conductor_cedula` el código del conductor en GEMA, no la cédula.
+ * Mapa vacío si falla.
+ */
+export async function getCedulasDeViajes(numeros: number[]): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  const unicos = [...new Set(numeros.filter((n) => Number.isFinite(n)))];
+  const db = createAdminClient();
+  for (let i = 0; i < unicos.length; i += 500) {
+    const { data, error } = await db
+      .from("historico_despacho")
+      .select("numero, conductor_ced")
+      .in("numero", unicos.slice(i, i + 500));
+    if (error) return new Map();
+    for (const f of (data ?? []) as { numero: number | string; conductor_ced: string | number | null }[]) {
+      const ced = txt(f.conductor_ced)?.trim();
+      if (ced) out.set(Number(f.numero), ced);
+    }
+  }
+  return out;
+}
+
+/**
+ * Último viaje que salió a rodar de cada conductor entre `desde` y `hasta`
+ * (inclusive), para decir en qué buseta venía trabajando cuando hoy no tiene
+ * viajes. Mapa vacío si falla.
+ */
+export async function getUltimoViajeConductores(cedulas: string[], desde: string, hasta: string): Promise<Map<string, ViajeConductor>> {
+  const out = new Map<string, ViajeConductor>();
+  const unicas = [...new Set(cedulas.filter(Boolean))];
+  if (!unicas.length) return out;
+  const db = createAdminClient();
+  for (let i = 0; i < unicas.length; i += 300) {
+    for (let ini = 0; ; ini += PAGE) {
       const { data, error } = await db
         .from("historico_despacho")
-        .select("conductor_ced, estado, timbradas")
-        .eq("fecha_viaje", fecha)
-        .in("conductor_ced", cedulas.slice(i, i + 300));
+        .select(SELECT_VIAJE)
+        .gte("fecha_viaje", desde)
+        .lte("fecha_viaje", hasta)
+        .in("conductor_ced", unicas.slice(i, i + 300))
+        .order("numero")
+        .range(ini, ini + PAGE - 1);
       if (error) return new Map();
-      for (const f of (data ?? []) as { conductor_ced: string | null; estado: string | null; timbradas: number | null }[]) {
-        if (!f.conductor_ced || !salioARodar(f)) continue;
-        const k = `${String(f.conductor_ced).trim()}|${fecha}`;
-        if (out.has(k)) out.set(k, out.get(k)! + 1);
+      const filas = (data ?? []) as unknown as FilaViaje[];
+      for (const f of filas) {
+        if (f.conductor_ced == null || !salioARodar(f)) continue;
+        const ced = String(f.conductor_ced).trim();
+        const v = aViaje(f);
+        const prev = out.get(ced);
+        // El más reciente: el último al ordenar por fecha y hora.
+        if (!prev || ordenarViajes([prev, v])[1] === v) out.set(ced, v);
       }
+      if (filas.length < PAGE) break;
     }
   }
   return out;

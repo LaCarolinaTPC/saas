@@ -46,6 +46,7 @@ export const AJUSTES: Readonly<Record<string, AjustePantalla>> = {
       "tesoreria.recobros_subgerencia.ver",
       "tesoreria.recobros_operativo.ver",
       "tesoreria.recobros_correcciones.ver",
+      "tesoreria.recobros_caja.ver",
     ],
   },
 };

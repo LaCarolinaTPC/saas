@@ -146,6 +146,8 @@ export interface SolicitudBase {
   origen: OrigenSolicitud;
   fechaViaje: string;
   solicitadoAt: string;
+  /** Día en que entró a Caja cuando no es el de la solicitud (recobro previo al 1-dic reabierto por Tesorería). */
+  cajaDesde?: string | null;
   /** Día del abono «REVISIÓN CÁMARA» en GEMA (origen abono_gema). */
   abonoFecha: string | null;
   anuladaAt: string | null;
@@ -172,7 +174,28 @@ export interface SolicitudBase {
  */
 export const INICIO_CONTROL_CAJA = "2026-12-01";
 
-type DatosControl = Pick<SolicitudBase, "origen" | "solicitadoAt">;
+type DatosEntrada = Pick<SolicitudBase, "solicitadoAt" | "cajaDesde">
+  & Partial<Pick<SolicitudBase, "estado" | "resultado" | "resueltoAt" | "cobroEstado">>;
+type DatosControl = Pick<SolicitudBase, "origen"> & DatosEntrada;
+
+/**
+ * Día en que el recobro cuenta como reportado para Caja:
+ *  1. caja_desde, si Tesorería lo reabrió (502 y 780, 3-dic);
+ *  2. lo reportado antes del 1-dic que Cámaras confirma como recobro (o sin
+ *     conteo) desde el 1-dic entra el día de la confirmación (decisión de
+ *     Tesorería del 3-dic: 520, 601 y 893 seguían sin revisar). Lo que ya tiene
+ *     cierre manual no vuelve solo: se reabre con caja_desde;
+ *  3. si no, el día de la solicitud.
+ */
+export function fechaEntradaCaja(s: DatosEntrada): string {
+  if (s.cajaDesde) return s.cajaDesde;
+  const reportado = fechaBogota(s.solicitadoAt);
+  if (reportado >= INICIO_CONTROL_CAJA || s.estado !== "resuelto" || !s.resueltoAt) return reportado;
+  if (s.resultado !== "recobro" && s.resultado !== "sin_conteo") return reportado;
+  if (s.cobroEstado === "cierre_manual") return reportado;
+  const confirmado = fechaBogota(s.resueltoAt);
+  return confirmado >= INICIO_CONTROL_CAJA ? confirmado : reportado;
+}
 
 /**
  * Entra al seguimiento de Caja desde el 1-dic: lo reportado por Revisión
@@ -180,7 +203,7 @@ type DatosControl = Pick<SolicitudBase, "origen" | "solicitadoAt">;
  * revisa la cámara pasa directo a Caja para cobro (decisión de Tesorería del 2-dic).
  */
 export const enControlCaja = (s: DatosControl) =>
-  (s.origen === "cartulina" || s.origen === "mantenimiento") && fechaBogota(s.solicitadoAt) >= INICIO_CONTROL_CAJA;
+  (s.origen === "cartulina" || s.origen === "mantenimiento") && fechaEntradaCaja(s) >= INICIO_CONTROL_CAJA;
 
 export type ClaveResultado =
   | "notificado" | "no_vino" | "pidio_plazo" | "no_pago_comprometido" | "acuerdo_operativo"
