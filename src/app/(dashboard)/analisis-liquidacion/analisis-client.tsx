@@ -10,6 +10,7 @@ import { LineaNetoFlota, LineasTrayectoria } from "@/components/graficos/grafico
 import { descargarCsv, type CeldaCsv } from "@/lib/exportar/csv";
 import type { FormatoExport } from "@/lib/exportar/formatos";
 import { mesMas, type Analisis, type ConductorPuntuado } from "@/lib/analisis-liquidacion/analisis";
+import { colores } from "@/lib/tema-color";
 
 const pct = (x: number, d = 1) => `${(x * 100).toFixed(d).replace(".", ",")}%`;
 const num = (x: number) => x.toLocaleString("es-CO");
@@ -33,7 +34,7 @@ function Kpi({ label, valor, nota, color }: { label: string; valor: string; nota
   return (
     <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
       <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</p>
-      <p className="mt-1 text-2xl font-semibold" style={{ color: color ?? "#111827" }}>
+      <p className="mt-1 text-2xl font-semibold" style={colores({ color: color ?? "#111827" })}>
         {valor}
       </p>
       {nota && <p className="mt-0.5 text-xs text-gray-500">{nota}</p>}

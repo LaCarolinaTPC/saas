@@ -10,6 +10,7 @@ import {
 import { formatDateTimeBogota } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/page-header";
 import { DocumentosClient } from "./documentos-client";
+import { colores } from "@/lib/tema-color";
 
 export const dynamic = "force-dynamic";
 
@@ -85,7 +86,7 @@ export default async function VehiculoFichaPage({ params }: { params: Promise<{ 
           </div>
           <span
             className="inline-flex items-center rounded-full px-3 py-1 text-xs font-medium"
-            style={activo ? { backgroundColor: "#DCFCE7", color: "#166534" } : { backgroundColor: "#F1F5F9", color: "#64748B" }}
+            style={activo ? colores({ backgroundColor: "#DCFCE7", color: "#166534" }) : colores({ backgroundColor: "#F1F5F9", color: "#64748B" })}
           >
             {activo ? "Activo" : `Inactivo (estado ${vehiculo.estado ?? "—"})`}
           </span>
@@ -95,7 +96,7 @@ export default async function VehiculoFichaPage({ params }: { params: Promise<{ 
           <div
             role="alert"
             className="flex items-start gap-2 rounded-xl border px-4 py-3 text-sm"
-            style={{ borderColor: NIVEL_COLOR[grave].fuerte, backgroundColor: NIVEL_COLOR[grave].suave, color: NIVEL_COLOR[grave].texto }}
+            style={colores({ borderColor: NIVEL_COLOR[grave].fuerte, backgroundColor: NIVEL_COLOR[grave].suave, color: NIVEL_COLOR[grave].texto })}
           >
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
             <span>

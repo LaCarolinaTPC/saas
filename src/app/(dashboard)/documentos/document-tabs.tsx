@@ -31,6 +31,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { colores } from "@/lib/tema-color";
 
 interface DocumentRow {
   id: string;
@@ -336,7 +337,7 @@ export function DocumentTabs({ rows }: { rows: DocumentRow[] }) {
                             <td className="px-6 py-3">
                               <span
                                 className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium"
-                                style={{ backgroundColor: doc.categoryBg, color: doc.categoryCo }}
+                                style={colores({ backgroundColor: doc.categoryBg, color: doc.categoryCo })}
                               >
                                 {doc.categoryLabel}
                               </span>
@@ -344,9 +345,9 @@ export function DocumentTabs({ rows }: { rows: DocumentRow[] }) {
                             <td className="px-6 py-3">
                               <span
                                 className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium"
-                                style={{ backgroundColor: doc.statusBg, color: doc.statusText }}
+                                style={colores({ backgroundColor: doc.statusBg, color: doc.statusText })}
                               >
-                                <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ backgroundColor: doc.statusDot }} />
+                                <span className="inline-block h-1.5 w-1.5 rounded-full" style={colores({ backgroundColor: doc.statusDot })} />
                                 {doc.statusLabel}
                               </span>
                             </td>
@@ -431,7 +432,7 @@ export function DocumentTabs({ rows }: { rows: DocumentRow[] }) {
                           <td className="px-6 py-3">
                             <span
                               className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium"
-                              style={{ backgroundColor: doc.categoryBg, color: doc.categoryCo }}
+                              style={colores({ backgroundColor: doc.categoryBg, color: doc.categoryCo })}
                             >
                               {doc.categoryLabel}
                             </span>
@@ -439,9 +440,9 @@ export function DocumentTabs({ rows }: { rows: DocumentRow[] }) {
                           <td className="px-6 py-3">
                             <span
                               className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium"
-                              style={{ backgroundColor: doc.statusBg, color: doc.statusText }}
+                              style={colores({ backgroundColor: doc.statusBg, color: doc.statusText })}
                             >
-                              <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ backgroundColor: doc.statusDot }} />
+                              <span className="inline-block h-1.5 w-1.5 rounded-full" style={colores({ backgroundColor: doc.statusDot })} />
                               {doc.statusLabel}
                             </span>
                           </td>

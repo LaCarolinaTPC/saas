@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AUDIT_PAGE_SIZE, getTesoreriaAudit, type AuditFiltros } from "@/lib/devengados/audit";
 import { requireTesoreriaSub } from "@/lib/devengados/guard";
 import { PageHeader } from "@/components/layout/page-header";
+import { colores } from "@/lib/tema-color";
 
 export const dynamic = "force-dynamic";
 
@@ -250,7 +251,7 @@ export default async function AuditoriaTesoreriaPage({
                         <td className="px-4 py-2">
                           <span
                             className="inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium"
-                            style={{ backgroundColor: acc.bg, color: acc.color }}
+                            style={colores({ backgroundColor: acc.bg, color: acc.color })}
                           >
                             {acc.label}
                           </span>

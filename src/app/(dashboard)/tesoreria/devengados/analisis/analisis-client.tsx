@@ -19,6 +19,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Paginador, usePaginacion } from "@/components/shared/paginacion";
 import type { FilaAnalisis } from "@/lib/devengados/data";
 import type { quincenaDe } from "@/lib/devengados/engine";
+import { colores } from "@/lib/tema-color";
 
 const cop = new Intl.NumberFormat("es-CO", {
   style: "currency",
@@ -548,7 +549,7 @@ export function AnalisisClient({
                         <td className="px-4 py-2">
                           <span
                             className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium"
-                            style={{ backgroundColor: est.bg, color: est.color }}
+                            style={colores({ backgroundColor: est.bg, color: est.color })}
                           >
                             {f.resumen.saldoAcumulado < 0 && <TriangleAlert className="h-3 w-3" />}
                             {est.label}

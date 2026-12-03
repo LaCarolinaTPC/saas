@@ -9,6 +9,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
 import { etapaDePostulacion as etapaDe, type ProcesoContratacion } from "@/lib/contratacion/constants";
 import { ProcesoDelCandidato } from "@/components/seleccion/proceso-del-candidato";
+import { colores } from "@/lib/tema-color";
 
 export const dynamic = "force-dynamic";
 
@@ -83,7 +84,7 @@ export default async function CandidateProfilePage({
                 {etapa && (
                   <span
                     className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
-                    style={{ backgroundColor: etapa.bg, color: etapa.color }}
+                    style={colores({ backgroundColor: etapa.bg, color: etapa.color })}
                   >
                     {etapa.label}
                   </span>
@@ -135,7 +136,7 @@ export default async function CandidateProfilePage({
                       )}
                       <span
                         className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium"
-                        style={{ backgroundColor: e.bg, color: e.color }}
+                        style={colores({ backgroundColor: e.bg, color: e.color })}
                       >
                         {e.label}
                       </span>

@@ -27,6 +27,7 @@ import { actualizarParametrosReincidencia, anularNotificacion, marcarNotificacio
 import { BotonesExportar } from "../botones-exportar";
 import { HistoricoClient } from "./historico-client";
 import { EtiquetaSeguimiento, SeguimientoDialog } from "./seguimiento-dialog";
+import { colores } from "@/lib/tema-color";
 
 export type { FiltrosReincidentesUI };
 
@@ -54,13 +55,13 @@ export function ChipNivel({ nivel, accion = false, dias }: {
     <span className="inline-flex flex-col items-start gap-0.5">
       <span
         className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold text-white"
-        style={{ backgroundColor: color.fuerte }}
+        style={colores({ backgroundColor: color.fuerte })}
       >
         <Icono className="h-3 w-3" />
         {NIVEL_ALERTA_LABEL[nivel]}
       </span>
       {accion && (
-        <span className="text-[11px] leading-tight" style={{ color: color.texto }}>
+        <span className="text-[11px] leading-tight" style={colores({ color: color.texto })}>
           {accionesNivel(dias)[nivel]}
         </span>
       )}
@@ -206,7 +207,7 @@ export function ReincidentesClient({ hoy, filtros, reincidentes, labels, concept
           {NIVELES_ALERTA.map((n) => (
             <li key={n} className="flex items-center gap-2">
               <ChipNivel nivel={n} />
-              <span style={{ color: NIVEL_ALERTA_COLOR[n].texto }}>{acciones[n]}</span>
+              <span style={colores({ color: NIVEL_ALERTA_COLOR[n].texto })}>{acciones[n]}</span>
             </li>
           ))}
         </ul>
@@ -308,7 +309,7 @@ export function ReincidentesClient({ hoy, filtros, reincidentes, labels, concept
               onClick={() => irCriterio(n)}
               title={acciones[n]}
               className={`rounded-full px-2.5 py-1 text-xs font-semibold ${conteos[n] > 0 ? "text-white" : "bg-[#F1F5F9] text-gray-500"}`}
-              style={conteos[n] > 0 ? { backgroundColor: NIVEL_ALERTA_COLOR[n].fuerte } : undefined}
+              style={conteos[n] > 0 ? colores({ backgroundColor: NIVEL_ALERTA_COLOR[n].fuerte }) : undefined}
             >
               {conteos[n]} {NIVEL_ALERTA_LABEL[n].toLowerCase()}{conteos[n] === 1 || n === "terminacion" || n === "descargos" ? "" : "s"}
             </button>
@@ -375,10 +376,10 @@ export function ReincidentesClient({ hoy, filtros, reincidentes, labels, concept
                       <td
                         colSpan={COLS}
                         className="border-y border-[#E2E8F0] px-3 py-1.5 text-xs font-semibold"
-                        style={{
+                        style={colores({
                           backgroundColor: g.nivel ? NIVEL_ALERTA_COLOR[g.nivel].suave : "#F8FAFC",
                           color: g.nivel ? NIVEL_ALERTA_COLOR[g.nivel].texto : "#64748B",
-                        }}
+                        })}
                       >
                         {g.nivel ? `${NIVEL_ALERTA_LABEL[g.nivel]} · ${acciones[g.nivel]}` : "Sin alerta · todas las ausencias justificadas"}
                         {" "}({g.total})
@@ -392,7 +393,7 @@ export function ReincidentesClient({ hoy, filtros, reincidentes, labels, concept
                       <Fragment key={r.cedula}>
                         <tr
                           className="border-b border-[#F1F5F9]"
-                          style={r.alerta ? { backgroundColor: NIVEL_ALERTA_COLOR[r.alerta].suave } : undefined}
+                          style={r.alerta ? colores({ backgroundColor: NIVEL_ALERTA_COLOR[r.alerta].suave }) : undefined}
                         >
                           <td className="px-2 py-2">
                             <button
@@ -445,7 +446,7 @@ export function ReincidentesClient({ hoy, filtros, reincidentes, labels, concept
                             {racha ? (
                               <span
                                 className={r.racha.dias >= dias.descargos ? "font-semibold" : "text-gray-600"}
-                                style={r.racha.dias >= dias.descargos && r.alerta ? { color: NIVEL_ALERTA_COLOR[r.alerta].texto } : undefined}
+                                style={r.racha.dias >= dias.descargos && r.alerta ? colores({ color: NIVEL_ALERTA_COLOR[r.alerta].texto }) : undefined}
                               >
                                 {racha}
                                 {r.racha.dias >= dias.terminacion ? " · terminación" : r.racha.dias >= dias.descargos ? " · descargos" : ""}
@@ -664,7 +665,7 @@ function Notificaciones({ r, hoy, dias }: { r: Reincidente; hoy: string; dias: D
         if (n) {
           return (
             <div key={nivel} className="text-[11px] leading-tight">
-              <span className="inline-flex items-center gap-1 font-medium" style={{ color: color.texto }}>
+              <span className="inline-flex items-center gap-1 font-medium" style={colores({ color: color.texto })}>
                 <Check className="h-3 w-3" /> {NIVEL_ALERTA_LABEL[nivel]} notificado el {n.notificado_en}
               </span>
               <span className="block text-gray-500" title={n.observaciones ?? undefined}>
@@ -701,8 +702,8 @@ function Notificaciones({ r, hoy, dias }: { r: Reincidente; hoy: string; dias: D
         }
         if (abierto === nivel) {
           return (
-            <div key={nivel} className="rounded-lg border border-dashed bg-white/80 p-2" style={{ borderColor: color.fuerte }}>
-              <p className="mb-1 text-[11px] font-semibold" style={{ color: color.texto }}>
+            <div key={nivel} className="rounded-lg border border-dashed bg-white/80 p-2" style={colores({ borderColor: color.fuerte })}>
+              <p className="mb-1 text-[11px] font-semibold" style={colores({ color: color.texto })}>
                 Marcar {NIVEL_ALERTA_LABEL[nivel].toLowerCase()} como notificado
               </p>
               <div className="flex flex-wrap items-center gap-1">
@@ -717,7 +718,7 @@ function Notificaciones({ r, hoy, dias }: { r: Reincidente; hoy: string; dias: D
                 <button
                   type="button" onClick={() => marcar(nivel)} disabled={pending}
                   className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-semibold text-white disabled:opacity-50"
-                  style={{ backgroundColor: color.fuerte }}
+                  style={colores({ backgroundColor: color.fuerte })}
                 >
                   {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} Guardar
                 </button>
@@ -734,7 +735,7 @@ function Notificaciones({ r, hoy, dias }: { r: Reincidente; hoy: string; dias: D
             type="button"
             onClick={() => { setAbierto(nivel); setFecha(hoy); }}
             className="inline-flex items-center gap-1 rounded-md border bg-white px-2 py-0.5 text-[11px] font-semibold hover:bg-white/60"
-            style={{ borderColor: color.fuerte, color: color.texto }}
+            style={colores({ borderColor: color.fuerte, color: color.texto })}
           >
             <BellRing className="h-3 w-3" /> Marcar {NIVEL_ALERTA_LABEL[nivel].toLowerCase()} notificado
           </button>

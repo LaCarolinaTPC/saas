@@ -26,6 +26,7 @@ import {
   YAxis,
 } from "recharts";
 import type { Coeficiente } from "@/lib/riesgo/corrida";
+import { colores } from "@/lib/tema-color";
 
 export const MAS_RIESGO = "#DC2626";
 export const MENOS_RIESGO = "#059669";
@@ -110,7 +111,7 @@ export function BarrasPesos({ coeficientes, maximo = 10 }: { coeficientes: Coefi
             dataKey="peso"
             position="right"
             offset={6}
-            style={{ fontSize: 11, fill: TINTA, fontWeight: 500 }}
+            style={colores({ fontSize: 11, fill: TINTA, fontWeight: 500 })}
             formatter={(v: unknown) => signo(Number(v))}
           />
         </Bar>
@@ -168,7 +169,7 @@ export function BarrasRetirosMes({ datos, alto = 220 }: { datos: RetiroMes[]; al
           <LabelList
             dataKey="tasa"
             position="top"
-            style={{ fontSize: 11, fill: TINTA, fontWeight: 600 }}
+            style={colores({ fontSize: 11, fill: TINTA, fontWeight: 600 })}
             formatter={(v: unknown) => pct(Number(v))}
           />
         </Bar>
@@ -223,7 +224,7 @@ export function BarrasTramo({ datos }: { datos: Tramo[] }) {
             dataKey="tasa"
             position="right"
             offset={6}
-            style={{ fontSize: 11, fill: TINTA, fontWeight: 500 }}
+            style={colores({ fontSize: 11, fill: TINTA, fontWeight: 500 })}
             formatter={(v: unknown) => pct(Number(v))}
           />
         </Bar>

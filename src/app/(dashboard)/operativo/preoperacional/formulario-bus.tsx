@@ -14,6 +14,7 @@ import {
 import { ChipNivel } from "../ui";
 import { registrarPreoperacional } from "./actions";
 import { ChipResultado, horaBogota } from "./comunes";
+import { colores } from "@/lib/tema-color";
 
 type Marca = { nota: string; concepto: string | null };
 
@@ -330,7 +331,7 @@ export function FormularioBus({ vehiculo, conductores, documentos, ultima, puede
                 onClick={guardar}
                 disabled={pending}
                 className="flex h-14 w-full items-center justify-center gap-2 rounded-xl text-lg font-bold text-white transition disabled:opacity-60"
-                style={{ backgroundColor: color.fuerte }}
+                style={colores({ backgroundColor: color.fuerte })}
               >
                 {pending ? <Loader2 className="h-5 w-5 animate-spin" /> : null}
                 {pending ? "Guardando…" : confirmarNoApto ? "Confirmar · NO APTO" : textoGuardar(calc.resultado)}

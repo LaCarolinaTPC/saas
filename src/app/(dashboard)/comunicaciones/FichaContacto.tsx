@@ -10,6 +10,7 @@ import { FichaCandidatoLateral } from "./ficha-candidato-lateral";
 import { estadoInfo } from "@/lib/contratacion/constants";
 import { iniciales, telefonoBonito } from "@/lib/comunicaciones/formato";
 import { TipoContacto } from "./TipoContacto";
+import { colores } from "@/lib/tema-color";
 
 const FECHA_LARGA = new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", day: "2-digit", month: "short", year: "numeric" });
 
@@ -144,7 +145,7 @@ export default function FichaContacto({
               <span className="truncate text-xs font-medium text-text-primary">{ficha.proceso.nombre}</span>
               <span
                 className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium"
-                style={{ background: estadoProceso?.bg ?? "#F1F5F9", color: estadoProceso?.color ?? "#64748B" }}
+                style={colores({ background: estadoProceso?.bg ?? "#F1F5F9", color: estadoProceso?.color ?? "#64748B" })}
               >
                 {estadoProceso?.label ?? ficha.proceso.estado}
               </span>

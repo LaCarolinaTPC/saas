@@ -12,6 +12,7 @@ import { Bot } from "lucide-react";
 import { estadoInfo, type ProcesoContratacion } from "@/lib/contratacion/constants";
 import { useAvisosProcesos } from "@/hooks/use-avisos-procesos";
 import { PanelSeleccion } from "./panel-seleccion";
+import { colores } from "@/lib/tema-color";
 
 const fecha = (iso: string | null | undefined) =>
   iso ? new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString("es-CO", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }) : "—";
@@ -49,7 +50,7 @@ export function ProcesoDelCandidato({ proceso, otros, puedeEditar }: { proceso: 
             </span>
           )}
           {est && (
-            <span className="rounded-full px-2.5 py-0.5 text-xs font-medium" style={{ backgroundColor: est.bg, color: est.color }}>
+            <span className="rounded-full px-2.5 py-0.5 text-xs font-medium" style={colores({ backgroundColor: est.bg, color: est.color })}>
               {est.label}
               {proceso.estado === "cierre" && proceso.causa_no_contrato ? ` · ${proceso.causa_no_contrato}` : ""}
             </span>

@@ -1,4 +1,5 @@
 import { RESULTADO_COLOR, RESULTADO_LABEL, type EstadoDia } from "@/lib/operativo/preoperacional-reglas";
+import { colores } from "@/lib/tema-color";
 
 // Piezas compartidas por el tablero, el formulario y el historial.
 
@@ -11,7 +12,7 @@ export function ChipResultado({ estado, pequeno = false }: { estado: EstadoDia; 
   return (
     <span
       className={`inline-flex items-center whitespace-nowrap rounded-full font-semibold ${pequeno ? "px-2 py-0.5 text-[11px]" : "px-2.5 py-0.5 text-xs"}`}
-      style={{ backgroundColor: c.suave, color: c.texto }}
+      style={colores({ backgroundColor: c.suave, color: c.texto })}
     >
       {RESULTADO_LABEL[estado]}
     </span>

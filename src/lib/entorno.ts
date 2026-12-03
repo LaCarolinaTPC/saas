@@ -13,6 +13,9 @@
  * fuera de producción (crema en desarrollo, rosado en local contra
  * producción), para no confundirlos. GESTIVO_COLOR_FONDO (#rrggbb) cambia el
  * tono; en producción no se usa.
+ *
+ * Desde el 3-dic-2026, además: ícono de la pestaña ámbar/rojo, franja rayada,
+ * insignia junto al logo del menú y fondos propios en modo oscuro.
  */
 
 export type TipoEntorno = "desarrollo" | "local-produccion";
@@ -28,6 +31,11 @@ export interface Entorno {
   /** Fondo del panel y del menú lateral, para distinguirlo de producción. */
   fondo: string;
   fondoMenu: string;
+  /** Los mismos en modo oscuro (3-dic-2026): casi negro con el tinte del entorno. */
+  fondoOscuro: string;
+  fondoMenuOscuro: string;
+  /** Texto corto para el menú, junto al logo (cabe al lado de GESTIVO y del botón de contraer). */
+  insignia: string;
 }
 
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -64,6 +72,9 @@ export function entornoActual(): Entorno | null {
       // Crema: se nota que no es producción sin cansar la vista.
       fondo: colorDeEntorno() ?? "#FFF8E6",
       fondoMenu: colorDeEntorno() ?? "#FDF1D6",
+      fondoOscuro: "#17130A",
+      fondoMenuOscuro: "#241C0B",
+      insignia: "DEV",
     };
   }
 
@@ -78,6 +89,9 @@ export function entornoActual(): Entorno | null {
       baseDatos,
       fondo: colorDeEntorno() ?? "#FFF1F2",
       fondoMenu: colorDeEntorno() ?? "#FFE4E6",
+      fondoOscuro: "#1A0B0D",
+      fondoMenuOscuro: "#2A1013",
+      insignia: "PROD",
     };
   }
 

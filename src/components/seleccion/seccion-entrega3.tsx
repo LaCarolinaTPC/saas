@@ -577,8 +577,13 @@ export function SeccionCarpeta({ procesoId, version }: { procesoId: string; vers
 
 // ── Contratación ───────────────────────────────────────────────────────────
 
-/** Estados desde los que tiene sentido mostrar las condiciones para contratar. */
-const ETAPAS_FINALES = new Set(["en_examenes", "en_examenes_fase2", "reconocimiento_ruta", "listo_contratar"]);
+/**
+ * Estados en los que NO se muestran las condiciones para contratar. Antes solo se mostraban en las
+ * últimas etapas, pero GH registra a mano exámenes, rutas y carpeta sin mover la etapa (3-dic-2026,
+ * caso Freddy Zorro: en «Citado» no había dónde dar el visto bueno ni contratar con excepción, y el
+ * mensaje de error mandaba justo ahí).
+ */
+const ETAPAS_SIN_CONDICIONES = new Set(["contratado", "cierre"]);
 
 export function SeccionContratacion({ procesoId, estado, version, onCambio }: { procesoId: string; estado: string; version: number; /** `contratado`: se pasó a «Contratado» (la ficha se cierra); con el visto bueno sigue abierta. */ onCambio: (contratado: boolean) => void }) {
   const { datos, recargar } = useEntrega3(procesoId, version);
@@ -601,7 +606,7 @@ export function SeccionContratacion({ procesoId, estado, version, onCambio }: { 
   const [excepcion, setExcepcion] = useState(false);
   const [justificacion, setJustificacion] = useState("");
 
-  if (!datos || !ETAPAS_FINALES.has(estado)) return null;
+  if (!datos || ETAPAS_SIN_CONDICIONES.has(estado)) return null;
   const c = datos.condiciones;
   if (!c.exigir) return null;
 

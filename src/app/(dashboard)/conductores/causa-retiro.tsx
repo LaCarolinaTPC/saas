@@ -10,6 +10,7 @@ import {
   type RetiroRegistrado, type TipoRetiro,
 } from "@/lib/conductores/retiro";
 import { guardarCausaRetiro } from "./actions";
+import { colores } from "@/lib/tema-color";
 
 const TIPO_COLOR: Record<TipoRetiro, { bg: string; color: string }> = {
   voluntario: { bg: "#E0E7FF", color: "#3730A3" },
@@ -25,7 +26,7 @@ export function ChipCausa({ causa }: { causa: string | null }) {
   }
   const st = TIPO_COLOR[c?.tipo ?? "otro"];
   return (
-    <span className="inline-flex rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: st.bg, color: st.color }} title={c ? TIPO_RETIRO_LABEL[c.tipo] : undefined}>
+    <span className="inline-flex rounded-full px-2 py-0.5 text-xs font-medium" style={colores({ backgroundColor: st.bg, color: st.color })} title={c ? TIPO_RETIRO_LABEL[c.tipo] : undefined}>
       {causaLabel(causa)}
     </span>
   );

@@ -17,6 +17,7 @@ import { marcarTrasladada, registrarDevolucion, registrarEventoReporte } from "@
 import type { CajeroInfo, EntregaRow } from "@/lib/devengados/data";
 import { formatDateTimeBogota } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/page-header";
+import { colores } from "@/lib/tema-color";
 
 /**
  * Pago vigente: efectivo que realmente salió de la caja. Una entrega devuelta
@@ -600,7 +601,7 @@ export function EntregasClient({
                       <td className="px-4 py-2">
                         <span
                           className="inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium"
-                          style={{ backgroundColor: chip.bg, color: chip.color }}
+                          style={colores({ backgroundColor: chip.bg, color: chip.color })}
                         >
                           {chip.label}
                         </span>

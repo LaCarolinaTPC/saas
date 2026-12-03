@@ -9,6 +9,7 @@ import {
   type Novedad,
 } from "@/lib/operativo/novedades-reglas";
 import { agregarDetalle, anularNovedad, crearNovedad, editarNovedad, quitarDetalle } from "./actions";
+import { colores } from "@/lib/tema-color";
 
 type NovedadVista = Novedad & { anulada: { at: string; por: string | null; motivo: string | null } | null };
 
@@ -134,11 +135,11 @@ function TarjetaNovedad({ n, hoy, puedeEditar }: { n: NovedadVista; hoy: string;
   return (
     <article className={`overflow-hidden rounded-xl border bg-white ${n.anulada ? "border-dashed border-[#CBD5E1] opacity-70" : "border-[#E2E8F0]"}`}>
       <div className="flex">
-        <span aria-hidden className="w-1.5 shrink-0" style={{ backgroundColor: color }} />
+        <span aria-hidden className="w-1.5 shrink-0" style={colores({ backgroundColor: color })} />
         <div className="min-w-0 flex-1 p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
-              <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold text-white" style={{ backgroundColor: color }}>
+              <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold text-white" style={colores({ backgroundColor: color })}>
                 {etiquetaCategoria(n.categoria)}
               </span>
               {n.anulada && <span className="ml-2 rounded-full bg-[#F1F5F9] px-2 py-0.5 text-xs font-medium text-gray-600">Anulada</span>}
@@ -197,7 +198,7 @@ function TarjetaNovedad({ n, hoy, puedeEditar }: { n: NovedadVista; hoy: string;
           <ol className="mt-3 space-y-2 border-l-2 border-[#E2E8F0] pl-4">
             {n.detalles.map((d) => (
               <li key={d.id} className="group relative">
-                <span aria-hidden className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white" style={{ backgroundColor: color }} />
+                <span aria-hidden className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white" style={colores({ backgroundColor: color })} />
                 <div className="flex items-start gap-3">
                   <span className="inline-flex w-24 shrink-0 items-center gap-1 whitespace-nowrap text-sm font-semibold tabular-nums text-gray-900">
                     <Clock className="h-3.5 w-3.5 text-gray-400" />{horaLegible(d.hora)}
@@ -392,10 +393,10 @@ export function NovedadesClient({
               type="button"
               onClick={() => setFiltro(activo ? null : c.clave)}
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${activo ? "text-white" : "bg-white text-gray-700 hover:bg-[#F8FAFC]"} ${c.total === 0 && !activo ? "opacity-50" : ""}`}
-              style={activo ? { backgroundColor: c.color, borderColor: c.color } : { borderColor: "#E2E8F0" }}
+              style={activo ? colores({ backgroundColor: c.color, borderColor: c.color }) : colores({ borderColor: "#E2E8F0" })}
               title={activo ? "Quitar el filtro" : `Ver solo ${c.etiqueta.toLowerCase()}`}
             >
-              {!activo && <span className="h-2 w-2 rounded-full" style={{ backgroundColor: c.color }} />}
+              {!activo && <span className="h-2 w-2 rounded-full" style={colores({ backgroundColor: c.color })} />}
               {c.etiqueta}
               <span className={activo ? "text-white/80" : "text-gray-400"}>{c.total}</span>
             </button>

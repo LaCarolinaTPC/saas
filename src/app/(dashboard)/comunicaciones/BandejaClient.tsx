@@ -28,6 +28,7 @@ import { textoEnvio } from "@/components/seleccion/profesor-tipos";
 import FichaContacto from "./FichaContacto";
 import type { FichaContacto as Ficha } from "@/lib/comunicaciones/ficha";
 import { createClient } from "@/lib/supabase/client";
+import { colores } from "@/lib/tema-color";
 
 /**
  * Preferencia "panel de contacto abierto/cerrado", guardada en el navegador.
@@ -747,7 +748,7 @@ export default function BandejaClient({
                     />
                     <span
                       className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
-                      style={{ background: tono.bg, color: tono.fg }}
+                      style={colores({ background: tono.bg, color: tono.fg })}
                     >
                       {iniciales(c.nombre, c.telefono)}
                     </span>

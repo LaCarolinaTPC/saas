@@ -11,6 +11,7 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import type { PuntoSerie } from "@/lib/accidentabilidad/analisis";
+import { colores } from "@/lib/tema-color";
 
 const AZUL = "#2a78d6";
 const NARANJA = "#eb6834";
@@ -103,7 +104,7 @@ export function Dona({ datos }: { datos: PuntoSerie[] }) {
       <ul className="mt-1 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-gray-600">
         {datos.map((d, i) => (
           <li key={d.clave} className="flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: esNeutro(d.clave) ? NEUTRO : PALETA[i % PALETA.length] }} />
+            <span className="inline-block h-2.5 w-2.5 rounded-sm" style={colores({ background: esNeutro(d.clave) ? NEUTRO : PALETA[i % PALETA.length] })} />
             {d.etiqueta} <span className="font-medium text-gray-900">{fmt(d.count)}</span>
           </li>
         ))}

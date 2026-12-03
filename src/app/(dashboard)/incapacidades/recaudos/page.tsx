@@ -17,6 +17,7 @@ import {
 } from "@/lib/incapacidades/recaudos";
 import { Fallo, SinAcceso } from "../sin-acceso";
 import { accionAnularRecaudo, accionAplicarRecaudo, accionRegistrarRecaudo } from "./actions";
+import { colores } from "@/lib/tema-color";
 
 export const dynamic = "force-dynamic";
 
@@ -167,7 +168,7 @@ export default async function RecaudosPage({
                         <td className="px-3 py-2 text-gray-900">{r.entidad_nombre}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{cop(r.valor)}</td>
                         <td className="px-3 py-2 text-right tabular-nums text-gray-600">{cop(r.aplicado)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums font-medium" style={{ color: Number(r.sin_aplicar) > 0 ? "#B45309" : "#059669" }}>{cop(r.sin_aplicar)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums font-medium" style={colores({ color: Number(r.sin_aplicar) > 0 ? "#B45309" : "#059669" })}>{cop(r.sin_aplicar)}</td>
                         <td className="px-3 py-2 text-right">
                           <Link href={`/incapacidades/recaudos?recaudo=${r.id}${entidadFiltro ? `&entidad=${entidadFiltro}` : ""}${sp.todos === "1" ? "&todos=1" : ""}`} className="text-xs text-[#0F766E] underline">
                             {r.id === seleccionado ? "seleccionado" : "aplicar / ver"}
@@ -187,7 +188,7 @@ export default async function RecaudosPage({
               <h3 className="text-sm font-semibold text-gray-900">
                 Giro de {sel.entidad_nombre} · {fechaCorta(sel.fecha_giro)}{sel.referencia ? ` · ${sel.referencia}` : ""}
               </h3>
-              <span className="text-sm tabular-nums text-gray-700">{cop(sel.valor)} · aplicado {cop(sel.aplicado)} · <strong style={{ color: Number(sel.sin_aplicar) > 0 ? "#B45309" : "#059669" }}>sin aplicar {cop(sel.sin_aplicar)}</strong></span>
+              <span className="text-sm tabular-nums text-gray-700">{cop(sel.valor)} · aplicado {cop(sel.aplicado)} · <strong style={colores({ color: Number(sel.sin_aplicar) > 0 ? "#B45309" : "#059669" })}>sin aplicar {cop(sel.sin_aplicar)}</strong></span>
             </div>
 
             <div className="mt-3 grid gap-4 lg:grid-cols-2">

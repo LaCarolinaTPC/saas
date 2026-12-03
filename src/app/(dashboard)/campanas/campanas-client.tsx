@@ -20,6 +20,7 @@ import {
   semaforoDia,
   byDate,
 } from "@/lib/recruitment/funnel";
+import { colores } from "@/lib/tema-color";
 
 const COP = new Intl.NumberFormat("es-CO", {
   style: "currency",
@@ -182,7 +183,7 @@ export function CampanasClient({
                     <td className="px-5 py-3 text-sm font-medium text-gray-900">{s.canal}</td>
                     <td className="px-5 py-3 text-right text-sm text-gray-600">{NUM.format(s.postulantes)}</td>
                     <td className="px-5 py-3 text-right text-sm text-gray-600">{NUM.format(s.contratados)}</td>
-                    <td className="px-5 py-3 text-right text-sm font-semibold" style={{ color: s.conversion >= 8 ? "#166534" : s.conversion >= 4 ? "#92400E" : "#991B1B" }}>
+                    <td className="px-5 py-3 text-right text-sm font-semibold" style={colores({ color: s.conversion >= 8 ? "#166534" : s.conversion >= 4 ? "#92400E" : "#991B1B" })}>
                       {pctStr(s.conversion)}
                     </td>
                   </tr>
@@ -268,7 +269,7 @@ export function CampanasClient({
                       <td className="px-4 py-2.5 text-right text-sm font-semibold text-gray-900">{r.contratados}</td>
                       <td className="px-4 py-2.5 text-xs text-gray-500">{r.motivo_fuga ?? "—"}</td>
                       <td className="px-4 py-2.5 text-center">
-                        <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: sem.bg, color: sem.color }}>
+                        <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium" style={colores({ backgroundColor: sem.bg, color: sem.color })}>
                           {sem.label}
                         </span>
                       </td>

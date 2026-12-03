@@ -11,6 +11,7 @@ import {
   coincide, conciliacionCsv, resumirPor, totales,
   type EstadoConciliacion, type FilaConciliacion, type ResumenConcepto,
 } from "@/lib/tesoreria/conciliacion-abonos-reglas";
+import { colores } from "@/lib/tema-color";
 
 const inputCls =
   "h-9 rounded-lg border border-[#E2E8F0] bg-white px-2 text-sm text-gray-700 outline-none focus:border-[#4F46E5]";
@@ -38,7 +39,7 @@ const signo = (n: number) => (n > 0 ? `+${pesos(n)}` : pesos(n));
 function ChipGema({ texto }: { texto: string }) {
   const c = ESTADO_GEMA_COLOR[texto] ?? { suave: "#ede9fe", texto: "#5b21b6" };
   return (
-    <span className="whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: c.suave, color: c.texto }}>
+    <span className="whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold" style={colores({ backgroundColor: c.suave, color: c.texto })}>
       {texto}
     </span>
   );
@@ -61,7 +62,7 @@ function antiguedad(desde: string, hasta: string): string {
 function ChipEstado({ estado }: { estado: EstadoConciliacion }) {
   const c = ESTADO_COLOR[estado];
   return (
-    <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold" style={{ backgroundColor: c.suave, color: c.texto }} title={ESTADO_AYUDA[estado]}>
+    <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold" style={colores({ backgroundColor: c.suave, color: c.texto })} title={ESTADO_AYUDA[estado]}>
       {ESTADO_LABEL[estado]}
     </span>
   );
@@ -343,8 +344,8 @@ export function ConciliacionAbonosClient({
           return (
             <button key={e} type="button" onClick={() => filtrarEstado(activo ? null : e)} title={ESTADO_AYUDA[e]}
               className="rounded-full border px-3 py-1 text-sm font-medium"
-              style={activo ? { borderColor: c.fuerte, backgroundColor: c.suave, color: c.texto } : { borderColor: "#E2E8F0", backgroundColor: "white", color: "#4b5563" }}>
-              <span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: c.fuerte }} />
+              style={activo ? colores({ borderColor: c.fuerte, backgroundColor: c.suave, color: c.texto }) : colores({ borderColor: "#E2E8F0", backgroundColor: "#FFFFFF", color: "#4b5563" })}>
+              <span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={colores({ backgroundColor: c.fuerte })} />
               {ESTADO_LABEL[e]} · {n.viajes.toLocaleString("es-CO")}
               {e !== "cuadrado" && e !== "anulado" && n.viajes > 0 && (
                 <span className="ml-1 text-gray-500">({e === "pendiente" ? pesos(n.abonado) : signo(n.diferencia)})</span>

@@ -12,6 +12,7 @@ import {
 } from "@/lib/operativo/preoperacional-reglas";
 import { ChipResultado, horaBogota } from "./comunes";
 import { FormularioBus } from "./formulario-bus";
+import { colores } from "@/lib/tema-color";
 
 const FILTROS: (EstadoDia | "todos")[] = ["todos", "pendiente", "no_apto", "apto_obs", "apto"];
 
@@ -117,7 +118,7 @@ export function PreoperacionalClient({ hoy, vehiculos, conductores, documentos, 
                 aria-pressed={activo}
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition ${activo ? "border-[#4F46E5] bg-[#EEF2FF] text-[#3730A3]" : "border-[#E2E8F0] bg-white text-gray-700 hover:bg-[#F8FAFC]"}`}
               >
-                {c && <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: c.fuerte }} />}
+                {c && <span className="h-2.5 w-2.5 rounded-full" style={colores({ backgroundColor: c.fuerte })} />}
                 {f === "todos" ? "Todos" : RESULTADO_LABEL[f]}
                 <span className="text-gray-500">{n}</span>
               </button>

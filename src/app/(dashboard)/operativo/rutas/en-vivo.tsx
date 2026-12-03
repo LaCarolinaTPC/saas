@@ -10,6 +10,7 @@ import type { BusEnRuta, FlotaEnRutas } from "@/lib/operativo/rutas-gps";
 import type { GeometriaKml } from "@/lib/operativo/rutas-kml";
 import { flotaEnRutas } from "./actions";
 import type { CapaRuta, MarcadorBus } from "./mapa-rutas";
+import { colores } from "@/lib/tema-color";
 
 const MapaRutas = dynamic(() => import("./mapa-rutas"), {
   ssr: false,
@@ -274,7 +275,7 @@ export function EnVivo({ geometrias, colorPorRuta }: {
                     </span>
                     <span
                       className="rounded-full px-2 py-0.5 text-[11px] font-semibold text-white"
-                      style={{ backgroundColor: VISTA[e].color }}
+                      style={colores({ backgroundColor: VISTA[e].color })}
                     >
                       {VISTA[e].etiqueta}
                     </span>
@@ -322,7 +323,7 @@ function Chip({ activo, color, etiqueta, valor, onClick }: {
       className={`inline-flex items-center gap-1.5 rounded-full border bg-white px-3 py-1 text-xs font-medium ${activo ? "ring-2" : "border-[#E2E8F0]"}`}
       style={activo ? { borderColor: color, boxShadow: `0 0 0 2px ${color}` } : undefined}
     >
-      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} />
+      <span className="h-2.5 w-2.5 rounded-full" style={colores({ backgroundColor: color })} />
       {etiqueta}
       <b className="text-gray-900">{valor}</b>
     </button>

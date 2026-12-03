@@ -10,6 +10,7 @@ import type { DatosExport } from "@/lib/incapacidades/exportar";
 import { hoyArchivo } from "@/lib/incapacidades/exportar";
 import { ExportarBoton } from "../exportar-boton";
 import { Fallo, SinAcceso } from "../sin-acceso";
+import { colores } from "@/lib/tema-color";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +37,7 @@ export default async function TableroPage() {
   const kpi = (label: string, valor: string, nota?: string, color?: string) => (
     <div key={label} className="rounded-xl border border-[#E2E8F0] bg-white p-4">
       <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums" style={{ color: color ?? "#111827" }}>{valor}</p>
+      <p className="mt-1 text-2xl font-semibold tabular-nums" style={colores({ color: color ?? "#111827" })}>{valor}</p>
       {nota && <p className="mt-0.5 text-xs text-gray-500">{nota}</p>}
     </div>
   );
@@ -108,7 +109,7 @@ export default async function TableroPage() {
           <div className="mt-3 flex flex-wrap gap-2">
             {ESTADOS_EXPEDIENTE.map((e) => (
               <Link key={e.key} href={`/incapacidades?estado=${e.key}`} className="inline-flex items-center gap-2 rounded-lg border border-[#E2E8F0] px-3 py-1.5 text-sm hover:bg-[#F8FAFC]">
-                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: e.color }} />
+                <span className="inline-block h-2.5 w-2.5 rounded-full" style={colores({ background: e.color })} />
                 {e.label}
                 <span className="tabular-nums font-semibold text-gray-900">{total.porEstado[e.key] ?? 0}</span>
               </Link>
@@ -147,7 +148,7 @@ export default async function TableroPage() {
                   <td className="px-3 py-2 text-right tabular-nums">{cop(g.radicado)}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-emerald-700">{cop(g.recaudado)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{cop(g.ajustes)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums font-semibold" style={{ color: g.saldo > 0 ? "#B45309" : "#059669" }}>{cop(g.saldo)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums font-semibold" style={colores({ color: g.saldo > 0 ? "#B45309" : "#059669" })}>{cop(g.saldo)}</td>
                   <td className="px-3 py-2">
                     <div className="flex h-3 w-40 overflow-hidden rounded bg-[#F1F5F9]" title={`radicado ${porcentaje(g.radicado, g.reclamado)} % · recaudado ${porcentaje(g.recaudado, g.reclamado)} %`}>
                       <div className="h-full" style={{ width: `${porcentaje(g.recaudado, g.reclamado)}%`, background: "#059669" }} />

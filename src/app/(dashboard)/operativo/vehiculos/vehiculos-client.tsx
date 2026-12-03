@@ -12,6 +12,7 @@ import {
 import type { VehiculoResumen } from "@/lib/operativo/data";
 import { ChipNivel } from "../ui";
 import { Paginador, usePaginacion } from "@/components/shared/paginacion";
+import { colores } from "@/lib/tema-color";
 
 const inputCls =
   "h-9 rounded-lg border border-[#E2E8F0] bg-white px-2 text-sm text-gray-900 outline-none focus:border-[#4F46E5]";
@@ -73,7 +74,7 @@ export function VehiculosClient({ tipos, vehiculos }: { tipos: TipoDocumento[]; 
             type="button"
             onClick={() => setNivel(nivel === n ? "" : n)}
             className={`rounded-full px-2.5 py-1 text-xs font-semibold ${nivel === n ? "ring-2 ring-offset-1" : ""} ${(conteos[n] ?? 0) > 0 ? "text-white" : "bg-[#F1F5F9] text-gray-500"}`}
-            style={(conteos[n] ?? 0) > 0 ? { backgroundColor: NIVEL_COLOR[n].fuerte } : undefined}
+            style={(conteos[n] ?? 0) > 0 ? colores({ backgroundColor: NIVEL_COLOR[n].fuerte }) : undefined}
             title={`Vehículos cuyo documento más grave está en ${NIVEL_LABEL[n].toLowerCase()}`}
           >
             {conteos[n] ?? 0} {NIVEL_LABEL[n].toLowerCase()}
@@ -100,7 +101,7 @@ export function VehiculosClient({ tipos, vehiculos }: { tipos: TipoDocumento[]; 
             </thead>
             <tbody>
               {pagina.filas.map((v) => (
-                <tr key={v.codigo} className="border-b border-[#F1F5F9] hover:bg-[#F8FAFC]" style={v.peor !== "al_dia" ? { backgroundColor: NIVEL_COLOR[v.peor].suave } : undefined}>
+                <tr key={v.codigo} className="border-b border-[#F1F5F9] hover:bg-[#F8FAFC]" style={v.peor !== "al_dia" ? colores({ backgroundColor: NIVEL_COLOR[v.peor].suave }) : undefined}>
                   <td className="px-3 py-2"><ChipNivel nivel={v.peor} /></td>
                   <td className="px-3 py-2">
                     <Link href={`/operativo/vehiculos/${v.codigo}`} className="font-medium text-gray-900 hover:text-[#4F46E5]">{etiquetaVehiculo(v)}</Link>

@@ -11,6 +11,7 @@ import {
   fechaHora,
 } from "@/lib/incapacidades/formato";
 import { ChipEstado } from "./bandeja-tabla";
+import { colores } from "@/lib/tema-color";
 
 /**
  * Ficha del expediente (plan, pantalla 3), componente puro. Cada bloque dice de
@@ -34,7 +35,7 @@ function Bloque({
     <section className="rounded-xl border border-[#E2E8F0] bg-white p-4" style={{ borderTop: `3px solid ${p.color}` }}>
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h3 className="text-sm font-semibold text-gray-900">{titulo}</h3>
-        <span className="text-[11px] uppercase tracking-wide" style={{ color: p.color }}>{p.label}</span>
+        <span className="text-[11px] uppercase tracking-wide" style={colores({ color: p.color })}>{p.label}</span>
       </div>
       {children}
       {nota && <p className="mt-3 text-xs text-gray-500">{nota}</p>}

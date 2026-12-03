@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Bus } from "lucide-react";
 import { NIVEL_ACCION, NIVEL_COLOR, NIVEL_LABEL, type NivelVencimiento } from "@/lib/operativo/constants";
 import { PageHeader } from "@/components/layout/page-header";
+import { colores } from "@/lib/tema-color";
 
 /** Chip del nivel con su color; `accion` añade debajo qué debe hacer Operativo. */
 export function ChipNivel({ nivel, accion = false, pequeno = false }: {
@@ -16,12 +17,12 @@ export function ChipNivel({ nivel, accion = false, pequeno = false }: {
     <span className="inline-flex flex-col items-start gap-0.5">
       <span
         className={`inline-flex items-center whitespace-nowrap rounded-full font-semibold text-white ${pequeno ? "px-1.5 py-0 text-[10px]" : "px-2 py-0.5 text-xs"}`}
-        style={{ backgroundColor: c.fuerte }}
+        style={colores({ backgroundColor: c.fuerte })}
         title={NIVEL_ACCION[nivel]}
       >
         {NIVEL_LABEL[nivel]}
       </span>
-      {accion && <span className="text-[11px] leading-tight" style={{ color: c.texto }}>{NIVEL_ACCION[nivel]}</span>}
+      {accion && <span className="text-[11px] leading-tight" style={colores({ color: c.texto })}>{NIVEL_ACCION[nivel]}</span>}
     </span>
   );
 }
@@ -41,8 +42,8 @@ export function Indicador({ nivel, valor, activo, onClick }: {
       className={`rounded-xl border bg-white p-4 text-left transition hover:bg-[#F8FAFC] ${activo ? "ring-2" : "border-[#E2E8F0]"}`}
       style={activo ? { borderColor: c.fuerte, boxShadow: `0 0 0 2px ${c.fuerte}` } : undefined}
     >
-      <div className="flex items-center gap-2 text-sm font-medium" style={{ color: c.texto }}>
-        <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: c.fuerte }} />
+      <div className="flex items-center gap-2 text-sm font-medium" style={colores({ color: c.texto })}>
+        <span className="inline-block h-2.5 w-2.5 rounded-full" style={colores({ backgroundColor: c.fuerte })} />
         {NIVEL_LABEL[nivel]}
       </div>
       <div className="mt-2 text-3xl font-bold text-gray-900">{valor}</div>

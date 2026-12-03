@@ -31,6 +31,7 @@ import {
   type SeguimientoResumen,
 } from "@/lib/ausentismo/seguimiento-reglas";
 import { actualizarSeguimiento, crearSeguimiento, listarSeguimientos } from "../actions";
+import { colores } from "@/lib/tema-color";
 
 const COLOR: Record<ClaveEtiqueta, { fondo: string; texto: string }> = {
   sin: { fondo: "#F1F5F9", texto: "#475569" },
@@ -51,7 +52,7 @@ export function EtiquetaSeguimiento({ ultimo, total, hoy }: { ultimo: Seguimient
   const c = COLOR[e.clave];
   return (
     <span className="inline-flex flex-col items-start gap-0.5">
-      <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold" style={{ backgroundColor: c.fondo, color: c.texto }}>
+      <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold" style={colores({ backgroundColor: c.fondo, color: c.texto })}>
         {e.texto}
       </span>
       {e.textoAviso && (
@@ -276,7 +277,7 @@ export function SeguimientoDialog({ r, hoy, onClose }: { r: Reincidente; hoy: st
                         type="button"
                         onClick={() => cambiar("estado")(e.key)}
                         className="rounded-md px-2 py-1.5 text-sm font-medium"
-                        style={activo ? { backgroundColor: c.fondo, color: c.texto } : { color: "#64748B" }}
+                        style={activo ? colores({ backgroundColor: c.fondo, color: c.texto }) : colores({ color: "#64748B" })}
                       >
                         {e.label}
                       </button>
@@ -323,7 +324,7 @@ export function SeguimientoDialog({ r, hoy, onClose }: { r: Reincidente; hoy: st
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2 text-sm">
                           <span className="font-semibold text-gray-900">{s.fecha}</span>
-                          <span className="rounded-full px-2 py-0.5 text-xs font-semibold" style={{ backgroundColor: c.fondo, color: c.texto }}>
+                          <span className="rounded-full px-2 py-0.5 text-xs font-semibold" style={colores({ backgroundColor: c.fondo, color: c.texto })}>
                             {etiquetaEstado(s.estado)}
                           </span>
                           <span className="text-gray-600">

@@ -17,6 +17,7 @@
 
 import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Conteo, GrupoParteCuerpo } from "@/lib/sst/reglas";
+import { colores } from "@/lib/tema-color";
 
 const COLOR = "#eb6834";
 const TINTA = "#0f172a";
@@ -65,7 +66,7 @@ export function BarrasConteo({ datos, incluirCeros = false, anchoEtiqueta = 210 
               dataKey="n"
               position="right"
               offset={6}
-              style={{ fontSize: 11, fill: TINTA, fontWeight: 500 }}
+              style={colores({ fontSize: 11, fill: TINTA, fontWeight: 500 })}
               formatter={(v: unknown) => fmt(Number(v))}
             />
           </Bar>
@@ -96,7 +97,7 @@ export function ColumnasConteo({ datos, alto = 220, abreviar = 3 }: { datos: Con
             <LabelList
               dataKey="n"
               position="top"
-              style={{ fontSize: 11, fill: TINTA, fontWeight: 600 }}
+              style={colores({ fontSize: 11, fill: TINTA, fontWeight: 600 })}
               formatter={(v: unknown) => (Number(v) > 0 ? fmt(Number(v)) : "")}
             />
           </Bar>

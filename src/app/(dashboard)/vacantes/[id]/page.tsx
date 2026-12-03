@@ -6,6 +6,7 @@ import { MapPin, Clock, Banknote, Users, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { VacancyStatusActions } from "./vacancy-status-actions";
+import { colores } from "@/lib/tema-color";
 
 function formatSalary(min: number | null, max: number | null): string {
   if (!min && !max) return "No especificado";
@@ -68,10 +69,10 @@ export default async function VacancyDetailPage({ params }: { params: Promise<{ 
                 <h2 className="text-2xl font-bold text-[#0F172A]">{vacancy.title}</h2>
                 <span
                   className="rounded-full px-3 py-1 text-xs font-medium"
-                  style={{
+                  style={colores({
                     backgroundColor: statusConfig?.bg ?? "#F1F5F9",
                     color: statusConfig?.color ?? "#64748B",
-                  }}
+                  })}
                 >
                   {statusConfig?.label ?? vacancy.status}
                 </span>

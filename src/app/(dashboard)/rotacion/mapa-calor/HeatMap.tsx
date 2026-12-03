@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type * as LType from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { colores } from "@/lib/tema-color";
 
 export interface HeatPoint {
   lat: number;
@@ -284,9 +285,9 @@ export default function HeatMap({
           <span className="text-[10px] text-text-tertiary">Menos</span>
           <div
             className="h-1.5 w-24 rounded-full"
-            style={{
+            style={colores({
               background: "linear-gradient(to right, #93c5fd, #fbbf24, #f97316, #dc2626)",
-            }}
+            })}
           />
           <span className="text-[10px] text-text-tertiary">Más pasajeros</span>
         </div>

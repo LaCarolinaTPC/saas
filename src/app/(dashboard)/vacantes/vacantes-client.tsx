@@ -9,6 +9,7 @@ import { VACANCY_STATUSES } from "@/lib/constants";
 import { formatDistanceToNow } from "date-fns";
 import { es } from "date-fns/locale";
 import Link from "next/link";
+import { colores } from "@/lib/tema-color";
 
 interface Vacancy {
   id: string;
@@ -168,10 +169,10 @@ export function VacantesClient({ vacancies }: { vacancies: Vacancy[] }) {
                       </div>
                       <span
                         className="rounded-full px-2.5 py-1 text-xs font-medium"
-                        style={{
+                        style={colores({
                           backgroundColor: statusConfig?.bg ?? "#F1F5F9",
                           color: statusConfig?.color ?? "#64748B",
-                        }}
+                        })}
                       >
                         {statusConfig?.label ?? v.status}
                       </span>

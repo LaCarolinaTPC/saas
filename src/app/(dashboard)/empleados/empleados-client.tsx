@@ -26,6 +26,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { colores } from "@/lib/tema-color";
 
 interface Employee {
   id: string;
@@ -232,10 +233,10 @@ export function EmpleadosClient({
                       <td className="px-6 py-4">
                         <span
                           className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
-                          style={{
+                          style={colores({
                             backgroundColor: statusConfig?.bg ?? "#F1F5F9",
                             color: statusConfig?.color ?? "#64748B",
-                          }}
+                          })}
                         >
                           {statusConfig?.label ?? emp.status}
                         </span>

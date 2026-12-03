@@ -19,6 +19,7 @@ import { Buscador, Elegido, inputCls, useBusqueda } from "./buscadores";
 import { PoliticaBorrador, TarjetasEsquemas, VersionesPolitica, type VersionFila } from "./politica-borrador";
 import { HistoricoPagos } from "./historico-pagos";
 import type { getResumenHistorico } from "@/lib/padrino/datos";
+import { colores } from "@/lib/tema-color";
 
 
 type Fila = ReferidoFila & { proceso: ProcesoResumen | null };
@@ -26,7 +27,7 @@ type Fila = ReferidoFila & { proceso: ProcesoResumen | null };
 export function EstadoBadge({ estado }: { estado: string }) {
   const e = estadoReferido(estado);
   return (
-    <span className="inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium" style={{ backgroundColor: e?.bg ?? "#F1F5F9", color: e?.color ?? "#64748B" }}>
+    <span className="inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium" style={colores({ backgroundColor: e?.bg ?? "#F1F5F9", color: e?.color ?? "#64748B" })}>
       {e?.label ?? estado}
     </span>
   );
@@ -262,7 +263,7 @@ export function PlanPadrinoClient({
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-600">
                       {proc ? (
-                        <span className="inline-flex rounded-full px-2 py-0.5 font-medium" style={{ backgroundColor: proc.bg, color: proc.color }}>
+                        <span className="inline-flex rounded-full px-2 py-0.5 font-medium" style={colores({ backgroundColor: proc.bg, color: proc.color })}>
                           {proc.label}
                         </span>
                       ) : !f.proceso_id ? (

@@ -11,6 +11,7 @@ import {
   etiquetaEstado,
   fechaCorta,
 } from "@/lib/incapacidades/formato";
+import { colores } from "@/lib/tema-color";
 
 /**
  * Bandeja de expedientes: componente puro (recibe filas ya leídas), así se
@@ -53,7 +54,7 @@ export function LeyendaProcedencia() {
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600">
       {Object.values(PROCEDENCIA).map((p) => (
         <span key={p.label} className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} />
+          <span className="inline-block h-2.5 w-2.5 rounded-sm" style={colores({ background: p.color })} />
           {p.label}
         </span>
       ))}
@@ -65,7 +66,7 @@ export function KpisBandeja({ r }: { r: ResumenBandeja }) {
   const kpi = (label: string, valor: number, nota?: string, color?: string) => (
     <div key={label} className="rounded-xl border border-[#E2E8F0] bg-white p-4">
       <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums" style={{ color: color ?? "#111827" }}>
+      <p className="mt-1 text-2xl font-semibold tabular-nums" style={colores({ color: color ?? "#111827" })}>
         {valor.toLocaleString("es-CO")}
       </p>
       {nota && <p className="mt-0.5 text-xs text-gray-500">{nota}</p>}

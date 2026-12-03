@@ -22,6 +22,7 @@ import {
 import type { CajeroOpcion, EstadoConductor } from "@/lib/devengados/data";
 import { construirCuenta, estadoDia } from "@/lib/devengados/estado-dia";
 import { PageHeader } from "@/components/layout/page-header";
+import { colores } from "@/lib/tema-color";
 
 interface Conductor {
   cedula: string;
@@ -531,7 +532,7 @@ export function CajaClient({
                             <td className="px-4 py-2">
                               <span
                                 className="inline-flex rounded-full px-2 py-0.5 text-xs font-medium"
-                                style={{ backgroundColor: est.bg, color: est.color }}
+                                style={colores({ backgroundColor: est.bg, color: est.color })}
                               >
                                 {est.label}
                               </span>

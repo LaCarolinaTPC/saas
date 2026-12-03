@@ -145,6 +145,11 @@
     "soloAdmin": false
   },
   {
+    "href": "/conductores/simit",
+    "titulo": "Simit",
+    "soloAdmin": false
+  },
+  {
     "href": "/configuracion",
     "titulo": "Configuración",
     "soloAdmin": false

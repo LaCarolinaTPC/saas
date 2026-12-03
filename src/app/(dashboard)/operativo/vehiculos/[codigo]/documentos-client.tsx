@@ -12,6 +12,7 @@ import {
 } from "@/lib/operativo/constants";
 import { anularDocumento } from "../../actions";
 import { ChipNivel } from "../../ui";
+import { colores } from "@/lib/tema-color";
 
 const inputCls =
   "h-9 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 text-sm text-gray-800 outline-none focus:border-[#4F46E5]";
@@ -75,11 +76,11 @@ function TarjetaTipo({ codigo, activo, hoy, tipo, vencimiento, documentos, puede
   const puedeCargar = puedeEditar && activo;
 
   return (
-    <div className="rounded-xl border bg-white" style={{ borderColor: nivel === "al_dia" ? "#E2E8F0" : c.fuerte }}>
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#F1F5F9] px-4 py-3" style={{ backgroundColor: c.suave }}>
+    <div className="rounded-xl border bg-white" style={colores({ borderColor: nivel === "al_dia" ? "#E2E8F0" : c.fuerte })}>
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#F1F5F9] px-4 py-3" style={colores({ backgroundColor: c.suave })}>
         <div>
           <h3 className="text-sm font-semibold text-gray-900">{tipo.nombre}</h3>
-          <p className="text-xs" style={{ color: c.texto }}>
+          <p className="text-xs" style={colores({ color: c.texto })}>
             {vencimiento?.fecha_vigente ? `Vigente hasta ${fechaLegible(vencimiento.fecha_vigente)} · ${textoDias(vencimiento.dias)}` : "Sin fecha de vencimiento conocida"}
           </p>
         </div>

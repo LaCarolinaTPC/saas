@@ -3,6 +3,7 @@ import type { ExpedienteDetalle } from "@/lib/incapacidades/expedientes";
 import { fechaCorta, fechaHora } from "@/lib/incapacidades/formato";
 import { REQUISITO_SEMANAS, faltanSemanas, mensajeSemanas } from "@/lib/incapacidades/semanas-reglas";
 import { accionAcreditarSemanas, accionRetirarAcreditacion } from "./actions";
+import { colores } from "@/lib/tema-color";
 
 /**
  * Requisito de semanas cotizadas antes del inicio (solo EPS). Se muestra
@@ -34,7 +35,7 @@ export function SemanasPanel({ d, puedeEditar }: { d: ExpedienteDetalle; puedeEd
     <section className="rounded-xl border border-[#E2E8F0] bg-white p-4" style={{ borderTop: `3px solid ${color}` }}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold text-gray-900">Semanas cotizadas antes del inicio</h3>
-        <span className="text-[11px] uppercase tracking-wide" style={{ color }}>{REQUISITO_SEMANAS[r].label}</span>
+        <span className="text-[11px] uppercase tracking-wide" style={colores({ color })}>{REQUISITO_SEMANAS[r].label}</span>
       </div>
       <p className="mt-1 text-xs text-gray-500">
         La EPS paga la incapacidad de origen común solo si el trabajador cotizó {v.semanas_min_cotizacion ?? 4} semanas

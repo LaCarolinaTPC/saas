@@ -17,6 +17,7 @@ import {
 } from "./actions";
 import type { CapaRuta } from "./mapa-rutas";
 import { EnVivo } from "./en-vivo";
+import { colores } from "@/lib/tema-color";
 
 const MapaRutas = dynamic(() => import("./mapa-rutas"), {
   ssr: false,
@@ -199,7 +200,7 @@ export function RutasClient({ rutas, geometrias, error, puedeEditar, vistaInicia
                   className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-sm ${activa ? "bg-[#EEF2FF]" : "hover:bg-[#F8FAFC]"}`}
                   onClick={() => seleccionar(r.ruta)}
                 >
-                  <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: color ?? "#E2E8F0" }} />
+                  <span className="h-3 w-3 shrink-0 rounded-full" style={colores({ backgroundColor: color ?? "#E2E8F0" })} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium text-gray-900">{r.ruta}</div>
                     <div className="text-xs text-gray-500">
@@ -327,7 +328,7 @@ function DetalleRuta({ ruta, color, puedeEditar, versionVista, onVerVersion, onC
     <section className="rounded-xl border border-[#E2E8F0] bg-white">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] p-4">
         <div className="flex items-center gap-2">
-          <span className="h-3.5 w-3.5 rounded-full" style={{ backgroundColor: color }} />
+          <span className="h-3.5 w-3.5 rounded-full" style={colores({ backgroundColor: color })} />
           <h2 className="font-semibold text-gray-900">{ruta.ruta}</h2>
           {ruta.id_ruta != null && <span className="text-sm text-gray-500">Cód. {ruta.id_ruta}</span>}
         </div>

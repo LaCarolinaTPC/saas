@@ -22,6 +22,7 @@ import { SemaforoPuntos } from "@/components/seleccion/semaforo";
 import type { PuntoTablero } from "@/lib/contratacion/semaforo-tablero";
 import { timeAgoBogota } from "@/lib/utils";
 import { leerFicha } from "@/lib/lectura-ficha";
+import { colores } from "@/lib/tema-color";
 
 type Columnas = Record<string, ProcesoContratacion[]>;
 
@@ -140,7 +141,7 @@ export function KanbanProcesos({ procesos, vacancies }: { procesos: ProcesoContr
             return (
               <div key={est.value} className="flex w-[264px] min-w-[264px] shrink-0 flex-col rounded-xl bg-[#F1F5F9]">
                 <div className="flex items-center gap-2 px-3 py-3">
-                  <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-semibold" style={{ backgroundColor: est.bg, color: est.color }}>
+                  <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-semibold" style={colores({ backgroundColor: est.bg, color: est.color })}>
                     {est.label}
                   </span>
                   <span className="text-[11px] font-bold text-gray-400">{tarjetas.length}</span>

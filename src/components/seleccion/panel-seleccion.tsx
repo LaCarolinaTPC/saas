@@ -385,7 +385,7 @@ function resumirConsulta(c: ConsultaExternaVista): string {
   return c.estado;
 }
 
-type Pestana = "resumen" | "citas" | "croma" | "documentos" | "contratacion" | "chat" | "historial";
+export type Pestana = "resumen" | "citas" | "croma" | "documentos" | "contratacion" | "chat" | "historial";
 
 export function PanelSeleccion({
   proceso,
@@ -398,6 +398,7 @@ export function PanelSeleccion({
   destino,
   lateral = false,
   onCambio,
+  irA,
 }: {
   proceso: ProcesoContratacion;
   puedeEditar: boolean;
@@ -416,6 +417,11 @@ export function PanelSeleccion({
   lateral?: boolean;
   /** Algo cambió desde el panel (p. ej. «Lo revisé a mano»): quien lo muestra vuelve a leer el proceso (26-nov-2026). */
   onCambio?: () => void;
+  /**
+   * Abre una pestaña desde fuera (3-dic-2026: la ventana «Para contratar falta» del formulario
+   * lleva a donde se registra a mano lo que falta). `n` cambia en cada pedido, aunque sea la misma.
+   */
+  irA?: { pestana: Pestana; n: number } | null;
 }) {
   const [eventos, setEventos] = useState<EventoProcesoVista[] | null>(null);
   const [anteriores, setAnteriores] = useState<PostulacionAnterior[]>([]);
@@ -440,6 +446,12 @@ export function PanelSeleccion({
     if (recarga > 0) onCambioRef.current?.();
   }, [recarga]);
   const [pestana, setPestana] = useState<Pestana>(destino ? pestanaDeEtapa(destino) : "resumen");
+  // Ajuste durante el render (no en un efecto): así la pestaña cambia en el mismo pintado.
+  const [irAVisto, setIrAVisto] = useState(irA);
+  if (irA !== irAVisto) {
+    setIrAVisto(irA);
+    if (irA) setPestana(irA.pestana);
+  }
   // Cambia cuando el paso del tablero hace avanzar el proceso: se releen las secciones.
   const [avances, setAvances] = useState(0);
   const ver = (p: Pestana) => !conPestanas || pestana === p;
