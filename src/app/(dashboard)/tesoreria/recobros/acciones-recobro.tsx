@@ -158,31 +158,46 @@ function GestionDeHoy({ f, catalogo, hoy }: { f: FilaBandeja; catalogo: Resultad
 
 /**
  * Sin abono en GEMA (reporte de cartulina): el recobro se cobra cargándolo a
- * otro viaje en un día posterior. El cajero registra la fecha y el viaje.
+ * otro viaje en un día posterior. El cajero elige el viaje en la lista del
+ * despacho de GEMA; la fecha y el n.º de despacho no se escriben a mano.
  */
 function CargueOtroViaje({ f, hoy }: { f: FilaBandeja; hoy: string }) {
   const { ocupado, correr } = useAccion();
-  const [fecha, setFecha] = useState("");
-  const [viaje, setViaje] = useState("");
+  // Día cuyos viajes se listan (solo consulta) y viaje elegido de esa lista.
+  const [dia, setDia] = useState(hoy);
+  const [elegido, setElegido] = useState<ViajeConductor | null>(null);
   const [timbradas, setTimbradas] = useState("");
   const [obs, setObs] = useState("");
   const sinValor = f.saldo <= 0;
+  const fecha = elegido?.fecha ?? "";
+  const viaje = elegido ? String(elegido.numero) : "";
+  const soloLectura = `${input} cursor-not-allowed bg-[#F1F5F9] text-gray-700`;
   return (
     <Bloque titulo="Cargado a otro viaje" tono="alerta">
       <p className="text-xs text-gray-600">
-        Este recobro no tiene abono en GEMA. Cuando lo cargue a otro viaje del conductor, registre la fecha y el número del viaje
-        (despacho) en GEMA. El recobro queda cerrado.
+        Este recobro no tiene abono en GEMA. Cuando lo cargue a otro viaje del conductor en GEMA, elija ese viaje en la lista:
+        la fecha y el número del viaje (despacho) se llenan solos. El recobro queda cerrado.
       </p>
-      <ViajesDelConductor f={f} hoy={hoy} fecha={fecha || hoy} elegido={viaje}
-        onElegir={(v) => { setFecha(v.fecha); setViaje(String(v.numero)); }} />
+      <label className={`${etiqueta} max-w-[12rem]`}>Ver viajes del día
+        <input type="date" value={dia} min={f.fechaViaje} max={hoy}
+          onChange={(ev) => { if (ev.target.value) setDia(ev.target.value); }} className={input} />
+      </label>
+      <ViajesDelConductor f={f} hoy={hoy} fecha={dia} elegido={viaje} onElegir={setElegido} />
       <div className="grid grid-cols-2 gap-2">
         <label className={etiqueta}>Fecha del viaje
-          <input type="date" value={fecha} min={f.fechaViaje} max={hoy} onChange={(ev) => setFecha(ev.target.value)} className={input} />
+          <input type="date" value={fecha} readOnly tabIndex={-1} aria-readonly className={soloLectura} />
         </label>
         <label className={etiqueta}>N.º de viaje (despacho)
-          <input type="number" inputMode="numeric" min={1} value={viaje} onChange={(ev) => setViaje(ev.target.value)} className={input} />
+          <input value={viaje} readOnly tabIndex={-1} aria-readonly placeholder="Elija un viaje" className={soloLectura} />
         </label>
       </div>
+      {elegido && (
+        <p className="text-xs text-gray-600">
+          Viaje {elegido.viaje ?? "—"}{elegido.hora ? ` de las ${elegido.hora}` : ""} en la {textoBus(elegido.codigo, elegido.placa)}
+          {elegido.ruta ? ` · ${elegido.ruta}` : ""}.{" "}
+          <button type="button" onClick={() => setElegido(null)} className="font-medium text-[#4F46E5] hover:underline">Quitar</button>
+        </p>
+      )}
       {sinValor ? (
         <label className={etiqueta}>Timbradas cargadas (el recobro no tiene valor)
           <input type="number" inputMode="numeric" min={1} max={500} value={timbradas} onChange={(ev) => setTimbradas(ev.target.value)} className={input} />
@@ -193,7 +208,7 @@ function CargueOtroViaje({ f, hoy }: { f: FilaBandeja; hoy: string }) {
       <textarea value={obs} onChange={(ev) => setObs(ev.target.value)} maxLength={500} rows={2} className={input} placeholder="Observación (opcional)" />
       <Boton ocupado={ocupado} disabled={!fecha || !viaje || (sinValor && !timbradas)} onClick={() => correr(() => registrarCargueOtroViaje(f.id, {
         fecha, viaje: entero(viaje), timbradas: sinValor ? entero(timbradas) : null, observacion: obs || null,
-      }), () => { setFecha(""); setViaje(""); setTimbradas(""); setObs(""); })}>Registrar cargue</Boton>
+      }), () => { setElegido(null); setTimbradas(""); setObs(""); })}>Registrar cargue</Boton>
     </Bloque>
   );
 }
