@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { salioARodar } from "@/lib/biometrico/despacho";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentPermissions } from "@/lib/permissions";
 import { logTesoreriaAudit } from "@/lib/devengados/audit";
@@ -308,7 +309,7 @@ export async function registrarCargueOtroViaje(id: string, input: CargueOtroViaj
     // El viaje tiene que existir en el despacho de GEMA ese día.
     const { data: desp, error: eDesp } = await ctx.db
       .from("historico_despacho")
-      .select("numero, fecha_viaje, codigo, conductor_ced, conductor")
+      .select("numero, fecha_viaje, codigo, conductor_ced, conductor, estado, timbradas")
       .eq("numero", c.viaje)
       .limit(1);
     if (eDesp) throw new Error(eDesp.message);
@@ -316,6 +317,16 @@ export async function registrarCargueOtroViaje(id: string, input: CargueOtroViaj
     if (!d) throw new Error(`GEMA no tiene el viaje n.º ${c.viaje}. Revise el número o actualice desde GEMA.`);
     if (String(d.fecha_viaje).slice(0, 10) !== c.fecha) {
       throw new Error(`El viaje n.º ${c.viaje} es del ${String(d.fecha_viaje).slice(0, 10)}, no del ${c.fecha}.`);
+    }
+    // Y tiene que ser del mismo conductor del recobro y haber salido a rodar:
+    // es lo único que la pantalla deja elegir; aquí se exige por si se la salta.
+    const cedula = await cedulaConductor(ctx);
+    if (!cedula) throw new Error("El recobro no tiene conductor identificado: no se puede cargar a otro viaje.");
+    if (d.conductor_ced == null || String(d.conductor_ced).trim() !== cedula) {
+      throw new Error(`El viaje n.º ${c.viaje} es de otro conductor (${d.conductor ?? "sin nombre en GEMA"}). Elija un viaje del conductor del recobro.`);
+    }
+    if (!salioARodar(d as { estado: string | null; timbradas: number | null })) {
+      throw new Error(`El viaje n.º ${c.viaje} no salió a rodar en GEMA: elija otro viaje.`);
     }
 
     let valor = ctx.saldo;
@@ -328,8 +339,6 @@ export async function registrarCargueOtroViaje(id: string, input: CargueOtroViaj
     }
     if (valor <= 0) throw new Error("El recobro no tiene saldo por cobrar.");
     const total = ctx.recibido + valor;
-    const cedula = await cedulaConductor(ctx);
-    const otroConductor = !!cedula && d.conductor_ced != null && String(d.conductor_ced).trim() !== cedula;
     const soporte = `Cargado al viaje n.º ${c.viaje} del ${c.fecha}`;
     const ahora = new Date().toISOString();
     await actualizar(ctx, {
@@ -345,7 +354,7 @@ export async function registrarCargueOtroViaje(id: string, input: CargueOtroViaj
       incobrable_motivo: null, incobrable_solicitado_por_email: null, incobrable_solicitado_at: null,
     }, { nulas: ["cobro_estado"], iguales: { valor_recibido: ctx.sol.valorRecibido } });
 
-    const sobre = `buseta ${d.codigo ?? "—"}${otroConductor ? ` · otro conductor: ${d.conductor ?? d.conductor_ced}` : ""}`;
+    const sobre = `buseta ${d.codigo ?? "—"}`;
     await evento(ctx, "cobro_registrado", null, {
       soporte: `${soporte} (${sobre})`, valor, nota: c.observacion, viaje: c.viaje, fecha: c.fecha, timbradas: c.timbradas,
     }, perms.userEmail);
@@ -356,12 +365,12 @@ export async function registrarCargueOtroViaje(id: string, input: CargueOtroViaj
       ...conductor(ctx.sol),
       valor,
       valorNuevo: `${soporte}${c.timbradas != null ? ` · ${c.timbradas} timbradas` : ""}`,
-      detalle: detalle(ctx.sol, { viaje_cargue: c.viaje, fecha_cargue: c.fecha, observacion: c.observacion, otro_conductor: otroConductor }),
+      detalle: detalle(ctx.sol, { viaje_cargue: c.viaje, fecha_cargue: c.fecha, observacion: c.observacion }),
     });
     revalidar();
     return {
       ok: true,
-      mensaje: `Recobro cerrado: cargado al viaje n.º ${c.viaje} del ${c.fecha}${otroConductor ? " (ojo: ese viaje es de otro conductor)" : ""}.`,
+      mensaje: `Recobro cerrado: cargado al viaje n.º ${c.viaje} del ${c.fecha}.`,
     };
   } catch (e) {
     return falla(e);
