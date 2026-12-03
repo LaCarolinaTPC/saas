@@ -165,8 +165,7 @@ function GestionDeHoy({ f, catalogo, hoy }: { f: FilaBandeja; catalogo: Resultad
  */
 function CargueOtroViaje({ f, hoy }: { f: FilaBandeja; hoy: string }) {
   const { ocupado, correr } = useAccion();
-  // Día cuyos viajes se listan (solo consulta) y viaje elegido de esa lista.
-  const [dia, setDia] = useState(hoy);
+  // Se listan siempre los viajes de hoy (el cajero no cambia el día).
   const [elegido, setElegido] = useState<ViajeConductor | null>(null);
   const [timbradas, setTimbradas] = useState("");
   const [obs, setObs] = useState("");
@@ -185,10 +184,9 @@ function CargueOtroViaje({ f, hoy }: { f: FilaBandeja; hoy: string }) {
         afiliado o, si la del recobro es de la empresa, en otra de la empresa.
       </p>
       <label className={`${etiqueta} max-w-[12rem]`}>Ver viajes del día
-        <input type="date" value={dia} min={f.fechaViaje} max={hoy}
-          onChange={(ev) => { if (ev.target.value) setDia(ev.target.value); }} className={input} />
+        <input type="date" value={hoy} readOnly tabIndex={-1} aria-readonly className={soloLectura} />
       </label>
-      <ViajesDelConductor f={f} hoy={hoy} fecha={dia} elegido={viaje} onElegir={setElegido} />
+      <ViajesDelConductor f={f} hoy={hoy} fecha={hoy}elegido={viaje} onElegir={setElegido} />
       <div className="grid grid-cols-2 gap-2">
         <label className={etiqueta}>Fecha del viaje
           <input type="date" value={fecha} readOnly tabIndex={-1} aria-readonly className={soloLectura} />
