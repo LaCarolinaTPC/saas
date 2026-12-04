@@ -127,7 +127,8 @@ function TarjetaMensaje({ m, valores, puedeEditar }: { m: MensajeSeleccion; valo
           puedeEnviar={puedeEditar && !cambiado}
           enviando={pendiente}
           onEnviar={async () => {
-            if (await confirmar(`¿Enviar a aprobación de Meta una versión nueva de «${m.plantilla_nombre}» con este texto?`)) {
+            const primera = m.plantilla_estado !== "APPROVED" && !m.plantilla_texto_aprobado;
+            if (await confirmar(primera ? `¿Enviar «${m.plantilla_nombre}» a aprobación de Meta con este texto?` : `¿Enviar a aprobación de Meta una versión nueva de «${m.plantilla_nombre}» con este texto?`)) {
               correr(() => enviarPlantillaAAprobacion(m.clave));
             }
           }}

@@ -150,7 +150,7 @@ export async function enviarPlantillaAAprobacion(clave: string): Promise<Resulta
   await exigirEdicion();
   const r = await enviarVersionPlantilla(clave);
   revalidatePath(RUTA);
-  return r.ok ? { ok: true, aviso: `Enviada a Meta como «${r.nombre}». Mientras la aprueba se sigue usando la versión anterior.` } : r;
+  return r.ok ? { ok: true, aviso: `Enviada a Meta como «${r.nombre}». Mientras no la apruebe, se sigue usando la versión anterior (si la hay).` } : r;
 }
 
 export interface CambioSeleccion {
