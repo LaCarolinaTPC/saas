@@ -8,7 +8,7 @@
  * una fuente no responde o devuelve otro nombre. Se editan en Selección ›
  * Antecedentes. Funciones puras.
  */
-import { nombresCoinciden } from "@/lib/verificacion/nombres";
+import { nombreConfirmaPersona, nombresCoinciden } from "@/lib/verificacion/nombres";
 
 export const FUENTES_ANTECEDENTES = ["policia", "procuraduria", "contraloria", "rnmc"] as const;
 export type FuenteAntecedentes = (typeof FUENTES_ANTECEDENTES)[number];
@@ -266,6 +266,52 @@ export interface EvaluacionAntecedentes {
   faltaRnmc?: boolean;
   /** Fuentes opcionales que no respondieron y sin las cuales quedó «limpio» (se revisan a mano). */
   faltan?: FuenteAntecedentes[];
+}
+
+/** Por qué se da por confirmado que la cédula es de esa persona (un RNMC sin nombre vale entonces). */
+export type MotivoIdentidad = "runt" | "procuraduria" | "policia" | "licencia_a_mano";
+
+export const TEXTO_MOTIVO_IDENTIDAD: Record<MotivoIdentidad, string> = {
+  runt: "el RUNT la encontró con su apellido",
+  procuraduria: "la Procuraduría trae su nombre para esa cédula",
+  policia: "la Policía trae su nombre para esa cédula",
+  licencia_a_mano: "Gestión Humana verificó la licencia en el RUNT",
+};
+
+/**
+ * ¿Está confirmado que la cédula es de esa persona? (4-dic-2026, caso de soporte: el RNMC salió
+ * limpio dos veces sin el nombre y el proceso se quedó en «Antecedentes» aunque la Procuraduría
+ * traía el nombre y Gestión Humana había verificado la licencia a mano.) Vale, en este orden:
+ * - el RUNT consultado con su apellido (`runtConfirmado`, identidadConfirmadaRunt);
+ * - la Procuraduría o la Policía consultadas por Croma para la cédula actual, con un nombre que
+ *   comparte al menos un nombre y un apellido con el del proceso;
+ * - la casilla «licencia verificada en el RUNT» marcada, si el RUNT guardado no la contradice
+ *   (no registrado o a nombre de otra persona).
+ * Las revisiones a mano no cuentan como certificado: su nombre es el que escribió la persona.
+ */
+export function motivoIdentidadConfirmada(d: {
+  nombre: string | null;
+  runtConfirmado: boolean;
+  runt: { registrado?: boolean | null; nombreNoCoincide?: boolean | null; nombre?: string | null } | null;
+  licenciaVerificada: boolean;
+  /** Policía y Procuraduría con respuesta para la cédula actual. */
+  certificados: { fuente: string; proveedor: string | null; resultado: unknown }[];
+}): MotivoIdentidad | null {
+  if (d.runtConfirmado) return "runt";
+  for (const fuente of ["procuraduria", "policia"] as const) {
+    const ok = d.certificados.some((c) => {
+      if (c.fuente !== fuente || c.proveedor !== "croma") return false;
+      const n = (c.resultado as Record<string, unknown> | null)?.full_name;
+      return typeof n === "string" && nombreConfirmaPersona(n, d.nombre);
+    });
+    if (ok) return fuente;
+  }
+  if (d.licenciaVerificada) {
+    const r = d.runt;
+    const contradice = !!r && (r.registrado === false || r.nombreNoCoincide === true || (!!r.nombre && !!d.nombre && !nombresCoinciden(r.nombre, d.nombre)));
+    if (!contradice) return "licencia_a_mano";
+  }
+  return null;
 }
 
 /**

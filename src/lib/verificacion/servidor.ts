@@ -22,14 +22,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTOR_SISTEMA, registrarEvento, type ActorProceso } from "@/lib/contratacion/servidor";
 import {
   evaluarAntecedentesProceso,
-  identidadConfirmadaRunt,
+  motivoIdentidad,
   marcarListoParaCitar,
   marcarRevisionAntecedentes,
   reevaluarPreseleccion,
   runtSinRespuesta,
   simitObligatorio,
 } from "@/lib/seleccion/servidor";
-import { hallazgoDe, type EvaluacionAntecedentes } from "@/lib/seleccion/antecedentes";
+import { TEXTO_MOTIVO_IDENTIDAD, hallazgoDe, type EvaluacionAntecedentes } from "@/lib/seleccion/antecedentes";
 import { categoriasDeLicencia } from "@/lib/seleccion/preseleccion";
 import { ESCENARIO_BASE, type EscenarioCroma } from "@/lib/seleccion/escenario-croma";
 import { cedulaLeidaDeProceso } from "@/lib/seleccion/lectura-fotos";
@@ -1030,10 +1030,51 @@ async function aplicarRnmc(
 }
 
 /**
- * El RNMC respondió sin el nombre y el RUNT no ha confirmado a la persona: no
- * se sabe si la cédula existe (se reintenta: errorTransitorio lo reconoce por «no respondió»).
+ * El RNMC respondió sin el nombre y nada ha confirmado a la persona (ni el RUNT, ni la
+ * Procuraduría o la Policía con su nombre, ni la licencia verificada a mano): no se sabe si la
+ * cédula existe (se reintenta: errorTransitorio lo reconoce por «no respondió»). Cuando algo la
+ * confirma, revalidarRnmcSinNombre usa esa misma respuesta sin volver a consultar.
  */
-const ERROR_RNMC_SIN_NOMBRE = "El RNMC respondió sin el nombre de la persona y el RUNT no la ha confirmado (la fuente no respondió bien para confirmarla); se reintenta.";
+const ERROR_RNMC_SIN_NOMBRE = "El RNMC respondió sin el nombre de la persona y nada la ha confirmado todavía (ni el RUNT, ni la Procuraduría o la Policía con su nombre, ni la licencia verificada a mano; la fuente no respondió bien para confirmarla); se reintenta.";
+/** Las guardadas antes del 4-dic-2026 decían otra cosa después de esto. */
+const PREFIJO_RNMC_SIN_NOMBRE = "El RNMC respondió sin el nombre de la persona";
+
+/**
+ * El RNMC que quedó en error solo por venir sin el nombre vale cuando la identidad ya está
+ * confirmada por otra vía (4-dic-2026): se usa la respuesta guardada, sin pagar otra consulta.
+ * true si lo dio por bueno.
+ */
+export async function revalidarRnmcSinNombre(procesoId: string, actor: ActorProceso): Promise<boolean> {
+  const admin = createAdminClient();
+  const { data: p } = await admin.from("procesos_contratacion").select("cedula").eq("id", procesoId).maybeSingle();
+  const cedula = String(p?.cedula ?? "").replace(/\D/g, "");
+  if (!cedula) return false;
+  const { data: fila } = await admin
+    .from("verificaciones_externas")
+    .select("id, estado, error, proveedor, resultado")
+    .eq("proceso_id", procesoId)
+    .eq("fuente", "rnmc")
+    .eq("cedula", cedula)
+    .neq("estado", "reiniciada")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!fila || fila.estado !== "error" || !String(fila.error ?? "").startsWith(PREFIJO_RNMC_SIN_NOMBRE)) return false;
+  const r = interpretarRnmcCroma(fila.resultado as Parameters<typeof interpretarRnmcCroma>[0]);
+  if (r.estado !== "ok" || !r.resumen?.fechaCoincide || typeof r.resumen.medidasPendientes !== "boolean") return false;
+  const motivo = await motivoIdentidad(procesoId).catch(() => null);
+  if (!motivo) return false;
+  const { data: cambiada } = await admin
+    .from("verificaciones_externas")
+    .update({ estado: "ok", error: null, valor: r.resumen.cantidad })
+    .eq("id", fila.id)
+    .eq("estado", "error")
+    .select("id");
+  if (!cambiada?.length) return false;
+  await registrarEvento(procesoId, { tipo: "dato", detalle: { rnmc_sin_nombre_valido: { motivo, texto: TEXTO_MOTIVO_IDENTIDAD[motivo] } } }, actor);
+  await aplicarRnmc(procesoId, r, String(fila.proveedor ?? "croma"), actor);
+  return true;
+}
 
 /** Fecha de expedición guardada en el proceso; null si no hay o falta la migración 20261117214219. */
 async function fechaExpedicionDe(procesoId: string): Promise<string | null> {
@@ -1134,7 +1175,7 @@ export async function consultarRnmcProceso(
   // Policía ya no imprime el nombre, 18-nov-2026). Sin esa confirmación queda
   // como error que el cron reintenta.
   const sinNombre =
-    r.estado === "ok" && r.resumen?.fechaCoincide === true && !r.resumen.nombre && !(await identidadConfirmadaRunt(procesoId).catch(() => false));
+    r.estado === "ok" && r.resumen?.fechaCoincide === true && !r.resumen.nombre && !(await motivoIdentidad(procesoId).catch(() => null));
   await admin.from("verificaciones_externas").insert({
     proceso_id: procesoId,
     cedula,
@@ -1206,7 +1247,7 @@ export async function resolverRnmcPendientes(limite = 20): Promise<{ revisadas: 
       r.estado === "ok" &&
       r.resumen?.fechaCoincide === true &&
       !r.resumen.nombre &&
-      !(f.proceso_id && (await identidadConfirmadaRunt(f.proceso_id as string).catch(() => false)));
+      !(f.proceso_id && (await motivoIdentidad(f.proceso_id as string).catch(() => null)));
     // La fecha con que se consultó va con la consulta en curso (o, en las anteriores, es la del proceso).
     const fecha =
       (f.resultado as { fecha_expedicion_consultada?: string } | null)?.fecha_expedicion_consultada ??
@@ -1289,6 +1330,8 @@ export async function consultarAntecedentesProceso(
     consultarFuenteAntecedentes(procesoId, cedula, "contraloria", actor).catch(nunca("contraloría")),
     consultarRnmcProceso(procesoId, actor, null, { esperarMs: opciones.esperarRnmcMs ?? 20_000 }).catch(nunca("rnmc")),
   ]);
+  // Van a la vez: el RNMC sin nombre pudo terminar antes de que la Procuraduría trajera el nombre.
+  await revalidarRnmcSinNombre(procesoId, actor).catch(nunca("rnmc sin nombre"));
   const evaluacion = await evaluarAntecedentesProceso(procesoId);
   await marcarListoParaCitar(procesoId);
   await marcarRevisionAntecedentes(procesoId).catch((e) => console.error("[seleccion] revisión de antecedentes:", e));
@@ -1334,6 +1377,8 @@ export async function resolverAntecedentesPendientes(limite = 20): Promise<{ rev
     }
   }
   for (const id of procesos) {
+    // La Procuraduría o la Policía que acaba de llegar puede traer el nombre que le faltaba al RNMC.
+    await revalidarRnmcSinNombre(id, ACTOR_SISTEMA).catch((e) => console.error("[seleccion] rnmc sin nombre:", e));
     await marcarListoParaCitar(id);
     await marcarRevisionAntecedentes(id).catch((e) => console.error("[seleccion] revisión de antecedentes:", e));
   }
@@ -1392,6 +1437,8 @@ export async function lanzarAntecedentesPendientes(limite = 2): Promise<{ revisa
   let revisados = 0;
   for (const p of procesos ?? []) {
     if (revisados >= limite) break;
+    // Antes de volver a consultar: un RNMC sin nombre ya puede valer (sin gastar otra consulta).
+    await revalidarRnmcSinNombre(p.id as string, ACTOR_SISTEMA).catch((e) => console.error("[seleccion] rnmc sin nombre:", e));
     const ev = await evaluarAntecedentesProceso(p.id as string);
     if (ev && ev.fuentes.every((f) => f.estado !== "sin_consultar" && f.estado !== "error")) {
       // Ya consultados: puede que ahora sí quede listo (por ejemplo, llegó la hoja de vida).

@@ -38,8 +38,8 @@ import type { FechaRechazada, LicenciaVerificada, RespuestaConfigurada } from "@
 import { fechaExpedicionRechazada, verificacionEnCurso } from "@/lib/verificacion/servidor";
 import { proveedorAntecedentes } from "@/lib/verificacion/proveedores";
 import {
-  CAMPO_SIN_RESPUESTA, FUENTES_ANTECEDENTES, evaluarAntecedentes, permiteSeguir, reglasDeAjustes,
-  type ConsultaGuardada, type EvaluacionAntecedentes, type FuenteAntecedentes, type ReglasAntecedentes, type VeredictoAntecedentes,
+  CAMPO_SIN_RESPUESTA, FUENTES_ANTECEDENTES, evaluarAntecedentes, motivoIdentidadConfirmada, permiteSeguir, reglasDeAjustes,
+  type ConsultaGuardada, type MotivoIdentidad, type EvaluacionAntecedentes, type FuenteAntecedentes, type ReglasAntecedentes, type VeredictoAntecedentes,
 } from "./antecedentes";
 import { PREFILTRO_VACIO, prefiltroCompleto, type DatosPrefiltro } from "./extraccion";
 import { enviarTexto } from "@/lib/comunicaciones/whatsapp";
@@ -409,6 +409,35 @@ export async function identidadConfirmadaRunt(procesoId: string): Promise<boolea
   return runtConsultadoPara(r, (data?.cedula as string | null) ?? null);
 }
 
+/**
+ * ¿Está confirmado que la cédula es de esa persona, por el RUNT o por otra vía? Con esto un RNMC
+ * sin nombre vale (4-dic-2026; reglas en motivoIdentidadConfirmada). null si no.
+ */
+export async function motivoIdentidad(procesoId: string): Promise<MotivoIdentidad | null> {
+  const db = createAdminClient();
+  const { data: p } = await db.from("procesos_contratacion").select("cedula, nombre, licencia_runt, licencia_verificada_runt").eq("id", procesoId).maybeSingle();
+  if (!p) return null;
+  const cedula = String(p.cedula ?? "").replace(/\D/g, "");
+  const runt = (p.licencia_runt as ResumenRunt | null) ?? null;
+  const runtConfirmado = !!runt && runt.registrado !== false && !!runt.identidadVerificada && !runt.nombreNoCoincide && runtConsultadoPara(runt, cedula);
+  const { data: certificados } = runtConfirmado || !cedula
+    ? { data: [] }
+    : await db
+        .from("verificaciones_externas")
+        .select("fuente, proveedor, resultado")
+        .eq("proceso_id", procesoId)
+        .eq("cedula", cedula)
+        .eq("estado", "ok")
+        .in("fuente", ["procuraduria", "policia"]);
+  return motivoIdentidadConfirmada({
+    nombre: (p.nombre as string | null) ?? null,
+    runtConfirmado,
+    runt,
+    licenciaVerificada: p.licencia_verificada_runt === true,
+    certificados: (certificados ?? []) as { fuente: string; proveedor: string | null; resultado: unknown }[],
+  });
+}
+
 /** La evaluación de las reglas más lo que decidió una persona sobre el hallazgo. */
 export type EvaluacionProceso = EvaluacionAntecedentes & {
   decision: "aprobado" | "rechazado" | null;
@@ -438,7 +467,7 @@ export async function evaluarAntecedentesProceso(procesoId: string): Promise<Eva
   if (error) return null;
   const db = createAdminClient();
   const [identidadConfirmada, opcionales, reglas, guardado] = await Promise.all([
-    identidadConfirmadaRunt(procesoId),
+    motivoIdentidad(procesoId).then((m) => m !== null, () => false),
     fuentesOpcionales(),
     reglasAntecedentes(),
     // Sin la migración de la entrega 3 estas columnas no existen: la consulta falla y no hay decisión.

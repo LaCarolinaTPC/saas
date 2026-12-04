@@ -2,14 +2,15 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Ban, Clock, MapPin, Pencil, Plus, Route, Search, Trash2, TriangleAlert, X } from "lucide-react";
+import { Ban, CircleHelp, Clock, ExternalLink, Globe, MapPin, Pencil, Plus, Route, Search, ShieldCheck, Trash2, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   CATEGORIAS_NOVEDAD, MAX_DETALLE, SEPARADOR_RUTAS, agruparPorDia, colorCategoria, conteoPorCategoria, etiquetaCategoria, horaAhoraBogota,
   horaLegible, separarRutas,
   type Novedad,
 } from "@/lib/operativo/novedades-reglas";
-import { agregarDetalle, anularNovedad, crearNovedad, editarNovedad, quitarDetalle } from "./actions";
+import { agregarDetalle, anularNovedad, crearNovedad, editarNovedad, quitarDetalle, verificarNovedades, type ResultadoVerificar } from "./actions";
+import { MAX_POR_CLIC, esVerificable } from "@/lib/operativo/novedades-verificacion";
 import { colores } from "@/lib/tema-color";
 import { CampoDireccionColombia } from "@/components/direccion-colombia-campo";
 import { CIUDAD_POR_DEFECTO, direccionVacia, type DireccionCo } from "@/lib/direccion-colombia";
@@ -46,9 +47,9 @@ function SelectorRutas({ rutasGema, valor, onCambio, disabled }: { rutasGema: st
     }`;
   return (
     <div role="group" aria-labelledby="nov-rutas-titulo">
-      <p id="nov-rutas-titulo" className={labelCls}>Rutas afectadas (opcional, de GEMA)</p>
+      <p id="nov-rutas-titulo" className={labelCls}>Rutas afectadas (al menos una, de GEMA)</p>
       {rutasGema.length === 0 && !fuera.length ? (
-        <p className="text-xs text-amber-700">No se pudieron leer las rutas de GEMA: guarde la novedad sin rutas o intente más tarde.</p>
+        <p className="text-xs text-amber-700">No se pudieron leer las rutas de GEMA: mientras tanto se puede guardar sin rutas.</p>
       ) : (
         <div className="flex flex-wrap gap-1.5">
           {rutasGema.map((r) => (
@@ -120,7 +121,7 @@ function FormNovedad({
           </select>
         </div>
       </div>
-      <CampoDireccionColombia titulo="Lugar o vía" valor={direccion} onCambio={setDireccion} disabled={ocupado} />
+      <CampoDireccionColombia titulo="Lugar o vía" valor={direccion} onCambio={setDireccion} disabled={ocupado} obligatoria />
       <SelectorRutas rutasGema={rutasGema} valor={rutas} onCambio={setRutas} disabled={ocupado} />
       {conDetalle && (
         <div className="grid gap-3 sm:grid-cols-[150px_1fr]">
@@ -151,8 +152,63 @@ function FormNovedad({
   );
 }
 
+const fechaHora = (iso: string) => new Date(iso).toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "medium", timeStyle: "short" });
+
+/** Resumen del botón «Verificar en la web» para el aviso. */
+function avisarVerificacion(r: ResultadoVerificar) {
+  if (!r.ok) return void toast.error(r.error);
+  if (!r.revisadas) return void toast.info("No hay novedades por verificar en este periodo.");
+  const partes = [`${r.verificadas} verificada${r.verificadas === 1 ? "" : "s"}`, `${r.noEncontradas} sin noticias`];
+  if (r.errores.length) partes.push(`${r.errores.length} con error`);
+  const texto = `Revisadas ${r.revisadas}: ${partes.join(", ")}.${r.quedan ? ` Quedan ${r.quedan}: pulse otra vez.` : ""}`;
+  if (r.errores.length) toast.warning(texto, { description: r.errores.slice(0, 3).join(" · ") });
+  else toast.success(texto);
+}
+
+/** Lo que encontró la búsqueda en la web: las fuentes con su enlace, o por qué no se encontró. */
+function BloqueVerificacion({ v }: { v: NonNullable<Novedad["verificacion"]> }) {
+  const ok = v.estado === "verificada";
+  return (
+    <div className={`mt-2 rounded-lg border px-3 py-2 text-xs ${ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-[#E2E8F0] bg-[#F8FAFC] text-gray-600"}`}>
+      {ok && v.fuentes.length > 0 && (
+        <ul className="space-y-0.5">
+          {v.fuentes.map((f) => (
+            <li key={f.url} className="flex items-start gap-1">
+              <ExternalLink className="mt-0.5 h-3 w-3 shrink-0" />
+              <a href={f.url} target="_blank" rel="noopener noreferrer" className="font-medium underline decoration-emerald-400 underline-offset-2 hover:text-emerald-700">
+                {f.titulo}
+              </a>
+              {(f.medio || f.fecha) && <span className="text-emerald-700">· {[f.medio, f.fecha].filter(Boolean).join(" · ")}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {v.resumen && <p className={ok ? "mt-1" : ""}>{v.resumen}</p>}
+      <p className={`mt-1 text-[11px] ${ok ? "text-emerald-700" : "text-gray-400"}`}>
+        Buscado en la web{v.at ? ` el ${fechaHora(v.at)}` : ""}{v.por ? ` por ${v.por}` : ""}.
+      </p>
+    </div>
+  );
+}
+
 /** Una novedad: novedad principal, lugar, rutas y sus detalles por hora. */
-function TarjetaNovedad({ n, hoy, puedeEditar, rutasGema }: { n: NovedadVista; hoy: string; puedeEditar: boolean; rutasGema: string[] }) {
+function TarjetaNovedad({
+  n,
+  hoy,
+  desde,
+  hasta,
+  puedeEditar,
+  rutasGema,
+  sinVerificacion,
+}: {
+  n: NovedadVista;
+  hoy: string;
+  desde: string;
+  hasta: string;
+  puedeEditar: boolean;
+  rutasGema: string[];
+  sinVerificacion: boolean;
+}) {
   const router = useRouter();
   const [ocupado, empezar] = useTransition();
   const [modo, setModo] = useState<"ver" | "editar" | "anular">("ver");
@@ -161,6 +217,14 @@ function TarjetaNovedad({ n, hoy, puedeEditar, rutasGema }: { n: NovedadVista; h
   const [motivo, setMotivo] = useState("");
   const color = colorCategoria(n.categoria);
   const editable = puedeEditar && !n.anulada;
+  const verificable = esVerificable(n.categoria) && !sinVerificacion;
+  const [buscando, empezarBusqueda] = useTransition();
+  const buscar = () =>
+    empezarBusqueda(async () => {
+      const r = await verificarNovedades({ id: n.id, desde, hasta });
+      avisarVerificacion(r);
+      router.refresh();
+    });
 
   const correr = (fn: () => Promise<{ ok: boolean; error?: string }>, exito: string, despues?: () => void) =>
     empezar(async () => {
@@ -182,6 +246,16 @@ function TarjetaNovedad({ n, hoy, puedeEditar, rutasGema }: { n: NovedadVista; h
                 {etiquetaCategoria(n.categoria)}
               </span>
               {n.anulada && <span className="ml-2 rounded-full bg-[#F1F5F9] px-2 py-0.5 text-xs font-medium text-gray-600">Anulada</span>}
+              {verificable && n.verificacion?.estado === "verificada" && (
+                <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                  <ShieldCheck className="h-3 w-3" /> Verificada
+                </span>
+              )}
+              {verificable && n.verificacion?.estado === "no_encontrada" && (
+                <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-[#F1F5F9] px-2 py-0.5 text-xs font-medium text-gray-600" title="Se buscó en la web y no salió en noticias">
+                  <CircleHelp className="h-3 w-3" /> Sin noticias
+                </span>
+              )}
               <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-700">
                 {n.lugar && (
                   <span className="inline-flex items-center gap-1">
@@ -198,6 +272,18 @@ function TarjetaNovedad({ n, hoy, puedeEditar, rutasGema }: { n: NovedadVista; h
             </div>
             {editable && modo === "ver" && (
               <div className="flex gap-1">
+                {verificable && (
+                  <button
+                    type="button"
+                    onClick={buscar}
+                    disabled={buscando}
+                    className="rounded-md p-1.5 text-gray-500 hover:bg-emerald-50 hover:text-emerald-700 disabled:animate-pulse"
+                    title={buscando ? "Buscando en la web…" : n.verificacion ? "Volver a buscar en la web" : "Buscar en la web si salió en noticias"}
+                    aria-label="Buscar en la web"
+                  >
+                    <Globe className="h-4 w-4" />
+                  </button>
+                )}
                 <button type="button" onClick={() => setModo("editar")} className="rounded-md p-1.5 text-gray-500 hover:bg-[#F1F5F9] hover:text-gray-800" title="Corregir la novedad" aria-label="Corregir la novedad">
                   <Pencil className="h-4 w-4" />
                 </button>
@@ -207,6 +293,8 @@ function TarjetaNovedad({ n, hoy, puedeEditar, rutasGema }: { n: NovedadVista; h
               </div>
             )}
           </div>
+
+          {verificable && n.verificacion && modo === "ver" && <BloqueVerificacion v={n.verificacion} />}
 
           {modo === "editar" && (
             <div className="mt-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3">
@@ -319,6 +407,7 @@ export function NovedadesClient({
   aviso,
   puedeEditar,
   rutasGema,
+  sinVerificacion,
 }: {
   hoy: string;
   desde: string;
@@ -329,6 +418,7 @@ export function NovedadesClient({
   aviso: string | null;
   puedeEditar: boolean;
   rutasGema: string[];
+  sinVerificacion: boolean;
 }) {
   const router = useRouter();
   const [creando, setCreando] = useState(false);
@@ -345,6 +435,15 @@ export function NovedadesClient({
   };
 
   const vigentes = novedades.filter((n) => !n.anulada);
+  // Las que el botón va a buscar: verificables y todavía sin verificar (las «sin noticias» se reintentan).
+  const porVerificar = vigentes.filter((n) => esVerificable(n.categoria) && n.verificacion?.estado !== "verificada").length;
+  const verificadas = vigentes.filter((n) => esVerificable(n.categoria) && n.verificacion?.estado === "verificada").length;
+  const [verificando, empezarVerificar] = useTransition();
+  const verificarTodas = () =>
+    empezarVerificar(async () => {
+      avisarVerificacion(await verificarNovedades({ desde, hasta }));
+      router.refresh();
+    });
   const conteo = conteoPorCategoria(vigentes);
   const visibles = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -370,6 +469,11 @@ export function NovedadesClient({
       {error && (
         <p className="flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-sm text-[#B91C1C]">
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" /> {error}
+        </p>
+      )}
+      {sinVerificacion && puedeEditar && (
+        <p className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Falta aplicar la migración 20261204171301 para verificar las novedades en la web.
         </p>
       )}
       {aviso && (
@@ -399,6 +503,22 @@ export function NovedadesClient({
           <Search className="pointer-events-none absolute left-2 top-2.5 h-4 w-4 text-gray-400" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar lugar, ruta o detalle" className={`${inputCls} w-full pl-8`} aria-label="Buscar" />
         </div>
+        {puedeEditar && !sinVerificacion && (
+          <button
+            type="button"
+            className={btnSecundario}
+            onClick={verificarTodas}
+            disabled={!!error || verificando || porVerificar === 0}
+            title={
+              porVerificar === 0
+                ? "No hay novedades por verificar en este periodo"
+                : `Busca en la web si salieron en noticias o en cuentas oficiales (${Math.min(porVerificar, MAX_POR_CLIC)} por clic). Las de flota, personal y fallas no se buscan.`
+            }
+          >
+            <Globe className={`h-4 w-4 ${verificando ? "animate-spin" : ""}`} />
+            {verificando ? "Buscando en la web…" : `Verificar en la web${porVerificar ? ` (${porVerificar})` : ""}`}
+          </button>
+        )}
         {puedeEditar && !creando && (
           <button type="button" className={btnPrimario} onClick={() => setCreando(true)} disabled={!!error}>
             <Plus className="h-4 w-4" /> Nueva novedad
@@ -453,6 +573,12 @@ export function NovedadesClient({
         })}
       </div>
 
+      {verificadas > 0 && (
+        <p className="flex items-center gap-1.5 text-xs text-emerald-700">
+          <ShieldCheck className="h-3.5 w-3.5" /> {verificadas} {verificadas === 1 ? "novedad verificada" : "novedades verificadas"} en la web en este periodo.
+        </p>
+      )}
+
       {dias.length === 0 ? (
         <p className="rounded-xl border border-dashed border-[#CBD5E1] bg-white p-8 text-center text-sm text-gray-500">
           {novedades.length === 0
@@ -469,7 +595,7 @@ export function NovedadesClient({
               </span>
             </h2>
             {d.novedades.map((n) => (
-              <TarjetaNovedad key={n.id} n={n} hoy={hoy} puedeEditar={puedeEditar} rutasGema={rutasGema} />
+              <TarjetaNovedad key={n.id} n={n} hoy={hoy} desde={desde} hasta={hasta} puedeEditar={puedeEditar} rutasGema={rutasGema} sinVerificacion={sinVerificacion} />
             ))}
           </section>
         ))

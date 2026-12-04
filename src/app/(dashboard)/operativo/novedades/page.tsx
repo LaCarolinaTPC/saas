@@ -8,6 +8,8 @@ import { EncabezadoOperativo, PestanasOperativo } from "../ui";
 import { NovedadesClient } from "./novedades-client";
 
 export const dynamic = "force-dynamic";
+// «Verificar en la web» busca varias novedades por clic (cada búsqueda tarda unos segundos).
+export const maxDuration = 300;
 
 /**
  * Operativo · Novedades de la operación (30-nov-2026): lo que afectó el
@@ -37,7 +39,7 @@ export default async function NovedadesPage({
   }
   const incluirAnuladas = sp.anuladas === "1";
   const puedeEditar = perms.isAdmin || puedeEditarEn(perms, "operativo");
-  const [{ novedades, error }, rutasGema] = await Promise.all([
+  const [{ novedades, error, sinVerificacion }, rutasGema] = await Promise.all([
     getNovedades(desde, hasta, { incluirAnuladas }),
     // Solo quien edita elige rutas (validadas contra GEMA).
     puedeEditar ? getRutasGema(hoy) : Promise.resolve([] as string[]),
@@ -58,6 +60,7 @@ export default async function NovedadesPage({
         aviso={aviso}
         puedeEditar={puedeEditar}
         rutasGema={rutasGema}
+        sinVerificacion={sinVerificacion}
       />
     </div>
   );

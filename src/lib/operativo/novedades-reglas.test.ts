@@ -22,12 +22,12 @@ test("las nueve novedades principales, en el orden pedido", () => {
 
 test("validar novedad: fecha, novedad principal de la lista y textos limpios", () => {
   const hoy = "2026-11-30";
-  const ok = validarNovedad({ fecha: "2026-11-30", categoria: "cierre_vias", lugar: "  Calle 30   con Cra 8 ", rutas: "" }, hoy);
-  assert.deepEqual(ok, { ok: true, valor: { fecha: "2026-11-30", categoria: "cierre_vias", lugar: "Calle 30 con Cra 8", rutas: null, ciudad: null, direccion_dian: null, direccion: null } });
-  assert.equal(validarNovedad({ fecha: "2026-12-01", categoria: "clima" }, hoy).ok, false);
-  assert.equal(validarNovedad({ fecha: "30/11/2026", categoria: "clima" }, hoy).ok, false);
-  assert.equal(validarNovedad({ fecha: "2026-11-29", categoria: "otra" }, hoy).ok, false);
-  assert.equal(validarNovedad({ fecha: "2026-11-29", categoria: "clima", lugar: "x".repeat(201) }, hoy).ok, false);
+  const ok = validarNovedad({ fecha: "2026-11-30", categoria: "cierre_vias", lugar: "  Calle 30   con Cra 8 ", rutas: "R1" }, hoy);
+  assert.deepEqual(ok, { ok: true, valor: { fecha: "2026-11-30", categoria: "cierre_vias", lugar: "Calle 30 con Cra 8", rutas: "R1", ciudad: null, direccion_dian: null, direccion: null } });
+  assert.equal(validarNovedad({ fecha: "2026-12-01", categoria: "clima", lugar: "x", rutas: "R1" }, hoy).ok, false);
+  assert.equal(validarNovedad({ fecha: "30/11/2026", categoria: "clima", lugar: "x", rutas: "R1" }, hoy).ok, false);
+  assert.equal(validarNovedad({ fecha: "2026-11-29", categoria: "otra", lugar: "x", rutas: "R1" }, hoy).ok, false);
+  assert.equal(validarNovedad({ fecha: "2026-11-29", categoria: "clima", lugar: "x".repeat(201), rutas: "R1" }, hoy).ok, false);
 });
 
 test("rutas de GEMA: lista limpia, en orden natural y sin repetidas", () => {
@@ -43,14 +43,16 @@ test("rutas de GEMA: lista limpia, en orden natural y sin repetidas", () => {
 test("validar novedad con las rutas de GEMA: solo las de la lista, con su nombre de GEMA", () => {
   const hoy = "2026-12-03";
   const gema = ["A - 16 MIRAMAR", "A -- 16 MIRAMAR", "D - 6 ECOLOGICA - CALLE 30", "D - 7 ECOLOGICA - CALLE 17"];
-  const base = { fecha: hoy, categoria: "congestion" };
+  const base = { fecha: hoy, categoria: "congestion", lugar: "Calle 30" };
   const ok = validarNovedad({ ...base, rutas: "d - 7 ecologica -  calle 17, A -- 16 MIRAMAR" }, hoy, gema);
   assert.deepEqual(ok.ok && ok.valor.rutas, "D - 7 ECOLOGICA - CALLE 17, A -- 16 MIRAMAR");
   const mala = validarNovedad({ ...base, rutas: "R12, A - 16 MIRAMAR" }, hoy, gema);
   assert.equal(mala.ok, false);
   assert.match(!mala.ok ? mala.error : "", /«R12» no está en GEMA/);
-  // Sin rutas no hace falta GEMA; con rutas y sin la lista de GEMA, no se puede validar.
-  assert.deepEqual(validarNovedad({ ...base, rutas: "" }, hoy, []), { ok: true, valor: { ...base, lugar: null, rutas: null, ciudad: null, direccion_dian: null, direccion: null } });
+  // Las rutas son obligatorias (4-dic-2026)…
+  assert.match((r => (!r.ok ? r.error : ""))(validarNovedad({ ...base, rutas: "" }, hoy, gema)), /al menos una ruta/);
+  // …salvo que GEMA no responda: entonces se guarda sin rutas; con rutas y sin la lista, no se puede validar.
+  assert.deepEqual(validarNovedad({ ...base, rutas: "" }, hoy, []), { ok: true, valor: { ...base, rutas: null, ciudad: null, direccion_dian: null, direccion: null } });
   assert.equal(validarNovedad({ ...base, rutas: "A - 16 MIRAMAR" }, hoy, []).ok, false);
   // Sin la lista (como antes) no se valida contra GEMA.
   assert.equal(validarNovedad({ ...base, rutas: "R12" }, hoy).ok, true);
@@ -59,17 +61,20 @@ test("validar novedad con las rutas de GEMA: solo las de la lista, con su nombre
 test("validar novedad con dirección DIAN: arma el lugar, la ciudad y la codificación", () => {
   const hoy = "2026-12-03";
   const r = validarNovedad({
-    fecha: hoy, categoria: "cierre_vias", lugar: "se ignora",
+    fecha: hoy, categoria: "cierre_vias", lugar: "se ignora", rutas: "R1",
     direccion: { via: "CL", principal: { numero: "30", letra: "", bis: false, cuadrante: "" }, cruce: { numero: "8", letra: "", bis: false, cuadrante: "" }, placa: "", referencia: "sentido norte", ciudad: "soledad" },
   }, hoy);
   assert.ok(r.ok);
   assert.equal(r.ok && r.valor.lugar, "Calle 30 # 8 · sentido norte");
   assert.equal(r.ok && r.valor.ciudad, "Soledad");
   assert.equal(r.ok && r.valor.direccion_dian, "CL 30 8");
-  // Dirección vacía: la novedad queda sin lugar.
-  const vacia = validarNovedad({ fecha: hoy, categoria: "clima", direccion: null }, hoy);
-  assert.equal(vacia.ok && vacia.valor.lugar, null);
-  assert.equal(validarNovedad({ fecha: hoy, categoria: "clima", direccion: { via: "KR" } }, hoy).ok, false);
+  // La dirección es obligatoria (4-dic-2026): vacía no se guarda; sola la referencia, sí.
+  const vacia = validarNovedad({ fecha: hoy, categoria: "clima", rutas: "R1", direccion: null }, hoy);
+  assert.match(!vacia.ok ? vacia.error : "", /Escriba el lugar/);
+  assert.equal(validarNovedad({ fecha: hoy, categoria: "clima", rutas: "R1", direccion: { referencia: "Vía al Mar", ciudad: "Barranquilla" } }, hoy).ok, true);
+  assert.equal(validarNovedad({ fecha: hoy, categoria: "clima", rutas: "R1", direccion: { via: "KR", ciudad: "Barranquilla" } }, hoy).ok, false);
+  // Sin ciudad tampoco.
+  assert.match((r => (!r.ok ? r.error : ""))(validarNovedad({ fecha: hoy, categoria: "clima", rutas: "R1", direccion: { referencia: "Vía al Mar", ciudad: "" } }, hoy)), /ciudad/);
 });
 
 test("validar detalle: la hora es obligatoria y el texto no puede ir vacío", () => {

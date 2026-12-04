@@ -25,3 +25,15 @@ export function nombresCoinciden(a: string | null | undefined, b: string | null 
   const comunes = pa.filter((p) => pb.has(p)).length;
   return comunes >= Math.min(2, pa.length, pb.size);
 }
+
+/**
+ * Más estricto que nombresCoinciden, para dar por confirmada a la persona con el
+ * nombre que un registro oficial trae para su cédula (4-dic-2026): los dos
+ * nombres tienen que estar y compartir al menos dos palabras (un nombre y un apellido).
+ */
+export function nombreConfirmaPersona(registro: string | null | undefined, aspirante: string | null | undefined): boolean {
+  if (!registro?.trim() || !aspirante?.trim()) return false;
+  const pr = palabrasNombre(registro);
+  const pa = new Set(palabrasNombre(aspirante));
+  return pr.filter((p) => pa.has(p)).length >= 2;
+}

@@ -29,7 +29,7 @@ import {
   avisarCierrePorAntecedentes, evaluarAntecedentesProceso, leerAjustes, marcarListoParaCitar, marcarRevisionAntecedentes, reevaluarPreseleccion, valorAjuste,
   type EvaluacionProceso,
 } from "@/lib/seleccion/servidor";
-import { consultarAntecedentesProceso, consultarSimitProceso, type ResultadoConsultaSimit } from "@/lib/verificacion/servidor";
+import { consultarAntecedentesProceso, consultarSimitProceso, revalidarRnmcSinNombre, type ResultadoConsultaSimit } from "@/lib/verificacion/servidor";
 import { revisarFuenteManual, type DatosRevisionManual, type FuenteRevision } from "./revision-manual";
 import type { LecturaCertificado } from "@/lib/verificacion/lectura-certificado";
 import { revisarListoContratar } from "@/lib/seleccion/listo-contratar-revisar";
@@ -445,6 +445,19 @@ async function actualizarProceso(id: string, input: ProcesoInput, original: Proc
   // Por si se corrigió la cédula del proceso y ahora coincide con un prerregistro.
   await enlazarPrerregistro(id, perms);
   await reevaluarPreseleccion(id);
+  // Marcó la licencia como verificada en el RUNT o corrigió el nombre: un RNMC que quedó en
+  // error por venir sin el nombre puede valer ya, con la respuesta guardada (4-dic-2026).
+  if (cambios.includes("licencia_verificada_runt") || cambios.includes("nombre")) {
+    const valido = await revalidarRnmcSinNombre(id, actor).catch((e) => {
+      console.error("[seleccion] rnmc sin nombre:", e);
+      return false;
+    });
+    if (valido) {
+      await evaluarAntecedentesProceso(id).catch(() => null);
+      await marcarListoParaCitar(id).catch(() => false);
+      await marcarRevisionAntecedentes(id).catch(() => null);
+    }
+  }
   // Cerrado por antecedentes desde la ficha: aviso sin el motivo (una sola vez).
   if (estado === "cierre" && causa_no_contrato?.trim() === CAUSA_ANTECEDENTES) {
     await avisarCierrePorAntecedentes(id).catch((e) => console.error("[seleccion] aviso de cierre por antecedentes:", e));

@@ -7,6 +7,7 @@
  * sin base de datos, para poder probarlas.
  */
 import { validarDireccion, type DireccionCo } from "@/lib/direccion-colombia";
+import type { VerificacionNovedad } from "./novedades-verificacion";
 
 /** Las novedades principales, en el orden en que se muestran. La clave es la que se guarda. */
 export const CATEGORIAS_NOVEDAD = [
@@ -137,18 +138,25 @@ export function validarNovedad(
   let ciudad: string | null = null;
   let dian: string | null = null;
   let direccion: DireccionCo | null = null;
-  if (d.direccion !== undefined) {
-    const dir = validarDireccion(d.direccion);
-    if (!dir.ok) return { ok: false, error: dir.error };
-    lugar = dir.valor?.texto ?? "";
-    ciudad = dir.valor?.ciudad ?? null;
-    dian = dir.valor?.dian || null;
-    direccion = dir.valor?.direccion ?? null;
+  // Dirección, ciudad y rutas obligatorias (4-dic-2026): sin ellas la novedad no se puede
+  // verificar en la web ni cruzar con la operación.
+  const dir = validarDireccion(d.direccion);
+  if (!dir.ok) return { ok: false, error: dir.error };
+  if (dir.valor) {
+    lugar = dir.valor.texto;
+    ciudad = dir.valor.ciudad;
+    dian = dir.valor.dian || null;
+    direccion = dir.valor.direccion;
+  } else if (d.direccion !== undefined || !lugar) {
+    return { ok: false, error: "Escriba el lugar: el tipo de vía y su número (o al menos la referencia) y la ciudad." };
   }
   if (lugar.length > MAX_LUGAR) return { ok: false, error: `El lugar no puede pasar de ${MAX_LUGAR} caracteres.` };
   let lista = separarRutas(d.rutas);
+  // Sin las rutas de GEMA (sincronización caída) no hay de dónde elegir: se deja guardar sin ellas.
+  const sinGema = !!rutasValidas && !rutasValidas.length;
+  if (!lista.length && !sinGema) return { ok: false, error: "Elija al menos una ruta afectada." };
   if (rutasValidas) {
-    if (lista.length && !rutasValidas.length) {
+    if (lista.length && sinGema) {
       return { ok: false, error: "No se pudieron leer las rutas de GEMA para validarlas (¿la programación está sincronizada?). Guarde sin rutas o intente más tarde." };
     }
     const canonicas: string[] = [];
@@ -194,6 +202,8 @@ export interface Novedad {
   autor: string | null;
   creadoAt: string;
   detalles: DetalleNovedad[];
+  /** Búsqueda en la web (4-dic-2026): null si no se ha buscado. */
+  verificacion?: VerificacionNovedad | null;
 }
 
 /** Detalles en orden de hora (y de anotación cuando dos tienen la misma hora). PURO. */
