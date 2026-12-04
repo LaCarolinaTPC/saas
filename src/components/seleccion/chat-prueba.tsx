@@ -52,7 +52,7 @@ import {
 import { estadoInfo } from "@/lib/contratacion/constants";
 import { CitarDialog } from "./citar-dialog";
 import { CITAR_PRUEBA } from "./acciones-prueba";
-import { ETIQUETA_MENSAJE, EVENTO_PRUEBA, avisarPrueba, textoEnvio, type AvisoPrueba } from "./profesor-tipos";
+import { ETIQUETA_MENSAJE, EVENTO_PRUEBA, avisarPrueba, textoCitado, type AvisoPrueba } from "./profesor-tipos";
 import { FichaPrueba } from "./ficha-prueba";
 import { ahoraPruebaIso } from "./reloj-prueba";
 import { leerFicha } from "@/lib/lectura-ficha";
@@ -615,7 +615,12 @@ export function ChatPrueba({
           if (!c || citasAnunciadasRef.current.has(c.citaId)) return;
           citasAnunciadasRef.current.add(c.citaId);
           if (chatRef.current.some((m) => m.direccion === "saliente" && m.contenido === c.texto)) return;
-          avisarPrueba({ texto: c.texto, procesoId: idCitable, etiqueta: "Citación automática (quedó «Listo para citar»)", clave: "citacion" });
+          avisarPrueba({
+            texto: c.texto,
+            procesoId: idCitable,
+            etiqueta: c.clave === "consulta_cita" ? "Pregunta automática antes de citar (quedó «Listo para citar»)" : "Citación automática (quedó «Listo para citar»)",
+            clave: c.clave,
+          });
         })
         .catch(() => undefined);
     };
@@ -684,7 +689,11 @@ export function ChatPrueba({
     const meta = r.modelo ? `${r.modelo} · ${(r.ms / 1000).toFixed(1)} s` : "Sin consultar al modelo";
     const respuesta = r.texto ? nuevo({ direccion: "saliente", contenido: r.texto, mediaTipo: null, meta }) : null;
     if (respuesta) setChat((c) => [...c, respuesta]);
-    if (r.reprogramada) {
+    if (r.reprogramada && r.citacion?.length) {
+      // 4-dic-2026: aceptó la fecha preguntada con el asistente; la citación sale después de su respuesta.
+      setNotaCita("Gestivo: dijo que puede venir: la cita quedó guardada («Programada», falta que confirme) y le salió la citación.");
+      for (const m of r.citacion) avisarPrueba({ texto: m.texto, procesoId: procesoPrueba?.id, etiqueta: "Citación (dijo que puede venir)", clave: m.clave });
+    } else if (r.reprogramada) {
       setNotaCita("Gestivo: el asistente movió la cita al día que eligió el aspirante.");
       avisarPrueba();
     }
@@ -913,7 +922,25 @@ export function ChatPrueba({
     // Como el webhook: con una cita en pie (prueba de manejo o salida de reconocimiento de ruta),
     // «Sí, voy» la confirma y «Necesito otra fecha» la marca. Con una cita propuesta (todavía
     // «Pendiente» o «Antecedentes», 1-dic-2026), «Sí, voy» la guarda.
-    if (procesoPrueba && ["pendiente", "antecedentes", "citado", "prueba_manejo", "reconocimiento_ruta"].includes(procesoPrueba.estado) && contenido && !media) {
+    // 4-dic-2026: si dice que sí a la pregunta antes de citar, le sale la citación y el asistente no responde.
+    if (procesoPrueba && ["pendiente", "antecedentes"].includes(procesoPrueba.estado) && contenido && !media) {
+      const procesoId = procesoPrueba.id;
+      setProbando(true);
+      void respuestaCitaPrueba(procesoId, contenido)
+        .catch(() => ({ nota: null, atendida: false, mensajes: [] }))
+        .then((r) => {
+          setProbando(false);
+          setNotaCita(r.nota);
+          if (r.atendida && r.mensajes?.length) {
+            for (const m of r.mensajes) avisarPrueba({ texto: m.texto, procesoId, etiqueta: "Citación (dijo que puede venir)", clave: m.clave });
+            return;
+          }
+          if (r.nota) avisarPrueba();
+          void responder(conversacion);
+        });
+      return;
+    }
+    if (procesoPrueba && ["citado", "prueba_manejo", "reconocimiento_ruta"].includes(procesoPrueba.estado) && contenido && !media) {
       void respuestaCitaPrueba(procesoPrueba.id, contenido)
         .then((r) => {
           setNotaCita(r.nota);
@@ -1553,7 +1580,7 @@ export function ChatPrueba({
           onClose={() => setCitando(false)}
           onHecho={(r, reprogramada) => {
             setCitando(false);
-            setNotaCita(`${reprogramada ? "Cita reprogramada." : "Citado."} ${textoEnvio(r.envio)}`);
+            setNotaCita(textoCitado(r, reprogramada));
             avisarPrueba({
               texto: r.texto,
               procesoId: procesoPrueba.id,

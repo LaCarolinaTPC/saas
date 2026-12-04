@@ -24,12 +24,15 @@ import {
   marcarLlegada,
   marcarNoAsistio,
   pedirOtraFecha,
+  preguntaDeProceso,
+  proponerCita,
   propuestaPendiente,
   quitarDisponibilidad,
-  responderPropuesta,
+  responderPropuestaConCitacion,
   reprogramarCita,
   reprogramarCitasDelDia,
   vistaCitacion,
+  vistaPregunta,
   type ResultadoAgenda,
   type ResultadoDisponibilidad,
   type ResultadoReprogramarDia,
@@ -57,7 +60,7 @@ import {
   type ResultadoProfesor,
 } from "./profesor-servidor";
 import { atenderRespuestaExamenesPrueba } from "./respuestas-examenes-servidor";
-import type { MensajePrueba } from "./mensajes-prueba";
+import { recogerMensajesPrueba, type MensajePrueba } from "./mensajes-prueba";
 import { correrCronPrueba, type ItemCronPrueba, type ResultadoCronPrueba } from "./cron-prueba-servidor";
 import type { DatosClase, DatosConcepto, DatosDisponibilidad, DatosPrueba, DatosRuta, DatosRutasDia } from "@/components/seleccion/profesor-tipos";
 
@@ -92,6 +95,8 @@ export interface DatosParaCitarPrueba {
   vigente: Cita | null;
   excepciones: ExcepcionProfesor[];
   ajustes: AjustesAgenda;
+  puedePreguntar: boolean;
+  preguntada: { fecha: string; hora: string; otraFecha: boolean } | null;
 }
 
 export async function datosParaCitarPrueba(procesoId: string, ahora?: string | null): Promise<DatosParaCitarPrueba> {
@@ -100,30 +105,36 @@ export async function datosParaCitarPrueba(procesoId: string, ahora?: string | n
   const instante = ahora && !Number.isNaN(new Date(ahora).getTime()) ? new Date(ahora) : new Date();
   const vigente = (await citasDeProceso(procesoId)).find((c) => c.tipo === "prueba_manejo" && citaVigente(c)) ?? null;
   const propuesta = await citaPropuesta(instante, Boolean(vigente));
+  const pregunta = await preguntaDeProceso(procesoId);
   const [vista, excepciones, ajustes] = await Promise.all([
-    vistaCitacion(procesoId, propuesta, vigente ? "cita_reprogramada" : "citacion"),
+    pregunta.puedePreguntar ? vistaPregunta(procesoId, propuesta) : vistaCitacion(procesoId, propuesta, vigente ? "cita_reprogramada" : "citacion"),
     leerDisponibilidad(new Date().toISOString().slice(0, 10), "2999-12-31"),
     leerAjustesAgenda(),
   ]);
-  return { propuesta, vista, vigente, excepciones, ajustes };
+  const p = pregunta.pendiente;
+  return { propuesta, vista, vigente, excepciones, ajustes, puedePreguntar: pregunta.puedePreguntar, preguntada: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha } : null };
 }
 
 export async function vistaCitacionPrueba(
   procesoId: string,
   cuando: { fecha: string; hora: string },
   reprogramar: boolean,
-  por: "aspirante" | "empresa" = "aspirante"
+  por: "aspirante" | "empresa" = "aspirante",
+  preguntar = false
 ): Promise<VistaCitacion | null> {
   await exigirPrueba(false);
   await exigirProcesoDePrueba(procesoId);
+  if (!reprogramar && preguntar) return vistaPregunta(procesoId, cuando);
   return vistaCitacion(procesoId, cuando, reprogramar ? claveReprogramacion(por) : "citacion");
 }
 
-export async function citarPrueba(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null): Promise<ResultadoAgenda> {
+export async function citarPrueba(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar = false): Promise<ResultadoAgenda> {
   try {
     const actor = await exigirPrueba();
     await exigirProcesoDePrueba(procesoId);
-    return await citarProceso(procesoId, cuando, actor, { textoPropio: typeof textoPropio === "string" ? textoPropio : null });
+    const propio = typeof textoPropio === "string" ? textoPropio : null;
+    if (preguntar) return await proponerCita(procesoId, cuando, actor, { automatica: false, textoPropio: propio });
+    return await citarProceso(procesoId, cuando, actor, { textoPropio: propio });
   } catch (e) {
     return mal(e);
   }
@@ -169,9 +180,11 @@ export async function citasPrueba(procesoId: string): Promise<{ citas: Cita[]; r
 
 /**
  * Lo que haría el webhook con la respuesta del aspirante a la cita («Sí, voy»,
- * «Necesito otra fecha»): confirma o marca que pide otra fecha.
+ * «Necesito otra fecha»): confirma o marca que pide otra fecha. Si dijo que sí
+ * a la pregunta antes de citar (4-dic-2026), devuelve la citación que le sale
+ * y `atendida` (el asistente no responde ese mensaje, como en el webhook).
  */
-export async function respuestaCitaPrueba(procesoId: string, texto: string): Promise<{ nota: string | null }> {
+export async function respuestaCitaPrueba(procesoId: string, texto: string): Promise<{ nota: string | null; atendida?: boolean; mensajes?: MensajePrueba[] }> {
   const actor = await exigirPrueba();
   await exigirProcesoDePrueba(procesoId);
   // La que sigue en pie más próxima: la prueba de manejo o la salida de reconocimiento de ruta.
@@ -180,7 +193,15 @@ export async function respuestaCitaPrueba(procesoId: string, texto: string): Pro
     .sort((x, y) => `${x.fecha} ${x.hora}`.localeCompare(`${y.fecha} ${y.hora}`))[0];
   if (!cita) {
     // Cita propuesta sin confirmar (1-dic-2026): lo mismo que el webhook.
-    const hecho = await responderPropuesta(procesoId, interpretarRespuestaCita(String(texto ?? "").slice(0, 500)), actor);
+    const { resultado, mensajes } = await recogerMensajesPrueba(() => responderPropuestaConCitacion(procesoId, interpretarRespuestaCita(String(texto ?? "").slice(0, 500)), actor));
+    const { hecho, citacion } = resultado;
+    if (hecho === "confirmada" && citacion) {
+      return {
+        nota: "Gestivo: dijo que puede venir: la cita quedó guardada («Programada», falta que confirme), el proceso pasó a «Citado» y le salió la citación. El asistente no responde este mensaje.",
+        atendida: mensajes.length > 0,
+        mensajes,
+      };
+    }
     if (hecho === "confirmada") return { nota: "Gestivo: confirmó la cita propuesta: quedó guardada (confirmada) y el proceso pasó a «Citado»." };
     if (hecho === "otra_fecha") return { nota: "Gestivo: no puede en la fecha propuesta (la cita sigue sin guardarse). El asistente le pregunta por qué y, si no puede, le ofrece solo el siguiente día hábil." };
     if (hecho === "vencida") return { nota: "Gestivo: la fecha propuesta ya pasó; el asistente le ofrece el siguiente día hábil." };
@@ -218,19 +239,20 @@ export async function respuestaExamenesPrueba(procesoId: string, texto: string):
  * responde después, la cita se creaba pero el mensaje no llegaba al chat.
  * null si no tiene una cita automática en pie.
  */
-export async function citacionAutomaticaPrueba(procesoId: string): Promise<{ citaId: string; texto: string } | null> {
+export async function citacionAutomaticaPrueba(procesoId: string): Promise<{ citaId: string; texto: string; clave: string } | null> {
   await exigirPrueba(false);
   await exigirProcesoDePrueba(procesoId);
   // Desde el 1-dic-2026 Gestivo solo propone la cita: la citación sale sin cita guardada.
   const prop = await propuestaPendiente(procesoId);
   if (prop) {
-    const vista = await vistaCitacion(procesoId, { fecha: prop.fecha, hora: prop.hora }).catch(() => null);
-    return vista?.texto ? { citaId: `propuesta-${prop.at}`, texto: vista.texto } : null;
+    // Desde el 4-dic-2026, solo la pregunta de si puede venir (si se le preguntó así).
+    const vista = await vistaCitacion(procesoId, { fecha: prop.fecha, hora: prop.hora }, prop.clave).catch(() => null);
+    return vista?.texto ? { citaId: `propuesta-${prop.at}`, texto: vista.texto, clave: prop.clave } : null;
   }
   const cita = await citaVigenteDeProceso(procesoId);
   if (!cita || cita.creada_por !== ACTOR_SISTEMA.userEmail) return null;
   const vista = await vistaCitacion(procesoId, { fecha: cita.fecha, hora: cita.hora }).catch(() => null);
-  return vista?.texto ? { citaId: cita.id, texto: vista.texto } : null;
+  return vista?.texto ? { citaId: cita.id, texto: vista.texto, clave: "citacion" } : null;
 }
 
 /**

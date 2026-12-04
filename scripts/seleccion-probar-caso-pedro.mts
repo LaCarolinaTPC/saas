@@ -26,7 +26,7 @@ import {
   pedirOtraFecha,
   propuestaPendiente,
   reprogramarPorAsistente,
-  responderPropuesta,
+  responderPropuestaConCitacion,
   vistaCitacion,
 } from "@/lib/seleccion/agenda-servidor";
 import { citaVigente, fechaEnTexto, horaEnTexto, interpretarRespuestaCita, type Cita } from "@/lib/seleccion/agenda";
@@ -34,6 +34,7 @@ import { enviarAExamenes, planExamenes, registrarPrueba } from "@/lib/seleccion/
 import { atenderRespuestaExamenesPrueba, preguntaExamenDeProceso } from "@/lib/seleccion/respuestas-examenes-servidor";
 import { correoParaAsistenteDeProceso } from "@/lib/seleccion/correo-psico-servidor";
 import { fechaBogota } from "@/lib/tesoreria/recobros";
+import { recogerMensajesPrueba } from "@/lib/seleccion/mensajes-prueba";
 import type { ResumenRunt } from "@/lib/verificacion/proveedores";
 
 if (process.env.GESTIVO_ENTORNO !== "desarrollo") throw new Error("Solo en desarrollo (WhatsApp simulado).");
@@ -164,8 +165,13 @@ try {
     const est = pr?.estado as string;
     // Cita propuesta sin confirmar (1-dic-2026): «Sí, voy» la guarda, como el webhook.
     if (["pendiente", "antecedentes"].includes(est)) {
-      const hecho = await responderPropuesta(id, interpretarRespuestaCita(texto), actor);
-      if (hecho) transcripcion.push(`   (Gestivo: propuesta → ${hecho})`);
+      const { resultado, mensajes } = await recogerMensajesPrueba(() => responderPropuestaConCitacion(id, interpretarRespuestaCita(texto), actor));
+      if (resultado.hecho) transcripcion.push(`   (Gestivo: propuesta → ${resultado.hecho})`);
+      // 4-dic-2026: dijo que sí a la pregunta: sale la citación y el asistente no responde (como el webhook).
+      if (resultado.hecho === "confirmada" && mensajes.length) {
+        for (const m of mensajes) sale(m.texto, `Gestivo · ${m.clave}`);
+        return { atendidoPorGestivo: true, respuesta: mensajes.map((m) => m.texto).join(" / ") };
+      }
     }
     if (["citado", "prueba_manejo", "reconocimiento_ruta"].includes(est)) {
       const { data: cs } = await db.from("seleccion_citas").select("*").eq("proceso_id", id);
@@ -209,9 +215,10 @@ try {
   revisar(`la propuesta es desde mañana, no hoy (${prop ? `${fechaEnTexto(prop.fecha)} ${horaEnTexto(prop.hora)}` : "sin propuesta"})`, !!prop && prop.fecha > hoy, prop);
   revisar("todavía no hay cita guardada", !(await citaVigenteDeProceso(id)));
   // Lo que pone el chat de prueba (citacionAutomaticaPrueba): la citación entra al chat.
-  const vista = prop ? await vistaCitacion(id, { fecha: prop.fecha, hora: prop.hora }) : null;
-  revisar("la citación llega al chat", !!vista?.texto);
-  if (vista?.texto) sale(vista.texto, "Citación automática (quedó «Listo para citar»)");
+  // Desde el 4-dic-2026 primero se le pregunta si puede venir.
+  const vista = prop ? await vistaCitacion(id, { fecha: prop.fecha, hora: prop.hora }, prop.clave) : null;
+  revisar("la pregunta de si puede venir llega al chat", !!vista?.texto && prop?.clave === "consulta_cita", { clave: prop?.clave });
+  if (vista?.texto) sale(vista.texto, "Pregunta automática antes de citar (quedó «Listo para citar»)");
 
   // ── 2. Los mismos mensajes de Pedro con la cita ──────────────────────────
   titulo("2. Pedro pregunta, confirma y luego no puede (matrimonio)");
@@ -219,7 +226,7 @@ try {
   revisar("la IA le dice su cita (la del día que es, no «hoy»)", !!r1.respuesta && !/\bhoy\b/i.test(r1.respuesta), r1.respuesta);
   await pedroEscribe("si confirmo");
   const cita1 = await citaVigenteDeProceso(id);
-  revisar("«si confirmo» guarda la cita propuesta, confirmada", cita1?.estado === "confirmada" && cita1.fecha === prop?.fecha, cita1);
+  revisar("«si confirmo» guarda la cita preguntada (programada) y le sale la citación", cita1?.estado === "programada" && cita1.fecha === prop?.fecha, cita1);
   await pedroEscribe("anda que pena no voy asistir a la cita");
   await pedroEscribe("porque tengo un matrimonio");
   await pedroEscribe("para ucnado me podrias reprogramar?");

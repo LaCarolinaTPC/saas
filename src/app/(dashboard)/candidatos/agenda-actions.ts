@@ -23,10 +23,13 @@ import {
   leerDisponibilidad,
   marcarLlegada,
   marcarNoAsistio,
+  preguntaDeProceso,
+  proponerCita,
   quitarDisponibilidad,
   reprogramarCita,
   reprogramarCitasDelDia,
   vistaCitacion,
+  vistaPregunta,
   type CitaDelDia,
   type ResultadoAgenda,
   type ResultadoDisponibilidad,
@@ -61,21 +64,27 @@ export interface DatosParaCitar {
   vigente: Cita | null;
   excepciones: ExcepcionProfesor[];
   ajustes: AjustesAgenda;
+  /** Todavía no está citado: se le puede preguntar primero si puede venir (4-dic-2026). */
+  puedePreguntar: boolean;
+  /** La pregunta que espera su respuesta, si la hay. */
+  preguntada: { fecha: string; hora: string; otraFecha: boolean } | null;
 }
 
-/** Lo que muestra el diálogo de Citar: fecha propuesta, mensaje y cita en pie. */
+/** Lo que muestra el diálogo de Citar: fecha propuesta, mensaje (la pregunta, si se puede preguntar) y cita en pie. */
 export async function datosParaCitar(procesoId: string): Promise<DatosParaCitar> {
   await exigirLectura();
   const citas = await citasDeProceso(procesoId);
   const vigente = citas.find((c) => c.tipo === "prueba_manejo" && ["programada", "confirmada", "pide_otra_fecha"].includes(c.estado)) ?? null;
   const propuesta = await citaPropuesta(new Date(), Boolean(vigente));
   const hoy = new Date().toISOString().slice(0, 10);
+  const pregunta = await preguntaDeProceso(procesoId);
   const [vista, excepciones, ajustes] = await Promise.all([
-    vistaCitacion(procesoId, propuesta, vigente ? "cita_reprogramada" : "citacion"),
+    pregunta.puedePreguntar ? vistaPregunta(procesoId, propuesta) : vistaCitacion(procesoId, propuesta, vigente ? "cita_reprogramada" : "citacion"),
     leerDisponibilidad(hoy, "2999-12-31"),
     leerAjustesAgenda(),
   ]);
-  return { propuesta, vista, vigente, excepciones, ajustes };
+  const p = pregunta.pendiente;
+  return { propuesta, vista, vigente, excepciones, ajustes, puedePreguntar: pregunta.puedePreguntar, preguntada: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha } : null };
 }
 
 /** El mensaje que saldría con otra fecha u hora (al reprogramar, según quién pidió el cambio). */
@@ -83,16 +92,20 @@ export async function vistaDeCitacion(
   procesoId: string,
   cuando: { fecha: string; hora: string },
   reprogramar: boolean,
-  por: "aspirante" | "empresa" = "aspirante"
+  por: "aspirante" | "empresa" = "aspirante",
+  preguntar = false
 ): Promise<VistaCitacion | null> {
   await exigirLectura();
+  if (!reprogramar && preguntar) return vistaPregunta(procesoId, cuando);
   return vistaCitacion(procesoId, cuando, reprogramar ? claveReprogramacion(por) : "citacion");
 }
 
-export async function citar(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null): Promise<ResultadoAgenda> {
+/** Cita de una vez o, con `preguntar` (4-dic-2026), solo le pregunta si puede venir: la cita se guarda cuando diga que sí. */
+export async function citar(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar = false): Promise<ResultadoAgenda> {
   try {
     const actor = await exigirEdicion();
-    const r = await citarProceso(procesoId, cuando, actor, { textoPropio: typeof textoPropio === "string" ? textoPropio : null });
+    const propio = typeof textoPropio === "string" ? textoPropio : null;
+    const r = preguntar ? await proponerCita(procesoId, cuando, actor, { automatica: false, textoPropio: propio }) : await citarProceso(procesoId, cuando, actor, { textoPropio: propio });
     refrescar();
     return r;
   } catch (e) {

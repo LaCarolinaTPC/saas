@@ -45,7 +45,8 @@ import { interpretarExtraccion, type DatosPrefiltro } from "./extraccion";
 import { INSTRUCCION_LECTURA_CEDULA, SISTEMA_LECTURA_CEDULA, interpretarLecturaCedula, type LecturaCedula } from "./lectura-cedula";
 import { leerImagen, type ImagenEntrada } from "@/lib/comunicaciones/agente/proveedores";
 import type { CitaAsistente, FechaRechazada } from "@/lib/comunicaciones/agente/motor";
-import { citaParaAsistente, citaVigenteDeProceso, examenParaAsistente, reprogramarPorAsistente, vistaCitacion } from "./agenda-servidor";
+import { citaParaAsistente, citaVigenteDeProceso, enviarCitacionPendiente, examenParaAsistente, reprogramarPorAsistente, vistaCitacion } from "./agenda-servidor";
+import { recogerMensajesPrueba, type MensajePrueba } from "./mensajes-prueba";
 import {
   fechaExpedicionRechazada,
   verificacionEnCurso,
@@ -293,6 +294,8 @@ export type RespuestaPrueba =
       motivo: "frase" | "marca" | "rechazo" | "vacio" | null;
       /** El asistente movió la cita del candidato de prueba en esta respuesta. */
       reprogramada?: boolean;
+      /** Aceptó la fecha preguntada con la marca: la citación que sale después de la respuesta (4-dic-2026). */
+      citacion?: MensajePrueba[];
       modelo: string | null;
       tokensEntrada: number;
       tokensSalida: number;
@@ -331,12 +334,17 @@ export async function responderPrueba(mensajes: MensajeSimulado[], op: OpcionesP
     let texto = resp.motivo && !resp.texto ? ctx.config.mensajeTransferencia.trim() : resp.texto;
     // Entrega 2: el asistente movió la cita al día que eligió la persona (solo candidatos de prueba).
     let reprogramada = false;
+    let citacion: MensajePrueba[] | undefined;
     if (resp.reprogramar && ctx.cita && op.procesoId && !resp.motivo) {
-      const movida = await reprogramarPorAsistente(op.procesoId, resp.reprogramar, actorUsuario(perms)).catch(() => ({ ok: false as const }));
+      const movida: { ok: boolean; citacionPendiente?: boolean } = await reprogramarPorAsistente(op.procesoId, resp.reprogramar, actorUsuario(perms)).catch(() => ({ ok: false as const }));
       reprogramada = movida.ok;
       if (!movida.ok) texto = "Déjame confirmar ese día con Gestión Humana y te escribimos enseguida para dejar lista tu nueva cita.";
+      if (movida.ok && movida.citacionPendiente) {
+        const procesoId = op.procesoId;
+        citacion = (await recogerMensajesPrueba(() => enviarCitacionPendiente(procesoId, actorUsuario(perms)))).mensajes;
+      }
     }
-    return { ok: true, ...resp, texto, reprogramada };
+    return { ok: true, ...resp, texto, reprogramada, citacion };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "El modelo no respondió." };
   }

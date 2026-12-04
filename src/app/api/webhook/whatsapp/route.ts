@@ -171,9 +171,11 @@ export async function POST(req: NextRequest) {
     after(async () => {
       // Antes del asistente y aunque esté pausado: «Sí, voy» confirma la cita y
       // «Necesito otra fecha» la deja marcada para una persona (entrega 2).
-      await procesarRespuestaCita(conversacionId, mensajeId).catch((e) => console.error("webhook whatsapp (cita):", e));
+      const cita = await procesarRespuestaCita(conversacionId, mensajeId).catch((e) => (console.error("webhook whatsapp (cita):", e), null));
       // Escribió: si tenía la orden de exámenes y la carta del banco pendientes (ventana cerrada), salen ahora.
       await enviarDocumentosPendientes(conversacionId);
+      // 4-dic-2026: dijo que sí a la pregunta antes de citar y ya le salió la citación; el asistente no contesta encima.
+      if (cita?.atendida) return;
       // Entrega 3: si el número es del laboratorio, se lee el resultado (el asistente no le contesta).
       await procesarMensajeLaboratorio(conversacionId, mensajeId).catch((e) => console.error("webhook whatsapp (laboratorio):", e));
       // 24-nov-2026: la respuesta a la pregunta del mensaje de exámenes (¿cuenta en el

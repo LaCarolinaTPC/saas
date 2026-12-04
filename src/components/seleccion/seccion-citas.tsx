@@ -16,7 +16,7 @@ import { CITAR_REAL } from "./acciones-reales";
 import { CITAR_PRUEBA } from "./acciones-prueba";
 import { CitarDialog } from "./citar-dialog";
 import { HistorialProfesorLista } from "./historial-profesor";
-import { textoEnvio } from "./profesor-tipos";
+import { textoCitado } from "./profesor-tipos";
 import { leerFicha } from "@/lib/lectura-ficha";
 
 const TIPO: Record<Cita["tipo"], string> = {
@@ -146,7 +146,7 @@ export function SeccionCitas({
           onClose={() => setAbierto(false)}
           onHecho={(r, reprogramada) => {
             setAbierto(false);
-            setMensaje(`${reprogramada ? "Cita reprogramada." : "Citado."} ${textoEnvio(r.envio)}${r.proponeCierre ? " Superó el máximo de reprogramaciones: se propone cerrar por «Desistimiento»." : ""}`);
+            setMensaje(`${textoCitado(r, reprogramada)}${r.proponeCierre ? " Superó el máximo de reprogramaciones: se propone cerrar por «Desistimiento»." : ""}`);
             setN((x) => x + 1);
             onCitado?.(r, reprogramada);
           }}

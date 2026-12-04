@@ -33,7 +33,7 @@ import {
   marcarNoAsistio,
   pedirOtraFecha,
   propuestaPendiente,
-  responderPropuesta,
+  responderPropuestaConCitacion,
 } from "./agenda-servidor";
 
 export interface ResultadoAgendaCron {
@@ -235,12 +235,18 @@ export async function ejecutarAgenda(ahora: Date = new Date(), opciones: { soloP
  * Vale para la prueba de manejo y para la salida de reconocimiento de ruta (la
  * más próxima de las que siguen en pie). Si pide otra fecha, el asistente le
  * pregunta por qué y le ofrece solo el siguiente día hábil (22-nov-2026).
+ *
+ * `atendida`: dijo que sí a la pregunta antes de citar y ya le salió la
+ * citación (4-dic-2026): esa es la respuesta y el asistente no contesta.
  */
-export async function procesarRespuestaCita(conversacionId: string, mensajeId: string): Promise<"confirma" | "pide_otra_fecha" | "no_interesa" | null> {
+export async function procesarRespuestaCita(
+  conversacionId: string,
+  mensajeId: string
+): Promise<{ respuesta: "confirma" | "pide_otra_fecha" | "no_interesa" | null; atendida: boolean }> {
   const db = createAdminClient();
   const { data: conv } = await db.from("wa_conversaciones").select("proceso_id, agente_pausado").eq("id", conversacionId).maybeSingle();
   const procesoId = (conv?.proceso_id as string | null) ?? null;
-  if (!procesoId) return null;
+  if (!procesoId) return { respuesta: null, atendida: false };
   // 27-nov-2026: también la fase 2 de exámenes (responde al recordatorio de la víspera): solo se confirma o
   // queda para una persona; no tiene alerta de «no confirmó» ni «No asistió» (el resultado lo da el laboratorio).
   const citas = (await citasDeProceso(procesoId)).filter((c) => TIPOS_CON_SEGUIMIENTO.includes(c.tipo) || c.tipo === "examen_f2");
@@ -251,22 +257,22 @@ export async function procesarRespuestaCita(conversacionId: string, mensajeId: s
     // fecha, el asistente le ofrece el siguiente día. Pausado en este chat, queda para una persona.
     if (await propuestaPendiente(procesoId)) {
       const { data: m } = await db.from("wa_mensajes").select("contenido, direccion").eq("id", mensajeId).maybeSingle();
-      if (!m || m.direccion !== "entrante") return null;
+      if (!m || m.direccion !== "entrante") return { respuesta: null, atendida: false };
       const r = interpretarRespuestaCita(String(m.contenido ?? ""));
-      const hecho = await responderPropuesta(procesoId, r, ACTOR_SISTEMA);
+      const { hecho, citacion } = await responderPropuestaConCitacion(procesoId, r, ACTOR_SISTEMA);
       if (hecho === "no_interesa" || ((hecho === "otra_fecha" || hecho === "vencida") && conv?.agente_pausado)) {
         await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conversacionId);
       }
-      return hecho ? r : null;
+      return { respuesta: hecho ? r : null, atendida: hecho === "confirmada" && citacion?.envio === "enviado" };
     }
     // No llegó y responde al aviso: el asistente le pregunta qué pasó y le ofrece
     // el siguiente día hábil; si está pausado en este chat, queda para una persona.
     const ultima = citas.find((c) => c.estado !== "reprogramada" && c.estado !== "cancelada");
     if (ultima?.estado === "no_asistio" && conv?.agente_pausado) await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conversacionId);
-    return null;
+    return { respuesta: null, atendida: false };
   }
   const { data: m } = await db.from("wa_mensajes").select("contenido, direccion").eq("id", mensajeId).maybeSingle();
-  if (!m || m.direccion !== "entrante") return null;
+  if (!m || m.direccion !== "entrante") return { respuesta: null, atendida: false };
   const r = interpretarRespuestaCita(String(m.contenido ?? ""));
   if (r === "confirma") {
     if (cita.estado !== "confirmada") await confirmarCita(cita.id, ACTOR_SISTEMA);
@@ -280,5 +286,5 @@ export async function procesarRespuestaCita(conversacionId: string, mensajeId: s
     // El cierre por desistimiento lo decide una persona.
     await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conversacionId);
   }
-  return r;
+  return { respuesta: r, atendida: false };
 }

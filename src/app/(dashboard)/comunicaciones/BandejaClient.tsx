@@ -24,7 +24,7 @@ import { usePermisos } from "@/components/permisos/permisos-provider";
 import PlantillaModal from "./PlantillaModal";
 import { CitarDialog } from "@/components/seleccion/citar-dialog";
 import { CITAR_REAL } from "@/components/seleccion/acciones-reales";
-import { textoEnvio } from "@/components/seleccion/profesor-tipos";
+import { textoCitado } from "@/components/seleccion/profesor-tipos";
 import FichaContacto from "./FichaContacto";
 import type { FichaContacto as Ficha } from "@/lib/comunicaciones/ficha";
 import { createClient } from "@/lib/supabase/client";
@@ -1283,7 +1283,7 @@ export default function BandejaClient({
           onClose={() => setModal(null)}
           onHecho={(r, reprogramada) => {
             setModal(null);
-            toast.success(`${reprogramada ? "Cita reprogramada" : "Citado"}. ${textoEnvio(r.envio)}`);
+            toast.success(textoCitado(r, reprogramada));
             router.refresh();
           }}
         />

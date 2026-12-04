@@ -290,6 +290,11 @@ export interface CitaAsistente {
   propuesta?: boolean;
   /** La fecha propuesta ya pasó sin que confirmara. */
   propuestaVencida?: boolean;
+  /**
+   * Solo se le preguntó si puede venir (4-dic-2026): al aceptar, Gestivo le
+   * envía aparte la citación con el lugar y lo que debe traer.
+   */
+  citacionAparte?: boolean;
   /** AAAA-MM-DD de la cita (o de la propuesta). */
   fechaIso?: string;
   /** Vive fuera y dijo que se traslada: el traslado corre por su cuenta (GH, 1-dic-2026). */
@@ -415,7 +420,9 @@ function reglasPropuesta(
   const ofrecer = siguiente
     ? [
         `- Si aun así no puede, ofrécele solo el siguiente día disponible: ${siguiente.texto} a las ${siguiente.hora} (${siguiente.fecha}). No le ofrezcas otros días ni le preguntes qué día prefiere. La hora es fija.`,
-        `- Si acepta ese día, confírmale el día, la hora y el lugar, y termina el mensaje con la marca ${marca(siguiente.fecha)}.`,
+        c.citacionAparte
+          ? `- Si acepta ese día, dile que su cita quedó agendada para ese día y hora, que enseguida le enviamos un mensaje con el lugar y lo que debe traer, y termina el mensaje con la marca ${marca(siguiente.fecha)}.`
+          : `- Si acepta ese día, confírmale el día, la hora y el lugar, y termina el mensaje con la marca ${marca(siguiente.fecha)}.`,
         `- Si propone por su cuenta otro día u otra hora, explícale con amabilidad que, para que su proceso avance sin demoras, solo podemos citarlo ${siguiente.texto} a las ${siguiente.hora}, y pregúntale si puede ese. No inventes otros motivos.`,
         `- Si ese día tampoco puede, no propongas más fechas: dile que una persona de Gestión Humana le escribirá para acordarlo y termina el mensaje con ${MARCA_TRANSFERIR}.`,
       ]
@@ -434,11 +441,13 @@ function reglasPropuesta(
     ...(c.propuestaVencida
       ? [
           siguiente
-            ? `- Cuando escriba, dile con amabilidad que esa fecha ya pasó y ofrécele el siguiente día disponible: ${siguiente.texto} a las ${siguiente.hora}. Si acepta, confírmale el día, la hora y el lugar, y termina el mensaje con la marca ${marca(siguiente.fecha)}. Si no puede, dile que una persona de Gestión Humana le escribirá para acordarlo y termina el mensaje con ${MARCA_TRANSFERIR}.`
+            ? `- Cuando escriba, dile con amabilidad que esa fecha ya pasó y ofrécele el siguiente día disponible: ${siguiente.texto} a las ${siguiente.hora}. Si acepta, ${c.citacionAparte ? "dile que su cita quedó agendada y que enseguida le enviamos un mensaje con el lugar y lo que debe traer" : "confírmale el día, la hora y el lugar"}, y termina el mensaje con la marca ${marca(siguiente.fecha)}. Si no puede, dile que una persona de Gestión Humana le escribirá para acordarlo y termina el mensaje con ${MARCA_TRANSFERIR}.`
             : `- Cuando escriba, dile que una persona de Gestión Humana le escribirá para acordar una nueva fecha y termina el mensaje con ${MARCA_TRANSFERIR}.`,
         ]
       : [
-          `- Si confirma que va (con cualquier palabra: «sí», «listo», «ahí estaré», «claro que sí»), agradécele, dile que su cita quedó confirmada para el ${c.fecha} a las ${c.hora} y termina el mensaje con la marca ${marca(c.fechaIso ?? "")}. La marca es la que guarda la cita: nunca digas que quedó confirmada o agendada sin escribirla, y escríbela una sola vez.`,
+          c.citacionAparte
+            ? `- Si dice que sí puede (con cualquier palabra: «sí», «listo», «ahí estaré», «claro que sí»), agradécele en una o dos frases, dile que su cita quedó agendada para el ${c.fecha} a las ${c.hora} y que enseguida le enviamos un mensaje con el lugar, por quién preguntar y qué debe traer. No le des esos detalles tú ni le pidas que confirme: eso va en el mensaje que le llega. Termina con la marca ${marca(c.fechaIso ?? "")}. La marca es la que guarda la cita: nunca digas que quedó agendada sin escribirla, y escríbela una sola vez.`
+            : `- Si confirma que va (con cualquier palabra: «sí», «listo», «ahí estaré», «claro que sí»), agradécele, dile que su cita quedó confirmada para el ${c.fecha} a las ${c.hora} y termina el mensaje con la marca ${marca(c.fechaIso ?? "")}. La marca es la que guarda la cita: nunca digas que quedó confirmada o agendada sin escribirla, y escríbela una sola vez.`,
           "- Si escribe por otra cosa, respóndele y pregúntale al final si nos confirma que puede venir ese día.",
           "- Si dice que no puede ir o pide otra fecha u otra hora: no pases la conversación a una persona ni le ofrezcas otra fecha todavía. Primero pregúntale con amabilidad por qué no puede. Cuando te diga el motivo, intenta una sola vez que pueda ese día (si el motivo tiene arreglo), sin presionar.",
           "- Si el motivo es que vive en otra ciudad y no puede trasladarse, no le ofrezcas otra fecha: dile con amabilidad que por ahora no podemos continuar porque el cargo pide vivir en la ciudad o trasladarse, agradécele el interés e invítalo a escribirnos si su situación cambia. No escribas ninguna marca.",

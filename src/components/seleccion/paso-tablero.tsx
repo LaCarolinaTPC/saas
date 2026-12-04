@@ -16,7 +16,7 @@ import {
 } from "@/app/(dashboard)/candidatos/tablero-actions";
 import { CITAR_REAL } from "./acciones-reales";
 import { CitarDialog } from "./citar-dialog";
-import { textoEnvio } from "./profesor-tipos";
+import { textoCitado, textoEnvio } from "./profesor-tipos";
 
 const campo = "w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm focus:border-[#4F46E5] focus:outline-none";
 const boton = "inline-flex items-center gap-1.5 rounded-lg bg-[#4F46E5] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#4338CA] disabled:opacity-50";
@@ -245,7 +245,7 @@ export function PasoTablero({
           onClose={() => setCitar(false)}
           onHecho={(r) => {
             setCitar(false);
-            hecho(`Citado. ${textoEnvio(r.envio)}`);
+            hecho(textoCitado(r, false));
           }}
         />
       )}
