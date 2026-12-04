@@ -189,8 +189,9 @@ export function PlantillaMeta({
       {m.plantilla_categoria === "MARKETING" && aprobada && (
         <p className="flex w-full items-start gap-1.5 rounded-lg bg-white/70 px-2 py-1.5 text-[11px] text-violet-800">
           <Megaphone className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          Meta la clasificó como Marketing: cuesta más y puede limitar su entrega. Para volver a Utilidad, quite el contenido promocional (por
-          ejemplo, los beneficios) y envíe una versión nueva.
+          {m.clave.startsWith("reactivacion")
+            ? "Meta la clasificó como Marketing: invita a retomar el proceso, así que es Marketing por naturaleza (cuesta más y puede limitar su entrega)."
+            : "Meta la clasificó como Marketing: cuesta más y puede limitar su entrega. Para volver a Utilidad, quite el contenido promocional (por ejemplo, los beneficios, emojis de ánimo o exclamaciones) y envíe una versión nueva: se pide como Utilidad."}
         </p>
       )}
       {sinEnviar && (

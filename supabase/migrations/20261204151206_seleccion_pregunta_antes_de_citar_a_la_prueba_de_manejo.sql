@@ -22,11 +22,11 @@ VALUES ('consulta_cita', 'Pregunta antes de citar', 'Pasó preselección y antec
    $t$Hola, {nombre}. Pasaste la primera revisión de tu proceso como conductor 🙌
 El siguiente paso es la prueba de manejo en La Carolina.
 📍 *Lugar:* {direccion}
-¿Puedes venir el *{fecha} a las {hora}*?$t$,
+¿Puedes venir el *{fecha} a las {hora}*? Respóndenos por aquí, por favor.$t$,
    $t$Hola, {nombre}. Pasaste la primera revisión de tu proceso como conductor 🙌
 El siguiente paso es la prueba de manejo en La Carolina.
 📍 *Lugar:* {direccion}
-¿Puedes venir el *{fecha} a las {hora}*?$t$,
+¿Puedes venir el *{fecha} a las {hora}*? Respóndenos por aquí, por favor.$t$,
    'automatico', ARRAY['nombre', 'fecha', 'hora', 'direccion'],
    'sel_consulta_cita', ARRAY['nombre', 'fecha', 'hora', 'direccion'], ARRAY['Sí, puedo', 'Necesito otra fecha'], 'UTILITY', NULL)
 ON CONFLICT (clave) DO NOTHING;

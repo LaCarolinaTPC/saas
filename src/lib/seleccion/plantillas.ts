@@ -83,6 +83,17 @@ export function versionNuevaEnMeta(
 }
 
 /**
+ * Categoría que se le pide a Meta para una versión nueva. Antes se repetía la de la
+ * aprobada, así que una plantilla que Meta pasó a Marketing nunca volvía a Utilidad
+ * aunque se le quitara lo promocional (4-dic-2026). Ahora se pide Utilidad siempre,
+ * salvo la reactivación, que invita a retomar el proceso y es Marketing por naturaleza;
+ * si Meta no está de acuerdo, la reclasifica al aprobarla y la sincronización lo anota.
+ */
+export function categoriaParaPedir(clave: string): "UTILITY" | "MARKETING" {
+  return clave.startsWith("reactivacion") ? "MARKETING" : "UTILITY";
+}
+
+/**
  * Envía a Meta una versión nueva de la plantilla con el texto actual del
  * mensaje. No toca la aprobada: esa se sigue usando hasta que Meta apruebe.
  */
@@ -104,7 +115,7 @@ export async function enviarVersionPlantilla(clave: string): Promise<{ ok: true;
   const cuerpo = aFormatoMeta(m.texto, variables);
   const r = await crearPlantilla({
     nombre,
-    categoria: m.plantilla_categoria === "MARKETING" ? "MARKETING" : "UTILITY",
+    categoria: categoriaParaPedir(m.clave),
     cuerpo,
     ejemplos: variables.map((v) => EJEMPLOS[v] ?? v),
     botones: m.plantilla_botones,
