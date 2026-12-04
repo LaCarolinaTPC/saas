@@ -12,13 +12,13 @@ import { refrescarRecobrosDelDia, type RefrescoRecobros } from "@/lib/gema/recob
 import { refrescarDespachoDelDia } from "@/lib/gema/despacho-al-dia";
 import { sumarDias as sumarDiasIso } from "@/lib/tesoreria/calendario-pago";
 import {
-  aplicarCorreccion, CONCEPTOS_LIQUIDACION, estadoRecobro, fechaBogota, motivoNoPermitido, saldoRecobro,
+  aplicarCorreccion, CONCEPTOS_LIQUIDACION, diasAbiertosCargue, estadoRecobro, fechaBogota, motivoNoPermitido, saldoRecobro,
   validarCargueOtroViaje, validarCierreLiquidacion, validarCorreccion, validarDecisionSubgerencia, validarGestion,
   validarRegistroIncobrable, valorDeDiferencia, valorRecibidoTotal,
   type AccionRecobro, type CargueOtroViajeInput, type CorreccionInput, type CorreccionValorRecibido, type GestionInput,
 } from "@/lib/tesoreria/recobros";
 import {
-  conductorRetirado, getCatalogoResultados, getCedulasDeViajes, getDatosDeViajes, getFlotaBuses, getTarifas, getViajesConductorPorDia,
+  conductorRetirado, getCatalogoResultados, getCedulasDeViajes, getDatosDeViajes, getDiasConCierre, getFlotaBuses, getTarifas, getViajesConductorPorDia,
   mapCorreccion, mapGestionV2, mapRecobroV2, SELECT_CORRECCION, SELECT_GESTION_V2, SELECT_RECOBRO_V2, type Recobro,
 } from "@/lib/tesoreria/recobros-data";
 import { destinoCargue, REGLA_CARGUE_LABEL, type FlotaBus, type ViajeConductor } from "@/lib/tesoreria/recobros-vista";
@@ -130,6 +130,36 @@ async function flotaDe(ctx: Awaited<ReturnType<typeof contexto>>, viajes: ViajeC
 }
 
 /**
+ * Días a los que se puede cargar el recobro (`diasAbiertosCargue`): del viaje
+ * del recobro a hoy, sin los que el conductor ya cerró en GEMA. Sin conductor
+ * identificado, solo hoy. Lanza si no se pueden leer los cierres.
+ */
+async function diasAbiertos(ctx: Awaited<ReturnType<typeof contexto>>, ced: string | null): Promise<string[]> {
+  if (!ced) return [ctx.hoy];
+  const cerrados = await getDiasConCierre(ced, ctx.sol.fechaViaje, ctx.hoy);
+  if (!cerrados) throw new Error("No se pudieron consultar los cierres de GEMA. Intente de nuevo.");
+  return diasAbiertosCargue({ desde: ctx.sol.fechaViaje, hoy: ctx.hoy, cerrados });
+}
+
+/** Rechaza un día que no está en la lista de días abiertos para el cargue. */
+async function exigirDiaAbierto(ctx: Awaited<ReturnType<typeof contexto>>, ced: string | null, fecha: string): Promise<void> {
+  if (!(await diasAbiertos(ctx, ced)).includes(fecha)) {
+    throw new Error(`El ${fecha} ya tiene cierre en GEMA para este conductor: elija un día sin cerrar.`);
+  }
+}
+
+/** Días sin cierre en GEMA que el cajero puede elegir en «Ver viajes del día». */
+export async function diasCargueDisponibles(id: string): Promise<{ ok: boolean; error?: string; dias?: string[] }> {
+  try {
+    const ctx = await contexto(id);
+    await exigirRol("gestionar", ctx);
+    return { ok: true, dias: await diasAbiertos(ctx, await cedulaConductor(ctx)) };
+  } catch (e) {
+    return falla(e);
+  }
+}
+
+/**
  * Viajes del conductor del recobro en GEMA un día dado, para «Cargado a otro
  * viaje» cuando el cajero elige una fecha distinta de hoy (los de hoy ya
  * llegan con la página). Solo lectura; lo puede pedir quien gestiona el cobro.
@@ -145,6 +175,7 @@ export async function viajesConductorDelDia(id: string, fecha: string): Promise<
     }
     const ced = await cedulaConductor(ctx);
     if (!ced) return { ok: true, viajes: [] };
+    await exigirDiaAbierto(ctx, ced, fecha);
     const m = await getViajesConductorPorDia([{ cedula: ced, fecha }]);
     const viajes = m.get(`${ced}|${fecha}`);
     if (!viajes) return { ok: false, error: "No se pudo consultar el despacho de GEMA." };
@@ -182,12 +213,13 @@ export async function actualizarViajesConductor(id: string, fecha: string): Prom
     if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha > ctx.hoy || fecha < ctx.sol.fechaViaje) {
       return { ok: false, error: "Fecha no válida para el cargue." };
     }
+    const ced = await cedulaConductor(ctx);
+    await exigirDiaAbierto(ctx, ced, fecha);
     const refresco = await refrescarDespachoDelDia(ctx.hoy, ctx.hoy, { forzar: true });
     if (refresco.error) return { ok: false, error: `No se pudo traer el despacho de GEMA: ${refresco.error}` };
     if (refresco.motivo === "lo está trayendo otro") {
       return { ok: false, error: "Se está actualizando el despacho desde otra pantalla. Intente en unos segundos." };
     }
-    const ced = await cedulaConductor(ctx);
     const viajes = ced ? (await getViajesConductorPorDia([{ cedula: ced, fecha }])).get(`${ced}|${fecha}`) : [];
     if (!viajes) return { ok: false, error: "Se actualizó GEMA, pero no se pudieron leer los viajes." };
     revalidatePath(RUTA);
@@ -335,6 +367,7 @@ export async function registrarCargueOtroViaje(id: string, input: CargueOtroViaj
     // es lo único que la pantalla deja elegir; aquí se exige por si se la salta.
     const cedula = await cedulaConductor(ctx);
     if (!cedula) throw new Error("El recobro no tiene conductor identificado: no se puede cargar a otro viaje.");
+    await exigirDiaAbierto(ctx, cedula, c.fecha);
     const retirado = await conductorRetirado(cedula);
     if (retirado == null) throw new Error("No se pudo consultar el estado del conductor. Intente de nuevo.");
     if (retirado) throw new Error("El conductor está retirado: el saldo se descuenta en su liquidación definitiva.");

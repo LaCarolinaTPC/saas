@@ -501,6 +501,19 @@ export interface CargueOtroViajeValido {
 }
 
 /**
+ * Días a los que se puede cargar el recobro: desde el día del viaje del
+ * recobro hasta hoy, sin los que el conductor ya tiene cierre en GEMA
+ * (`cierres_diarios`): un día cerrado ya no admite cargar timbradas. Del más
+ * reciente al más viejo.
+ */
+export function diasAbiertosCargue(ctx: { desde: string; hoy: string; cerrados: Iterable<string> }): string[] {
+  const cerrados = new Set(ctx.cerrados);
+  const out: string[] = [];
+  for (let d = ctx.hoy; d >= ctx.desde; d = sumarDias(d, -1)) if (!cerrados.has(d)) out.push(d);
+  return out;
+}
+
+/**
  * Recobro sin abono en GEMA (lo reportó Revisión cartulina): el cajero lo
  * cobra cargando las timbradas a otro viaje del conductor en un día posterior,
  * en GEMA, y aquí registra en qué fecha y en qué viaje (número de despacho).

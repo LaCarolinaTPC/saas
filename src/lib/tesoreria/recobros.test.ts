@@ -436,3 +436,15 @@ test("control de Caja: corte por el día de Bogotá del reporte", async () => {
   assert.equal(enControlCaja({ origen: "mantenimiento", solicitadoAt: "2026-12-01T20:11:15Z" }), true);
   assert.equal(enControlCaja({ origen: "abono_gema", solicitadoAt: "2026-12-05T15:00:00Z" }), false);
 });
+
+test("cargue a otro viaje: solo días sin cierre en GEMA", async () => {
+  const { diasAbiertosCargue } = await import("./recobros");
+  // Recobro del 28-nov; GEMA ya cerró 28, 29 y 30-nov y 1-dic para el conductor.
+  const cerrados = ["2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01"];
+  assert.deepEqual(diasAbiertosCargue({ desde: "2026-11-28", hoy: "2026-12-04", cerrados }),
+    ["2026-12-04", "2026-12-03", "2026-12-02"]);
+  // Sin cierres: todos desde el viaje del recobro hasta hoy.
+  assert.deepEqual(diasAbiertosCargue({ desde: "2026-12-03", hoy: "2026-12-04", cerrados: [] }), ["2026-12-04", "2026-12-03"]);
+  // Nunca antes del viaje del recobro.
+  assert.deepEqual(diasAbiertosCargue({ desde: "2026-12-04", hoy: "2026-12-04", cerrados: [] }), ["2026-12-04"]);
+});

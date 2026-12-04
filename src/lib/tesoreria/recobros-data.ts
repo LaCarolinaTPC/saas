@@ -397,6 +397,31 @@ const aViaje = (f: FilaViaje): ViajeConductor => ({
  * `cedula|fecha`; los pares sin viajes quedan con lista vacía. Mapa vacío si
  * falla.
  */
+/**
+ * Días de [desde, hasta] en que el conductor ya tiene cierre en GEMA
+ * (`cierres_diarios`, que trae la sincronización de las 3 a. m.). Un día
+ * cerrado ya no admite cargarle un recobro. `null` si falla la consulta.
+ */
+export async function getDiasConCierre(cedula: string, desde: string, hasta: string): Promise<Set<string> | null> {
+  const db = createAdminClient();
+  const out = new Set<string>();
+  for (let i = 0; ; i += PAGE) {
+    const { data, error } = await db
+      .from("cierres_diarios")
+      .select("fecha")
+      .eq("cedula_conductor", cedula)
+      .gte("fecha", desde)
+      .lte("fecha", hasta)
+      .order("fecha")
+      .range(i, i + PAGE - 1);
+    if (error) return null;
+    const filas = (data ?? []) as { fecha: string }[];
+    for (const f of filas) out.add(String(f.fecha).slice(0, 10));
+    if (filas.length < PAGE) break;
+  }
+  return out;
+}
+
 export async function getViajesConductorPorDia(pares: { cedula: string; fecha: string }[]): Promise<Map<string, ViajeConductor[]>> {
   const out = new Map<string, ViajeConductor[]>();
   const porFecha = new Map<string, Set<string>>();

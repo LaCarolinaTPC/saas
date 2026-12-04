@@ -14,8 +14,9 @@ import {
 import {
   cerrarLiquidacionRecobro, decidirCorreccionRecobro, decidirIncobrableRecobro, decidirSubgerenciaRecobro,
   marcarLiquidacionRecobro, reabrirIncobrableRecobro, registrarCargueOtroViaje, registrarGestionRecobro, solicitarCorreccionRecobro,
-  actualizarViajesConductor, solicitarIncobrableRecobro, viajesConductorDelDia,
+  actualizarViajesConductor, diasCargueDisponibles, solicitarIncobrableRecobro, viajesConductorDelDia,
 } from "./actions";
+import { SelectorDiaCargue } from "./selector-dia-cargue";
 
 const nf = new Intl.NumberFormat("es-CO");
 const pesos = (n: number | null | undefined) => (n == null ? "—" : `$${nf.format(n)}`);
@@ -165,7 +166,21 @@ function GestionDeHoy({ f, catalogo, hoy }: { f: FilaBandeja; catalogo: Resultad
  */
 function CargueOtroViaje({ f, hoy }: { f: FilaBandeja; hoy: string }) {
   const { ocupado, correr } = useAccion();
-  // Se listan siempre los viajes de hoy (el cajero no cambia el día).
+  // Día cuyos viajes se listan: hoy o uno anterior que el conductor aún no
+  // tiene cerrado en GEMA (el servidor manda la lista y lo vuelve a exigir).
+  const [dia, setDia] = useState(hoy);
+  const [dias, setDias] = useState<string[] | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    diasCargueDisponibles(f.id).then((r) => {
+      if (!vivo) return;
+      if (!r.ok) { toast.error(r.error ?? "No se pudieron consultar los días sin cierre."); setDias([hoy]); return; }
+      const lista = r.dias ?? [];
+      setDias(lista);
+      if (lista.length && !lista.includes(hoy)) setDia(lista[0]);
+    });
+    return () => { vivo = false; };
+  }, [f.id, hoy]);
   const [elegido, setElegido] = useState<ViajeConductor | null>(null);
   const [timbradas, setTimbradas] = useState("");
   const [obs, setObs] = useState("");
@@ -183,10 +198,10 @@ function CargueOtroViaje({ f, hoy }: { f: FilaBandeja; hoy: string }) {
         Se carga en la misma buseta del recobro si ese día el conductor trabajó en ella; si no, en otra buseta del mismo
         afiliado o, si la del recobro es de la empresa, en otra de la empresa.
       </p>
-      <label className={`${etiqueta} max-w-[12rem]`}>Ver viajes del día
-        <input type="date" value={hoy} readOnly tabIndex={-1} aria-readonly className={soloLectura} />
-      </label>
-      <ViajesDelConductor f={f} hoy={hoy} fecha={hoy}elegido={viaje} onElegir={setElegido} />
+      <div className={`${etiqueta} max-w-[16rem]`}>Ver viajes del día
+        <SelectorDiaCargue dias={dias} value={dia} hoy={hoy} cargando={dias == null} onChange={setDia} />
+      </div>
+      <ViajesDelConductor f={f} hoy={hoy} fecha={dia} elegido={viaje} onElegir={setElegido} />
       <div className="grid grid-cols-2 gap-2">
         <label className={etiqueta}>Fecha del viaje
           <input type="date" value={fecha} readOnly tabIndex={-1} aria-readonly className={soloLectura} />
