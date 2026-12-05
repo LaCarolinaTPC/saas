@@ -63,6 +63,17 @@ import {
 import { atenderRespuestaExamenesPrueba } from "./respuestas-examenes-servidor";
 import { recogerMensajesPrueba, type MensajePrueba } from "./mensajes-prueba";
 import { correrCronPrueba, type ItemCronPrueba, type ResultadoCronPrueba } from "./cron-prueba-servidor";
+import {
+  citarReconocimiento,
+  citarVariosReconocimiento,
+  finalizarReconocimiento,
+  llegadaReconocimiento,
+  noContinuaReconocimiento,
+  pantallaReconocimiento,
+  reabrirReconocimiento,
+  registrarRutas,
+  type PantallaReconocimiento,
+} from "./reconocimiento-servidor";
 import type { DatosClase, DatosConcepto, DatosDisponibilidad, DatosPrueba, DatosRuta, DatosRutasDia } from "@/components/seleccion/profesor-tipos";
 
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -618,4 +629,76 @@ export async function pendientesChatPrueba(procesoIds: string[], desdeIso: strin
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo leer." };
   }
+}
+
+/* ── Reconocimiento de ruta en el chat de prueba (5-dic-2026) ─────────────────
+ * La pantalla del encargado (/reconocimiento), solo con candidatos del chat de
+ * prueba. Los mensajes que le saldrían al aspirante se devuelven en `mensajes`
+ * para mostrarlos en su chat.
+ */
+type ResultadoReconocimientoPrueba = { ok: boolean; error?: string; mensajes?: MensajePrueba[] };
+
+async function reconocimientoDePrueba(procesoId: string, accion: (actor: Awaited<ReturnType<typeof exigirPrueba>>) => Promise<{ ok: boolean; error?: string }>): Promise<ResultadoReconocimientoPrueba> {
+  try {
+    const actor = await exigirPrueba();
+    await exigirProcesoDePrueba(String(procesoId));
+    const { resultado, mensajes } = await recogerMensajesPrueba(() => accion(actor));
+    return resultado.ok ? { ok: true, mensajes } : { ok: false, error: resultado.error ?? "No se pudo completar." };
+  } catch (e) {
+    return mal(e);
+  }
+}
+
+export async function datosReconocimientoPrueba(): Promise<PantallaReconocimiento> {
+  await exigirPrueba(false);
+  const d = await pantallaReconocimiento({ incluirPrueba: true });
+  return { ...d, aspirantes: d.aspirantes.filter((a) => a.prueba) };
+}
+
+export async function rutasReconocimientoPrueba(procesoId: string, salidas: { ruta: string; resultado: "aprendida" | "repetir" }[], observacion: string): Promise<ResultadoReconocimientoPrueba> {
+  return reconocimientoDePrueba(procesoId, (actor) => registrarRutas(String(procesoId), { salidas, observacion }, actor));
+}
+
+export async function citarReconocimientoPrueba(procesoId: string, fecha: string, hora: string): Promise<ResultadoReconocimientoPrueba> {
+  return reconocimientoDePrueba(procesoId, (actor) => citarReconocimiento(String(procesoId), { fecha: String(fecha), hora: String(hora) }, actor));
+}
+
+export async function citarTodosReconocimientoPrueba(
+  procesoIds: string[],
+  fecha: string,
+  hora: string
+): Promise<ResultadoReconocimientoPrueba & { citados?: number; fallidos?: { procesoId: string; error: string }[] }> {
+  try {
+    const actor = await exigirPrueba();
+    const ids = Array.isArray(procesoIds) ? [...new Set(procesoIds.map(String))].slice(0, 100) : [];
+    if (!ids.length) return { ok: false, error: "No hay a quién citar." };
+    const { data } = await createAdminClient().from("procesos_contratacion").select("id").in("id", ids).eq("origen", "chat_prueba");
+    const deprueba = (data ?? []).map((p) => p.id as string);
+    if (!deprueba.length) return { ok: false, error: "Aquí solo se prueban candidatos guardados desde el chat de prueba." };
+    const { resultado: r, mensajes } = await recogerMensajesPrueba(() => citarVariosReconocimiento(deprueba, { fecha: String(fecha), hora: String(hora) }, actor));
+    return { ok: r.citados > 0, citados: r.citados, fallidos: r.fallidos, mensajes, error: r.citados ? undefined : (r.fallidos[0]?.error ?? "No se pudo citar a nadie.") };
+  } catch (e) {
+    return mal(e);
+  }
+}
+
+export async function llegadaReconocimientoPrueba(citaId: string, llego: boolean): Promise<ResultadoReconocimientoPrueba> {
+  try {
+    const cita = await exigirCitaDePrueba(String(citaId));
+    return await reconocimientoDePrueba(cita.proceso_id, (actor) => llegadaReconocimiento(cita.id, llego === true, actor));
+  } catch (e) {
+    return mal(e);
+  }
+}
+
+export async function finalizarReconocimientoPrueba(procesoId: string, nota: string): Promise<ResultadoReconocimientoPrueba> {
+  return reconocimientoDePrueba(procesoId, (actor) => finalizarReconocimiento(String(procesoId), nota, actor));
+}
+
+export async function reabrirReconocimientoPrueba(procesoId: string): Promise<ResultadoReconocimientoPrueba> {
+  return reconocimientoDePrueba(procesoId, (actor) => reabrirReconocimiento(String(procesoId), actor));
+}
+
+export async function noContinuaReconocimientoPrueba(procesoId: string, motivo: string, ruta: string): Promise<ResultadoReconocimientoPrueba> {
+  return reconocimientoDePrueba(procesoId, (actor) => noContinuaReconocimiento(String(procesoId), motivo, ruta || null, actor));
 }

@@ -99,6 +99,11 @@ export interface AvisoPrueba {
   clave?: string;
   /** Documentos que le llegarían por WhatsApp (orden de exámenes, carta del banco). */
   adjuntos?: string[];
+  /**
+   * Viene de la revisión periódica (el evento que dejó el mensaje en el proceso), no de la acción
+   * que lo envió: si esa acción ya lo mostró en el chat, no se repite.
+   */
+  deRevision?: boolean;
 }
 export function avisarPrueba(detalle: AvisoPrueba = {}) {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<AvisoPrueba>(EVENTO_PRUEBA, { detail: detalle }));

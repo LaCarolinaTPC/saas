@@ -7,14 +7,13 @@
  * Candidatos › Selección, dentro del marco de celular (acciones de prueba).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CalendarClock, CalendarOff, ChevronLeft, ChevronRight, Glasses, Loader2, Phone, Plus, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, CalendarClock, CalendarOff, ChevronLeft, ChevronRight, Glasses, Loader2, Phone, RefreshCw } from "lucide-react";
 import { estadoInfo } from "@/lib/contratacion/constants";
 import { ESTADO_CITA_LABEL, citaVigente, fechaEnTexto, horaEnTexto } from "@/lib/seleccion/agenda";
 import type { CitaDelDia } from "@/lib/seleccion/agenda-servidor";
 import type { AspiranteProfesor, HistorialProfesor, PendientesProfesor, PlanExamenes, ResultadoProfesor } from "@/lib/seleccion/profesor-servidor";
 import { useAvisosProcesos } from "@/hooks/use-avisos-procesos";
 import { motivoNoAtiende } from "@/lib/seleccion/laboratorios";
-import { BuscadorOpciones } from "@/components/ui/buscador-opciones";
 import { DisponibilidadProfesor } from "./disponibilidad-profesor";
 import { HistorialProfesorLista } from "./historial-profesor";
 import { ETIQUETA_MENSAJE, EVENTO_PRUEBA, avisarPrueba, textoEnvio, type AccionesProfesor } from "./profesor-tipos";
@@ -108,7 +107,8 @@ export function ProfesorVista({ acciones, puedeEditar, modoPrueba = false }: { a
     (r?: ResultadoProfesor, procesoId?: string) => {
       if (r?.texto && r.envio === "prueba") avisarPrueba({ texto: r.texto, procesoId, etiqueta: ETIQUETA_MENSAJE[r.claveMensaje ?? ""] ?? "Mensaje al aspirante", clave: r.claveMensaje ?? undefined, adjuntos: r.documentos });
       else if (modoPrueba) avisarPrueba();
-      cargar();
+      // Se devuelve la lectura para que la ficha sepa cuándo ya tiene la etapa al día.
+      return cargar();
     },
     [cargar, modoPrueba]
   );
@@ -120,7 +120,7 @@ export function ProfesorVista({ acciones, puedeEditar, modoPrueba = false }: { a
     const r = await acciones.cita(c.id, accion).catch((e: Error) => ({ ok: false as const, error: e.message }));
     setOcupado(null);
     if (!r.ok) return setAviso(r.error ?? "No se pudo guardar.");
-    const claveInasistencia = c.tipo === "reconocimiento" ? "inasistencia_reconocimiento" : "inasistencia";
+    const claveInasistencia = "inasistencia";
     if (accion === "no_asistio" && "texto" in r && r.texto && r.envio === "prueba") avisarPrueba({ texto: r.texto, procesoId: c.proceso_id, etiqueta: ETIQUETA_MENSAJE[claveInasistencia], clave: claveInasistencia });
     else if (modoPrueba) avisarPrueba();
     cargar();
@@ -132,8 +132,8 @@ export function ProfesorVista({ acciones, puedeEditar, modoPrueba = false }: { a
   // El estado del aspirante elegido, al día con la última lectura.
   const estadoActual = useMemo(() => {
     if (!elegido || !pend) return elegido?.estado ?? null;
-    const c = [...pend.citas, ...(pend.reconocimientos ?? [])].find((x) => x.proceso_id === elegido.procesoId);
-    const a = [...(pend.porEnviarExamenes ?? []), ...pend.porCalificar, ...pend.escuela, ...pend.rutas].find((x) => x.procesoId === elegido.procesoId);
+    const c = pend.citas.find((x) => x.proceso_id === elegido.procesoId);
+    const a = [...(pend.porEnviarExamenes ?? []), ...pend.porCalificar, ...pend.escuela].find((x) => x.procesoId === elegido.procesoId);
     return a?.estado ?? c?.procesoEstado ?? null;
   }, [elegido, pend]);
 
@@ -163,7 +163,6 @@ export function ProfesorVista({ acciones, puedeEditar, modoPrueba = false }: { a
         puedeEditar={puedeEditar}
         elegido={elegido}
         estado={estadoActual}
-        rutasMinimas={pend?.rutasMinimas ?? 2}
         onVolver={() => setElegido(null)}
         onHecho={(r) => hecho(r, elegido.procesoId)}
       />
@@ -171,15 +170,14 @@ export function ProfesorVista({ acciones, puedeEditar, modoPrueba = false }: { a
   }
 
   const esHoy = fecha === hoyBogota();
-  const idsDeCitas = new Set((pend?.citas ?? []).map((c) => c.proceso_id));
+  const idsDeCitas = new Set((pend?.citas ?? []).filter((c) => c.estado !== "programada" && c.estado !== "pide_otra_fecha").map((c) => c.proceso_id));
   const porCalificar = (pend?.porCalificar ?? []).filter((a) => !idsDeCitas.has(a.procesoId));
   const porEnviar = pend?.porEnviarExamenes ?? [];
-  // Doble confirmación (5-dic-2026): la cita a la prueba le aparece al profesor cuando el aspirante
-  // confirma la citación («Sí, voy»). Las que no han confirmado (o piden otra fecha) quedan aparte,
-  // plegadas, por si alguno llega sin haber respondido.
-  const sinConfirmar = (pend?.citas ?? []).filter((c) => c.estado === "programada" || c.estado === "pide_otra_fecha");
-  const confirmadas = (pend?.citas ?? []).filter((c) => !sinConfirmar.includes(c));
-  const nada = pend && pend.citas.length === 0 && (pend.reconocimientos ?? []).length === 0 && porCalificar.length === 0 && pend.escuela.length === 0 && pend.rutas.length === 0 && porEnviar.length === 0;
+  // Doble confirmación (5-dic-2026): la cita a la prueba le aparece al profesor solo cuando el
+  // aspirante confirma que va. Las que no han confirmado (o piden otra fecha) no se le muestran:
+  // si alguno llega sin haber respondido, Gestión Humana la confirma desde la agenda de Candidatos.
+  const confirmadas = (pend?.citas ?? []).filter((c) => c.estado !== "programada" && c.estado !== "pide_otra_fecha");
+  const nada = pend && confirmadas.length === 0 && porCalificar.length === 0 && pend.escuela.length === 0 && porEnviar.length === 0;
 
   return (
     <div className="space-y-5 p-4">
@@ -250,28 +248,17 @@ export function ProfesorVista({ acciones, puedeEditar, modoPrueba = false }: { a
       {pend &&
         (
           [
-            ["Prueba de manejo", confirmadas, false],
-            // «Reconocimiento de ruta» a secas es la lista de quienes están aprendiendo rutas (más abajo).
-            ["Citados al reconocimiento de ruta", pend.reconocimientos ?? [], false],
-            ["Citados que no han confirmado", sinConfirmar, true],
+            ["Prueba de manejo", confirmadas],
           ] as const
-        ).map(([titulo, lista, plegada]) => {
+        ).map(([titulo, lista]) => {
           if (lista.length === 0) return null;
-          const Caja = plegada ? "details" : "section";
           return (
-        <Caja key={titulo} className="space-y-2">
-          {plegada ? (
-            <summary className="flex min-h-12 cursor-pointer items-center rounded-2xl border border-dashed border-[#E2E8F0] bg-white px-3 text-base font-medium text-gray-600">
-              {titulo} · {lista.length} <span className="ml-2 font-normal text-gray-500">(puede que no vengan)</span>
-            </summary>
-          ) : (
-            <h2 className="text-base font-semibold text-gray-900">{titulo} · {lista.length}</h2>
-          )}
+        <section key={titulo} className="space-y-2">
+          <h2 className="text-base font-semibold text-gray-900">{titulo} · {lista.length}</h2>
           {lista.map((c) => {
             const vigente = citaVigente(c);
-            const deRuta = c.tipo === "reconocimiento";
-            // Prueba: llegó y falta el resultado. Reconocimiento: llegó y se registra la salida (las veces que haga falta).
-            const porRegistrar = c.estado === "asistio" && (deRuta ? c.procesoEstado !== "cierre" && c.procesoEstado !== "contratado" : c.procesoEstado === "prueba_manejo");
+            // Llegó a la prueba y falta el resultado.
+            const porRegistrar = c.estado === "asistio" && c.procesoEstado === "prueba_manejo";
             return (
               <article key={c.id} className="space-y-3 rounded-2xl border border-[#E2E8F0] bg-white p-3">
                 <button type="button" onClick={() => setElegido(deCita(c))} className="block w-full text-left">
@@ -288,7 +275,7 @@ export function ProfesorVista({ acciones, puedeEditar, modoPrueba = false }: { a
                   <p className="text-base text-gray-600">
                     {horaEnTexto(c.hora)} · CC {c.cedula}
                   </p>
-                  {c.lentes && !deRuta && (
+                  {c.lentes && (
                     <p className="mt-1 flex items-center gap-1.5 text-base font-medium text-amber-700">
                       <Glasses className="h-5 w-5" /> Debe traer lentes
                     </p>
@@ -307,7 +294,7 @@ export function ProfesorVista({ acciones, puedeEditar, modoPrueba = false }: { a
                 )}
                 {puedeEditar && porRegistrar && (
                   <button type="button" onClick={() => setElegido(deCita(c))} className={PRINCIPAL}>
-                    {deRuta ? "Registrar las rutas" : porEnviar.some((a) => a.procesoId === c.proceso_id) ? "Listo para exámenes" : "Registrar la prueba"}
+                    {porEnviar.some((a) => a.procesoId === c.proceso_id) ? "Listo para exámenes" : "Registrar la prueba"}
                   </button>
                 )}
                 {puedeEditar && c.estado === "no_asistio" && (
@@ -318,7 +305,7 @@ export function ProfesorVista({ acciones, puedeEditar, modoPrueba = false }: { a
               </article>
             );
           })}
-        </Caja>
+        </section>
           );
         })}
 
@@ -327,8 +314,6 @@ export function ProfesorVista({ acciones, puedeEditar, modoPrueba = false }: { a
           ["Falta el resultado de la prueba", porCalificar, () => "Llegó a la prueba"],
           ["En escuela", pend?.escuela ?? [], (a: AspiranteProfesor) =>
             `${a.clases === 0 ? "Sin clases todavía" : a.clases === 1 ? "1 clase" : `${a.clases} clases`}${a.clasesPendientes != null ? ` · le faltan ${a.clasesPendientes}` : ""}${a.faltas > 0 ? ` · ${a.faltas === 1 ? "1 falta" : `${a.faltas} faltas`}` : ""}`],
-          ["Reconocimiento de ruta", pend?.rutas ?? [], (a: AspiranteProfesor) =>
-            `${Math.min(a.rutasAprendidas.length, pend?.rutasMinimas ?? 2)} de ${pend?.rutasMinimas ?? 2} rutas${a.rutasFaltantes?.length ? ` · falta ${a.rutasFaltantes.join(", ")}` : ""}`],
         ] as const
       ).map(([titulo, lista, detalle]) =>
         lista.length === 0 ? null : (
@@ -366,7 +351,6 @@ function FichaAspirante({
   puedeEditar,
   elegido,
   estado,
-  rutasMinimas,
   onVolver,
   onHecho,
 }: {
@@ -375,9 +359,9 @@ function FichaAspirante({
   elegido: Elegido;
   /** Estado del proceso al día; null si ya salió de la lista del profesor. */
   estado: string | null;
-  rutasMinimas: number;
   onVolver: () => void;
-  onHecho: (r?: ResultadoProfesor) => void;
+  /** Devuelve la lectura de la lista que dispara: al terminar, la etapa del aspirante está al día. */
+  onHecho: (r?: ResultadoProfesor) => Promise<unknown> | void;
 }) {
   const [historial, setHistorial] = useState<HistorialProfesor | null>(null);
   const [version, setVersion] = useState(0);
@@ -385,7 +369,6 @@ function FichaAspirante({
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [listo, setListo] = useState<string | null>(null);
-  const [rutas, setRutas] = useState<string[]>([]);
 
   // Prueba de manejo
   const [rutaEscrita, setRutaEscrita] = useState<"si" | "no" | "sin_tomar" | null>(null);
@@ -397,11 +380,6 @@ function FichaAspirante({
   // ¿Llegó a la clase? y cuántas clases más necesita (lo decide el profesor, clase a clase).
   const [vino, setVino] = useState<"si" | "no" | null>(null);
   const [faltan, setFaltan] = useState("");
-  // Rutas del día (23-nov-2026): varias en un solo guardado, un solo mensaje al final.
-  const [salidas, setSalidas] = useState<{ ruta: string; resultado: "aprendida" | "repetir" | null }[]>([{ ruta: "", resultado: null }]);
-  // «No continúa» en el reconocimiento: una ruta y la observación obligatoria; cierra el proceso.
-  const [noContinua, setNoContinua] = useState(false);
-  const [ruta, setRuta] = useState("");
   // «Listo para exámenes»: primero se muestra qué pasará (día, hora, laboratorio) y después se confirma.
   const [plan, setPlan] = useState<PlanExamenes | null>(null);
   // «Elegir fecha y hora» (27-nov-2026): el profesor pone el día, la hora y el laboratorio.
@@ -423,24 +401,16 @@ function FichaAspirante({
     };
   }, [acciones, elegido.procesoId, version]);
 
-  const etapa: "prueba" | "escuela" | "ruta" | "fuera" =
-    estado === "en_escuela" ? "escuela" : estado === "en_examenes" || estado === "en_examenes_fase2" || estado === "reconocimiento_ruta" ? "ruta" : estado && ["citado", "prueba_manejo", "antecedentes", "pendiente"].includes(estado) ? "prueba" : "fuera";
+  // Desde exámenes en adelante el aspirante ya no es del profesor: el reconocimiento de ruta lo lleva
+  // su encargado, en su propia pantalla (24-nov-2026). Aquí no se registra ninguna ruta (5-dic-2026).
+  const etapa: "prueba" | "escuela" | "fuera" = estado === "en_escuela" ? "escuela" : estado && ["citado", "prueba_manejo", "antecedentes", "pendiente"].includes(estado) ? "prueba" : "fuera";
 
-  useEffect(() => {
-    if (etapa !== "ruta") return;
-    let vivo = true;
-    acciones
-      .rutas()
-      .then((r) => vivo && setRutas(r))
-      .catch(() => undefined);
-    return () => {
-      vivo = false;
-    };
-  }, [acciones, etapa]);
+  // Lo guardado cambió la etapa (pasó a escuela, a exámenes o se cerró) y la lista del profesor todavía
+  // no se ha vuelto a leer: mientras tanto no se muestra el formulario de la etapa anterior, para que
+  // no se registre nada sobre alguien que ya no está ahí (5-dic-2026).
+  const [actualizando, setActualizando] = useState(false);
 
-  const opcionesRuta = useMemo(() => rutas.map((r) => ({ valor: r, etiqueta: r, claves: [r] })), [rutas]);
-
-  async function guardar(fn: () => Promise<ResultadoProfesor>, mensaje: (r: ResultadoProfesor) => string, decirSiHuboMensaje = true): Promise<boolean> {
+  async function guardar(fn: () => Promise<ResultadoProfesor>, mensaje: (r: ResultadoProfesor) => string, decirSiHuboMensaje = true, cambiaEtapa = false): Promise<boolean> {
     if (ocupado) return false;
     setOcupado(true);
     setError(null);
@@ -453,8 +423,6 @@ function FichaAspirante({
     }
     // Que quede claro si al aspirante le salió algo (23-nov-2026).
     setListo(`${mensaje(r)}${r.envio ? ` ${textoEnvio(r.envio)}` : decirSiHuboMensaje ? " Al aspirante no se le envió ningún mensaje." : ""}`);
-    setSalidas([{ ruta: "", resultado: null }]);
-    setNoContinua(false);
     setPlan(null);
     setElegir(false);
     setNota("");
@@ -466,27 +434,20 @@ function FichaAspirante({
     setVino(null);
     setFaltan("");
     setConcepto(null);
-    setRuta("");
     setPanel("principal");
     setVersion((v) => v + 1);
-    onHecho(r);
+    const lectura = onHecho(r);
+    if (cambiaEtapa) {
+      setActualizando(true);
+      void Promise.resolve(lectura)
+        .catch(() => undefined)
+        .then(() => setActualizando(false));
+    }
     return true;
   }
 
   const faltaNota = (cierra: boolean) => cierra && !nota.trim();
 
-  // Qué pasará al guardar las rutas del día: un solo mensaje con la siguiente salida, o ninguno.
-  const previoRutas = (() => {
-    if (etapa !== "ruta" || !historial || !salidas.some((s) => s.ruta.trim() && s.resultado)) return null;
-    const nuevas = salidas.filter((s) => s.resultado === "aprendida" && s.ruta.trim()).map((s) => s.ruta.trim().toLowerCase());
-    const total = new Set([...historial.rutasAprendidas.map((r) => r.toLowerCase()), ...nuevas]).size;
-    const faltanOblig = (historial.rutasFaltantes ?? []).filter((r) => !nuevas.includes(r.toLowerCase()));
-    const yaCompletas = historial.rutasAprendidas.length >= rutasMinimas && (historial.rutasFaltantes ?? []).length === 0;
-    if (total >= rutasMinimas && faltanOblig.length === 0) return yaCompletas ? "Ya tiene las rutas completas: no se le envía nada." : "Con estas completa las rutas: no se le envía ningún mensaje.";
-    if (estado !== "reconocimiento_ruta") return "Todavía está en exámenes: se guarda y no se le envía nada.";
-    const faltan = Math.max(rutasMinimas - total, faltanOblig.length, 1);
-    return `Le ${faltan === 1 ? "faltará 1 ruta" : `faltarán ${faltan} rutas`}: se le enviará un solo mensaje con la siguiente salida.`;
-  })();
   // Guardó «pasa a exámenes» y falta el segundo paso (23-nov-2026).
   const porEnviarExamenes = historial?.porEnviarExamenes ?? null;
 
@@ -683,92 +644,10 @@ function FichaAspirante({
           </label>
         )}
       </div>
-    ) : etapa === "ruta" ? (
-      <div className="space-y-4">
-        <h2 className="text-lg font-semibold text-gray-900">
-          Reconocimiento de ruta · {Math.min(historial?.rutasAprendidas.length ?? 0, rutasMinimas)} de {rutasMinimas}
-        </h2>
-        {historial && historial.rutasAprendidas.length > 0 && <p className="text-base text-gray-600">Ya aprendió: {historial.rutasAprendidas.join(", ")}</p>}
-        {historial && historial.rutasFaltantes?.length > 0 && (
-          <p className="text-base font-medium text-amber-700">
-            {historial.rutasFaltantes.length === 1 ? "Le falta la ruta obligatoria" : "Le faltan las rutas obligatorias"}: {historial.rutasFaltantes.join(", ")}
-          </p>
-        )}
-        {noContinua ? (
-          <div className="space-y-3 rounded-2xl border-2 border-red-200 bg-red-50/40 p-3">
-            <p className="text-base font-semibold text-red-800">No continúa: el proceso se cierra</p>
-            <div>
-              <p className="mb-1 text-base font-medium text-gray-700">¿En qué ruta?</p>
-              {opcionesRuta.length > 0 ? (
-                <BuscadorOpciones grande opciones={opcionesRuta} value={ruta} onChange={setRuta} placeholder="Busca la ruta" vacio={(b) => `No hay una ruta «${b}»`} />
-              ) : (
-                <input value={ruta} onChange={(e) => setRuta(e.target.value)} maxLength={80} className={CAMPO} placeholder="Nombre de la ruta" />
-              )}
-            </div>
-            <label className="block text-base font-medium text-gray-700">
-              Por qué no continúa (obligatorio)
-              <textarea value={nota} onChange={(e) => setNota(e.target.value)} rows={3} maxLength={1000} className={`${CAMPO} mt-1`} />
-            </label>
-            <button type="button" onClick={() => setNoContinua(false)} className="min-h-12 text-base font-medium text-gray-600">
-              Volver a las rutas del día
-            </button>
-          </div>
-        ) : (
-          <>
-            <p className="text-base font-medium text-gray-700">Rutas de hoy</p>
-            {salidas.map((s, i) => (
-              <div key={i} className="space-y-2 rounded-2xl border border-[#E2E8F0] bg-white p-3">
-                <div className="flex items-start gap-2">
-                  <div className="min-w-0 flex-1">
-                    {opcionesRuta.length > 0 ? (
-                      <BuscadorOpciones
-                        grande
-                        opciones={opcionesRuta}
-                        value={s.ruta}
-                        onChange={(v) => setSalidas((xs) => xs.map((x, j) => (j === i ? { ...x, ruta: v } : x)))}
-                        placeholder="Busca la ruta"
-                        vacio={(b) => `No hay una ruta «${b}»`}
-                      />
-                    ) : (
-                      <input value={s.ruta} onChange={(e) => setSalidas((xs) => xs.map((x, j) => (j === i ? { ...x, ruta: e.target.value } : x)))} maxLength={80} className={CAMPO} placeholder="Nombre de la ruta" />
-                    )}
-                  </div>
-                  {salidas.length > 1 && (
-                    <button type="button" onClick={() => setSalidas((xs) => xs.filter((_, j) => j !== i))} aria-label="Quitar esta ruta" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] text-gray-500">
-                      <X className="h-5 w-5" />
-                    </button>
-                  )}
-                </div>
-                <Opciones
-                  columnas={2}
-                  valor={s.resultado}
-                  onChange={(v) => setSalidas((xs) => xs.map((x, j) => (j === i ? { ...x, resultado: v } : x)))}
-                  opciones={[
-                    ["aprendida", "La aprendió", "verde"],
-                    ["repetir", "Debe repetirla"],
-                  ]}
-                />
-              </div>
-            ))}
-            {salidas.length < 10 && (
-              <button type="button" onClick={() => setSalidas((xs) => [...xs, { ruta: "", resultado: null }])} className={SECUNDARIO}>
-                <Plus className="h-5 w-5" /> Agregar otra ruta
-              </button>
-            )}
-            <label className="block text-base font-medium text-gray-700">
-              Observación del día (opcional)
-              <textarea value={nota} onChange={(e) => setNota(e.target.value)} rows={3} maxLength={1000} className={`${CAMPO} mt-1`} />
-            </label>
-            {previoRutas && <p className="rounded-xl bg-[#EEF2FF] px-3 py-2 text-base text-[#4338CA]">{previoRutas}</p>}
-            <button type="button" onClick={() => setNoContinua(true)} className="min-h-12 text-base font-medium text-red-700">
-              No continúa…
-            </button>
-          </>
-        )}
-      </div>
     ) : (
       <p className="rounded-xl bg-gray-50 px-3 py-3 text-base text-gray-600">
-        {estado === null ? "Este aspirante ya no está en tu lista" : `Está en «${estadoInfo(estado)?.label ?? estado}»`}: no hay nada por registrar ahora. Puedes dejar una observación o tu concepto.
+        {estado === null ? "Este aspirante ya no está en tu lista" : `Está en «${estadoInfo(estado)?.label ?? estado}»`}: no tienes nada por registrar.
+        {estado && ["en_examenes", "en_examenes_fase2", "reconocimiento_ruta"].includes(estado) ? " Los exámenes y el reconocimiento de ruta los llevan Gestión Humana y el encargado de rutas." : ""}
       </p>
     );
 
@@ -791,7 +670,9 @@ function FichaAspirante({
           fn: () =>
             guardar(
               () => acciones.examenes(elegido.procesoId, elegir ? { fecha: fechaElegida, hora: horaElegida, laboratorioId: labElegido } : null),
-              () => (elegir ? `Enviado a exámenes: ${fechaEnTexto(fechaElegida)} a las ${horaEnTexto(horaElegida)} en ${labActual?.nombre ?? "el laboratorio"}.` : "Enviado a exámenes.")
+              () => (elegir ? `Enviado a exámenes: ${fechaEnTexto(fechaElegida)} a las ${horaEnTexto(horaElegida)} en ${labActual?.nombre ?? "el laboratorio"}.` : "Enviado a exámenes."),
+              true,
+              true
             ),
         }
       : { texto: "Listo para exámenes", deshabilitado: false, fn: () => void verPlanExamenes() }
@@ -803,7 +684,9 @@ function FichaAspirante({
             const aExamenes = resPrueba === "aprobo";
             const ok = await guardar(
               () => acciones.prueba(elegido.procesoId, { resultado: resPrueba!, rutaEscrita, partesMotor, clasesSugeridas: clases ? Number(clases) : null, observacion: nota }),
-              () => (aExamenes ? "Prueba guardada. Revisa la fecha de los exámenes y confirma." : resPrueba === "escuela" ? "Guardado: pasa a escuela." : "Guardado: el proceso quedó cerrado.")
+              () => (aExamenes ? "Prueba guardada. Revisa la fecha de los exámenes y confirma." : resPrueba === "escuela" ? "Guardado: pasa a escuela." : "Guardado: el proceso quedó cerrado."),
+              true,
+              !aExamenes
             );
             // 27-nov-2026: enseguida la fecha propuesta del examen; el segundo toque confirma (antes eran tres).
             if (ok && aExamenes) await verPlanExamenes();
@@ -824,33 +707,15 @@ function FichaAspirante({
                       ? "Guardado: el proceso quedó cerrado."
                       : vino === "no"
                         ? "Falta guardada: sigue en escuela."
-                        : `Clase guardada: sigue en escuela${faltan ? ` (le faltan ${faltan})` : ""}.`
+                        : `Clase guardada: sigue en escuela${faltan ? ` (le faltan ${faltan})` : ""}.`,
+                true,
+                resClase === "no_continua"
               );
               // 27-nov-2026: enseguida la fecha propuesta del examen; el segundo toque confirma.
               if (ok && aExamenes) await verPlanExamenes();
             },
           }
-        : etapa === "ruta"
-          ? noContinua
-            ? {
-                texto: "Guardar: no continúa",
-                deshabilitado: !ruta.trim() || !nota.trim(),
-                fn: () => guardar(() => acciones.ruta(elegido.procesoId, { ruta, resultado: "no_continua", observacion: nota }), () => "Guardado: el proceso quedó cerrado."),
-              }
-            : {
-                texto: salidas.length > 1 ? `Guardar las ${salidas.length} rutas de hoy` : "Guardar la ruta de hoy",
-                deshabilitado: salidas.some((s) => !s.ruta.trim() || !s.resultado),
-                fn: () =>
-                  guardar(
-                    () =>
-                      acciones.rutasDia(elegido.procesoId, {
-                        salidas: salidas.map((s) => ({ ruta: s.ruta.trim(), resultado: s.resultado as "aprendida" | "repetir" })),
-                        observacion: nota,
-                      }),
-                    (r) => (r.rutasCompletas ? `Guardado: completó las ${rutasMinimas} rutas.` : salidas.length > 1 ? `Guardadas las ${salidas.length} rutas.` : "Ruta guardada.")
-                  ),
-              }
-          : null;
+        : null;
 
   return (
     <div className="flex min-h-full flex-col">
@@ -881,7 +746,14 @@ function FichaAspirante({
 
         {puedeEditar && (
           <>
-            {panel === "principal" && principal}
+            {panel === "principal" &&
+              (actualizando ? (
+                <p className="flex items-center gap-2 rounded-xl bg-gray-50 px-3 py-3 text-base text-gray-600">
+                  <Loader2 className="h-5 w-5 animate-spin" /> Actualizando…
+                </p>
+              ) : (
+                principal
+              ))}
             {panel === "observacion" && (
               <div className="space-y-3">
                 <h2 className="text-lg font-semibold text-gray-900">Observación</h2>
@@ -904,30 +776,9 @@ function FichaAspirante({
                 <textarea value={nota} onChange={(e) => setNota(e.target.value)} rows={4} maxLength={1000} className={CAMPO} placeholder={concepto === "rechaza" ? "Por qué no lo aceptas (obligatorio)" : "Nota (opcional)"} />
               </div>
             )}
-            {panel === "principal" ? (
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNota("");
-                    setPanel("observacion");
-                  }}
-                  className={SECUNDARIO}
-                >
-                  Observación
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNota("");
-                    setPanel("concepto");
-                  }}
-                  className={SECUNDARIO}
-                >
-                  Mi concepto
-                </button>
-              </div>
-            ) : (
+            {/* 5-dic-2026: se quitaron los botones «Observación» y «Mi concepto» (confundían a los profesores).
+                La observación va en el registro de la prueba o de la clase; los paneles quedan sin entrada. */}
+            {panel === "principal" ? null : (
               <button
                 type="button"
                 onClick={() => {
@@ -972,7 +823,8 @@ function FichaAspirante({
               {ocupado && <Loader2 className="h-5 w-5 animate-spin" />} Guardar mi concepto
             </button>
           ) : (
-            accionPrincipal && (
+            accionPrincipal &&
+            !actualizando && (
               <button type="button" disabled={ocupado || accionPrincipal.deshabilitado} onClick={accionPrincipal.fn} className={PRINCIPAL}>
                 {ocupado && <Loader2 className="h-5 w-5 animate-spin" />} {accionPrincipal.texto}
               </button>
