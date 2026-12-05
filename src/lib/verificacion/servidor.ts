@@ -328,6 +328,122 @@ export async function simularCromaProceso(
   await evaluarAntecedentesProceso(procesoId);
 }
 
+/** Lo que respondería Croma, escrito por quien prueba (inscripción a mano en desarrollo, 4-dic-2026). */
+export interface RespuestaCromaSimulada {
+  runt?: { categorias: string; vence: string | null; activa: boolean; noAparece?: boolean; error?: boolean; restricciones?: string | null };
+  simit?: { valor: number } | { error: true };
+  antecedentes?: Partial<Record<"policia" | "procuraduria" | "contraloria" | "rnmc", "limpio" | "hallazgo" | "error">> & {
+    rnmcMedidas?: number;
+    contraloriaValor?: number;
+    contraloriaFecha?: string;
+  };
+}
+
+/**
+ * Simula la respuesta de Croma con los datos que se escriban (sin gastar consultas) y
+ * la pasa por la misma lógica que una respuesta real: aplicarRunt (licencia, categoría,
+ * vencimiento), el tope del SIMIT y las reglas de antecedentes. Lo usa el asistente de
+ * «Inscribir a mano» en desarrollo para probar si se acepta o no. Solo procesos «manual»
+ * en desarrollo o del chat de prueba. Lo simulado antes de esa fuente deja de contar.
+ */
+export async function simularRespuestaCroma(procesoId: string, s: RespuestaCromaSimulada, actor: ActorProceso): Promise<{ ok: boolean; error?: string }> {
+  const admin = createAdminClient();
+  const { data: p } = await admin.from("procesos_contratacion").select("origen, estado, cedula, nombre, autorizacion_datos").eq("id", procesoId).maybeSingle();
+  if (!p) return { ok: false, error: "El proceso no existe." };
+  const { enDesarrollo } = await import("@/lib/entorno-pruebas");
+  if (!(p.origen === "chat_prueba" || (p.origen === "manual" && enDesarrollo()))) return { ok: false, error: "La respuesta simulada de Croma solo se usa en el servidor de pruebas." };
+  if (p.autorizacion_datos !== "si") return { ok: false, error: "Sin la autorización de datos no se consulta (tampoco en la simulación)." };
+  const cedula = String(p.cedula ?? "").replace(/\D/g, "");
+  const nombre = (String(p.nombre ?? "") !== "POR CONFIRMAR" ? String(p.nombre ?? "") : "").trim().toUpperCase() || "ASPIRANTE DE PRUEBA";
+  const fila = (fuente: string, estado: string, resultado: Record<string, unknown> | null, valor: number | null = null) => ({
+    proceso_id: procesoId,
+    cedula,
+    proveedor: "simulado",
+    fuente,
+    estado,
+    valor,
+    resultado: { ...(resultado ?? {}), simulado: true },
+    error: estado === "error" ? "Croma no respondió (simulado)." : null,
+    consultado_por: `${actor.userEmail ?? "Usuario"} (simulado)`,
+  });
+  // Lo simulado antes de la misma fuente ya no cuenta (se puede probar otra respuesta).
+  const olvidar = async (fuentes: string[]) => {
+    await admin.from("verificaciones_externas").update({ estado: "reiniciada" }).eq("proceso_id", procesoId).eq("proveedor", "simulado").in("fuente", fuentes);
+  };
+  if (s.runt) {
+    await olvidar(["runt"]);
+    if (s.runt.error) {
+      await admin.from("verificaciones_externas").insert(fila("runt", "error", null));
+    } else {
+      const cats = categoriasDeLicencia(s.runt.categorias);
+      const restricciones = s.runt.restricciones?.trim() ? [{ description: s.runt.restricciones.trim() }] : [];
+      const crudo = s.runt.noAparece
+        ? { found: false }
+        : {
+            found: true,
+            person: { full_name: nombre, has_licenses: cats.length > 0 },
+            licenses: cats.length
+              ? [
+                  {
+                    status: s.runt.activa ? "ACTIVA" : "SUSPENDIDA",
+                    is_retained: false,
+                    cancellation_date: null,
+                    restrictions: restricciones,
+                    categories: cats.map((c) => ({ category: c, expiry_date: s.runt!.vence ?? null })),
+                  },
+                ]
+              : [],
+          };
+      const r = interpretarRuntCroma(crudo as never);
+      await admin.from("verificaciones_externas").insert(fila("runt", "ok", crudo));
+      // Con la cédula y el primer apellido (como en el real): la identidad queda verificada.
+      await aplicarRunt(procesoId, r.resumen ? { ...r, resumen: { ...r.resumen, identidadVerificada: true } } : r, "simulado", actor, cedula, null);
+    }
+  }
+  if (s.simit) {
+    await olvidar(["simit"]);
+    if ("error" in s.simit) {
+      await admin.from("verificaciones_externas").insert(fila("simit", "error", null));
+      await reevaluarPreseleccion(procesoId);
+    } else {
+      const valor = Math.max(0, Math.round(Number(s.simit.valor) || 0));
+      await admin.from("verificaciones_externas").insert(fila("simit", valor > 0 ? "hallazgo" : "ok", { summary: { total: valor } }, valor));
+      await aplicarResultado(procesoId, { estado: valor > 0 ? "hallazgo" : "ok", valor, crudo: { summary: { total: valor } } } as ResultadoSimit, "simulado", actor);
+    }
+  }
+  if (s.antecedentes) {
+    const a = s.antecedentes;
+    const fuentes = (["policia", "procuraduria", "contraloria", "rnmc"] as const).filter((f) => a[f]);
+    await olvidar([...fuentes]);
+    const respuesta = (fuente: (typeof fuentes)[number]): Record<string, unknown> => {
+      const con = a[fuente] === "hallazgo";
+      switch (fuente) {
+        case "policia":
+          return { full_name: nombre, has_records: con, status: con ? "TIENE ASUNTOS PENDIENTES CON LAS AUTORIDADES JUDICIALES" : "NO TIENE ASUNTOS PENDIENTES CON LAS AUTORIDADES JUDICIALES" };
+        case "procuraduria":
+          return { found: true, has_records: con, status: con ? "REGISTRA SANCIONES DISCIPLINARIAS" : "NO REGISTRA SANCIONES NI INHABILIDADES VIGENTES" };
+        case "contraloria":
+          return {
+            is_fiscal_responsible: con,
+            records: con ? [{ ruling_number: "SIMULADO-001", ruling_date: a.contraloriaFecha ?? "2024-06-15", affected_entity: "Entidad simulada", amount: a.contraloriaValor ?? 5_000_000 }] : [],
+            status: con ? "SE ENCUENTRA REPORTADO COMO RESPONSABLE FISCAL" : "NO SE ENCUENTRA REPORTADO COMO RESPONSABLE FISCAL",
+          };
+        case "rnmc":
+          return {
+            found: true,
+            full_name: nombre,
+            has_pending_measures: con,
+            pending_measures: con ? Array.from({ length: Math.max(1, a.rnmcMedidas ?? 1) }, (_, i) => ({ descripcion: `Medida correctiva simulada ${i + 1}` })) : [],
+            status: con ? "TIENE MEDIDAS CORRECTIVAS PENDIENTES" : "NO TIENE MEDIDAS CORRECTIVAS PENDIENTES",
+          };
+      }
+    };
+    if (fuentes.length) await admin.from("verificaciones_externas").insert(fuentes.map((f) => (a[f] === "error" ? fila(f, "error", null) : fila(f, "ok", respuesta(f)))));
+    await evaluarAntecedentesProceso(procesoId);
+  }
+  return { ok: true };
+}
+
 /** Etapas después de «Antecedentes» en las que todavía puede faltar una fuente que no respondió. */
 const ESTADOS_DESPUES_DE_ANTECEDENTES = ["citado", "prueba_manejo", "en_escuela", "en_examenes", "en_examenes_fase2", "reconocimiento_ruta", "listo_contratar"];
 

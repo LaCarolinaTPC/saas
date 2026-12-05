@@ -584,14 +584,20 @@ export function PanelSeleccion({
       )}
 
       {conPestanas && (
-        <nav className="-mx-1 flex gap-1 overflow-x-auto border-b border-[#E2E8F0] px-1" aria-label="Secciones del proceso">
+        // 4-dic-2026 (ergonomía): las pestañas se partían en dos renglones con una barra de desplazamiento;
+        // ahora bajan de renglón si no caben y, en la ficha, quedan fijas arriba al desplazarse.
+        <nav
+          className={`flex flex-wrap gap-0.5 border-b border-[#E2E8F0] bg-white pb-2 ${lateral ? "sticky -top-5 z-10 -mx-5 px-5 pt-3" : ""}`}
+          aria-label="Secciones del proceso"
+        >
           {pestanas.map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => setPestana(p.id)}
-              className={`relative shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium ${
-                pestana === p.id ? "border-[#4F46E5] text-[#4F46E5]" : "border-transparent text-gray-500 hover:text-gray-800"
+              aria-current={pestana === p.id ? "page" : undefined}
+              className={`relative whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium ${
+                pestana === p.id ? "bg-[#EEF2FF] text-[#4338CA]" : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
               }`}
             >
               {p.texto}

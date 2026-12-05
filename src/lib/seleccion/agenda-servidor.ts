@@ -33,7 +33,7 @@ import {
 import { enviarMensajeDirecto, enviarMensajeSeleccion, prepararMensaje, type ResultadoEnvio, textoPropioValido } from "./envio";
 import { primerNombre } from "./mensajes";
 import { NOTA_TRASLADO_POR_SU_CUENTA, notaCitacion, reglasDesdeAjustes, seTrasladaPorSuCuenta } from "./preseleccion";
-import { evaluarAntecedentesProceso, inicioVigenteProceso, leerAjustes, leerMensaje, valorAjuste, valoresFijos } from "./servidor";
+import { faltaParaCitar, inicioVigenteProceso, leerAjustes, leerMensaje, valorAjuste, valoresFijos } from "./servidor";
 import type { ResumenRunt } from "@/lib/verificacion/proveedores";
 import type { CitaAsistente } from "@/lib/comunicaciones/agente/motor";
 
@@ -61,6 +61,13 @@ export interface ResultadoAgenda {
   citacionPendiente?: boolean;
   /** Solo se le preguntó si puede venir: la cita todavía no está guardada (4-dic-2026). */
   preguntada?: boolean;
+  /** No se citó porque falta una fase anterior (4-dic-2026): qué falta, en palabras. */
+  faltan?: string[];
+}
+
+/** El error de citar sin la fase anterior lista. */
+export function errorFaltaParaCitar(faltan: string[]): string {
+  return `Todavía no se puede citar a la prueba de manejo. Falta: ${faltan.join(" ")}`;
 }
 
 /** Mensajes con los que se cita o se mueve una cita. */
@@ -632,10 +639,9 @@ export async function citarProceso(
   if (!["pendiente", "antecedentes", "citado"].includes(p.estado)) return { ok: false, error: "Este aspirante ya pasó por la prueba de manejo: no se cita de nuevo desde aquí." };
 
   const ajustes = await leerAjustes();
-  if (valorAjuste<unknown>(ajustes, "citar_exige_antecedentes", false) === true) {
-    const ev = await evaluarAntecedentesProceso(procesoId);
-    if (!ev?.permite) return { ok: false, error: "Para citar hay que tener los antecedentes resueltos (ajuste de Selección): limpios, tolerados por las reglas o aprobados por una persona." };
-  }
+  // Las fases en orden (4-dic-2026): no se cita hasta que lo anterior esté listo.
+  const faltan = await faltaParaCitar(procesoId);
+  if (faltan.length) return { ok: false, error: errorFaltaParaCitar(faltan), faltan };
 
   const citaId = await crearCita(procesoId, "prueba_manejo", cuando, actor);
   if (!citaId) return { ok: false, error: "No se pudo crear la cita (¿falta aplicar la migración de la entrega 2?)." };
@@ -715,6 +721,8 @@ export interface PropuestaCita {
    * aceptar sale la citación) o «citacion» (la citación completa, como antes).
    */
   clave: "consulta_cita" | "citacion";
+  /** Cómo salió el mensaje: «enviado», «borrador» (en la bandeja de Comunicaciones), «sin_conversacion»… */
+  envio: string | null;
 }
 
 const ACCIONES_PROPUESTA = ["propuesta", "propuesta_otra_fecha", "propuesta_sin_respuesta", "citado"];
@@ -743,7 +751,7 @@ export async function propuestaPendiente(procesoId: string): Promise<PropuestaCi
     if (d.accion === "propuesta_sin_respuesta") avisada = true;
     if (d.accion === "propuesta" && typeof d.fecha === "string" && typeof d.hora === "string") {
       const despues = (await citasDeProceso(procesoId)).some((c) => c.tipo === "prueba_manejo" && c.created_at > e.created_at);
-      return despues ? null : { fecha: d.fecha, hora: hhmm(d.hora), at: e.created_at, otraFecha, avisada, clave: d.clave === "consulta_cita" ? "consulta_cita" : "citacion" };
+      return despues ? null : { fecha: d.fecha, hora: hhmm(d.hora), at: e.created_at, otraFecha, avisada, clave: d.clave === "consulta_cita" ? "consulta_cita" : "citacion", envio: typeof d.envio === "string" ? d.envio : null };
     }
   }
   return null;
@@ -801,10 +809,8 @@ export async function proponerCita(
   if (!["pendiente", "antecedentes"].includes(p.estado)) return { ok: false, error: "Solo se propone cita a quien todavía no está citado." };
   if (await citaVigenteDeProceso(procesoId)) return { ok: false, error: "Ya tiene una cita en pie." };
   const ajustes = await leerAjustes();
-  if (valorAjuste<unknown>(ajustes, "citar_exige_antecedentes", false) === true) {
-    const ev = await evaluarAntecedentesProceso(procesoId);
-    if (!ev?.permite) return { ok: false, error: "Para citar hay que tener los antecedentes resueltos (ajuste de Selección)." };
-  }
+  const faltan = await faltaParaCitar(procesoId);
+  if (faltan.length) return { ok: false, error: errorFaltaParaCitar(faltan), faltan };
   const clave = await claveParaPreguntar(p);
   const automatica = opciones.automatica !== false;
   // Si nadie vio el mensaje y está en «revisar antes de enviar», queda como borrador.

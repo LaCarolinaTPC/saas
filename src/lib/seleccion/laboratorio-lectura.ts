@@ -72,13 +72,33 @@ const MAX_BYTES = 3_500_000;
 /** Un PDF de resultados suele pesar menos; uno más grande queda para asignar a mano. */
 const MAX_BYTES_PDF = 8_000_000;
 
-async function procesosEnExamenes(): Promise<ProcesoEnExamenes[]> {
+/**
+ * Etapas en las que un aviso del laboratorio puede ser de ese aspirante (4-dic-2026): además de
+ * los exámenes, las de antes (creado a mano, la prueba o los exámenes se hicieron fuera de
+ * Gestivo: caso DEYBIS TAPIA AMADOR, en «Citado» y con el apto del laboratorio) y las de después
+ * (la fase 2 puede llegar en el reconocimiento de ruta).
+ */
+const ESTADOS_AVISO = ["citado", "prueba_manejo", "en_escuela", "en_examenes", "en_examenes_fase2", "reconocimiento_ruta", "listo_contratar"];
+
+/** Abiertos en esas etapas, por nombre. `examenes`: solo los que esperan resultado (fase 1 o 2). */
+async function procesosParaAvisos(): Promise<{ todos: ProcesoEnExamenes[]; examenes: ProcesoEnExamenes[] }> {
   const { data } = await createAdminClient()
     .from("procesos_contratacion")
-    .select("id, nombre, cedula, estado")
-    .in("estado", ["en_examenes", "en_examenes_fase2"])
-    .limit(500);
-  return (data ?? []) as ProcesoEnExamenes[];
+    .select("id, nombre, cedula, estado, origen")
+    .in("estado", ESTADOS_AVISO)
+    .order("nombre")
+    .limit(1000);
+  // Los del chat de prueba solo en los exámenes (ahí se prueban los avisos); en las demás etapas, no.
+  const todos = ((data ?? []) as (ProcesoEnExamenes & { origen: string | null })[])
+    .filter((p) => faseDeEstado(p.estado) != null || p.origen !== "chat_prueba")
+    .map(({ id, nombre, cedula, estado }) => ({ id, nombre, cedula, estado }));
+  return { todos, examenes: todos.filter((p) => faseDeEstado(p.estado) != null) };
+}
+
+/** Primero entre los que esperan resultado; si no, entre las demás etapas abiertas. */
+function asociarConEtapas(l: Pick<LecturaLaboratorio, "nombre" | "cedula">, procesos: { todos: ProcesoEnExamenes[]; examenes: ProcesoEnExamenes[] }): ProcesoEnExamenes | null {
+  const lectura = { nombre: l.nombre, cedula: l.cedula, fase: null, resultado: null, observacion: null } as LecturaLaboratorio;
+  return asociarProceso(lectura, procesos.examenes) ?? asociarProceso(lectura, procesos.todos);
 }
 
 /**
@@ -179,7 +199,9 @@ export async function leerYGuardarAvisos(
   }
   // Sin modelo, un archivo muy pesado o una respuesta que no se entendió: las cédulas del texto.
   if (!lecturas) lecturas = lecturaSinModelo(textos);
-  const procesos = await procesosEnExamenes();
+  const etapas = await procesosParaAvisos();
+  // «Único esperando» y la frase acordada solo cuentan con los que esperan resultado.
+  const procesos = etapas.examenes;
   // Respondió solo con la frase, sin nombre ni cédula: es del único aspirante que espera en ese laboratorio.
   // Si esperan varios, no se adivina: queda un aviso con el resultado para que una persona elija a quién es.
   let fraseSinAspirante: ResultadoLaboratorio | null = null;
@@ -192,11 +214,12 @@ export async function leerYGuardarAvisos(
   // Un saludo o una pregunta sin archivo no es un aviso.
   if (!lecturas.length && !m.media_path && !fraseSinAspirante) return { avisos: 0, lecturas, ids: [], confirmados: [] };
 
-  // La frase acordada y la regla de la fase 1 (24-nov-2026): apto solo con la frase
-  // o una variante; «aplazado» si lo dice; cualquier otro resultado, no apto.
+  // La frase acordada y la regla de la fase 1: apto con la frase, una variante o lo que la IA
+  // entienda como apto (4-dic-2026); «aplazado» si lo dice; cualquier otro resultado, no apto.
   const variasPersonas = lecturas.length > 1;
   const base: LecturaLaboratorio[] = lecturas.length ? lecturas : [{ nombre: null, cedula: null, fase: null, resultado: fraseSinAspirante, observacion: null }];
-  const asociados = base.map((l) => asociarProceso(l, procesos));
+  // Fuera de los exámenes también se asocia (para sugerirlo), pero ahí nada se registra solo: faseDeEstado es null.
+  const asociados = base.map((l) => asociarConEtapas(l, etapas));
   const conFrase = base.map((l, i) => {
     const d = decidirResultado(texto, l, variasPersonas, frases, asociados[i] ? faseDeEstado(asociados[i]!.estado) : null, { soloArchivo: !texto && !!m.media_path });
     // 27-nov-2026: lo leído (nombre o cédula) no cuadra con el aspirante al que se asoció: lo decide una persona.
@@ -409,6 +432,8 @@ export interface AvisoLaboratorio {
   simulado: boolean;
   /** Es de un candidato del chat de prueba (27-nov-2026): llegó por el WhatsApp real, pero no se toma en cuenta. */
   prueba: boolean;
+  /** El aspirante no quedó guardado en el aviso: se sugiere por la cédula o el nombre leídos (4-dic-2026). */
+  sugerido?: boolean;
 }
 
 /** Avisos sin resolver, del más nuevo al más viejo. null si falta la migración. */
@@ -427,10 +452,13 @@ export async function avisosPendientes(): Promise<{ avisos: AvisoLaboratorio[]; 
     const { data: firmadas } = await db.storage.from("whatsapp").createSignedUrls(rutas, 3600);
     for (const f of firmadas ?? []) if (f.path && f.signedUrl) urls.set(f.path, f.signedUrl);
   }
+  const etapas = await procesosParaAvisos();
   return {
-    procesos: await procesosEnExamenes(),
+    procesos: etapas.todos,
     avisos: filas.map((a) => {
       const p = (Array.isArray(a.procesos_contratacion) ? a.procesos_contratacion[0] : a.procesos_contratacion) as { nombre?: string; candidate_id?: string | null; origen?: string | null } | null;
+      // Sin aspirante (llegó cuando el suyo no estaba en exámenes): se sugiere por la cédula o el nombre leídos.
+      const sugerido = a.proceso_id ? null : asociarConEtapas({ nombre: (a.nombre_leido as string | null) ?? null, cedula: (a.cedula_leida as string | null) ?? null }, etapas);
       return {
         id: a.id as string,
         createdAt: a.created_at as string,
@@ -439,8 +467,9 @@ export async function avisosPendientes(): Promise<{ avisos: AvisoLaboratorio[]; 
         cedulaLeida: (a.cedula_leida as string | null) ?? null,
         fase: (a.fase as 1 | 2 | null) ?? null,
         resultado: (a.resultado_propuesto as ResultadoLaboratorio | null) ?? null,
-        procesoId: (a.proceso_id as string | null) ?? null,
-        procesoNombre: p?.nombre ?? null,
+        procesoId: (a.proceso_id as string | null) ?? sugerido?.id ?? null,
+        procesoNombre: p?.nombre ?? sugerido?.nombre ?? null,
+        sugerido: !!sugerido,
         candidateId: p?.candidate_id ?? null,
         tieneArchivo: !!a.media_path,
         urlArchivo: a.media_path ? (urls.get(a.media_path as string) ?? null) : null,
@@ -461,8 +490,17 @@ export async function confirmarAviso(
   actor: ActorProceso
 ): Promise<{ ok: boolean; error?: string; texto?: string; envio?: string }> {
   const db = createAdminClient();
-  const { data: a } = await db.from("seleccion_avisos_laboratorio").select("id, estado, texto, media_path").eq("id", avisoId).maybeSingle();
+  const conLab = await db.from("seleccion_avisos_laboratorio").select("id, estado, texto, media_path, laboratorio_id").eq("id", avisoId).maybeSingle();
+  // Sin la migración 20261121194842 no existe laboratorio_id.
+  const a = conLab.error ? (await db.from("seleccion_avisos_laboratorio").select("id, estado, texto, media_path").eq("id", avisoId).maybeSingle()).data : conLab.data;
   if (!a || a.estado !== "pendiente") return { ok: false, error: "El aviso ya no está pendiente." };
+  // El aspirante sin laboratorio (creado a mano, los exámenes se pidieron fuera de Gestivo): queda el
+  // que respondió, para que la fase 2 vaya al mismo (4-dic-2026).
+  const labAviso = (a as { laboratorio_id?: string | null }).laboratorio_id ?? null;
+  if (labAviso) {
+    const { data: p } = await db.from("procesos_contratacion").select("laboratorio_id").eq("id", d.procesoId).maybeSingle();
+    if (p && !p.laboratorio_id) await db.from("procesos_contratacion").update({ laboratorio_id: labAviso }).eq("id", d.procesoId).is("laboratorio_id", null);
+  }
   // Lo que escribió el laboratorio queda como observación del examen.
   const observacion = String(a.texto ?? "").slice(0, 1000) || "Según el aviso del laboratorio";
   const r = await registrarExamen(d.procesoId, { fase: d.fase, resultado: d.resultado, observacion }, actor);

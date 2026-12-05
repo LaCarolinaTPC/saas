@@ -500,20 +500,25 @@ function FichaAspirante({
     <div className="space-y-3">
       <h2 className="text-lg font-semibold text-gray-900">Listo para exámenes</h2>
       <p className="rounded-xl bg-emerald-50 px-3 py-3 text-base text-emerald-900">
-        {porEnviarExamenes === "escuela" ? "Terminó la escuela." : "Aprobó la prueba de manejo."} Falta enviarlo a exámenes: al confirmar se le cita al laboratorio y le llega el mensaje con la carta del banco.
+        {porEnviarExamenes === "escuela" ? "Terminó la escuela." : "Aprobó la prueba de manejo."} Falta enviarlo a exámenes{plan?.fase1Apta ? "." : ": al confirmar se le cita al laboratorio y le llega el mensaje con la carta del banco."}
       </p>
-      {plan && !elegir && (
+      {plan?.fase1Apta && (
+        <p className="rounded-xl bg-[#EEF2FF] px-3 py-3 text-base text-[#3730A3]">
+          El laboratorio ya respondió <b>apto</b> en la fase 1 de exámenes. Al confirmar no se le cita otra vez: sigue a la <b>fase 2</b> con su cita y su mensaje.
+        </p>
+      )}
+      {plan && !plan.fase1Apta && !elegir && (
         <p className="rounded-xl bg-[#EEF2FF] px-3 py-3 text-base text-[#3730A3]">
           Se le citará el <b>{fechaEnTexto(plan.fecha)}</b> a las <b>{horaEnTexto(plan.hora)}</b> en <b>{plan.laboratorio ?? "el laboratorio"}</b>
           {plan.direccion ? ` (${plan.direccion})` : ""}.
         </p>
       )}
-      {plan && !elegir && plan.laboratorios.length > 0 && (
+      {plan && !plan.fase1Apta && !elegir && plan.laboratorios.length > 0 && (
         <button type="button" onClick={abrirElegir} className={SECUNDARIO}>
           <CalendarClock className="h-5 w-5" /> Elegir otra fecha y hora
         </button>
       )}
-      {plan && elegir && (
+      {plan && !plan.fase1Apta && elegir && (
         <div className="space-y-3 rounded-xl border border-[#E2E8F0] p-3">
           <div className="grid grid-cols-2 gap-2">
             <label className="block text-base font-medium text-gray-700">

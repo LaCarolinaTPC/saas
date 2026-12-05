@@ -144,7 +144,9 @@ export interface DatosCitar {
    * citado. `preguntada`: la pregunta que espera su respuesta, si la hay.
    */
   puedePreguntar?: boolean;
-  preguntada?: { fecha: string; hora: string; otraFecha: boolean } | null;
+  preguntada?: { fecha: string; hora: string; otraFecha: boolean; envio?: string | null } | null;
+  /** Lo que falta para citarlo por primera vez (las fases en orden, 4-dic-2026). */
+  faltan?: string[];
 }
 
 export interface AccionesCitar {

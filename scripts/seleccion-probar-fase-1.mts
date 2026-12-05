@@ -293,10 +293,13 @@ try {
   r = await llega(`ANDREA PAOLA DIAZ APLAZADA CC ${f4.cedula}: Sí, puede pasar a fase 2`, labTemp);
   revisar("luego la frase de apto la pasa a la fase 2", (await examen(f4.id, 1))?.resultado === "apto" && (await proceso(f4.id)).estado === "en_examenes_fase2", await examen(f4.id, 1));
 
-  titulo("4f. Otro resultado (sin la frase): no apto");
+  titulo("4f. Apto con otras palabras (sin la frase): apto");
   const f5 = await esperando("PEDRO PABLO SUAREZ OTRO", labTemp);
   r = await llega(`PEDRO PABLO SUAREZ OTRO, CC ${f5.cedula}. Resultado: apto con restricciones, usa lentes.`, labTemp);
-  revisar("cualquier otro resultado en la fase 1 cuenta como no apto", (await examen(f5.id, 1))?.resultado === "no_apto", { ex: await examen(f5.id, 1), lect: r.lecturas });
+  revisar("la IA lo entiende como apto: apto y pasa a la fase 2 (4-dic-2026)", (await examen(f5.id, 1))?.resultado === "apto" && (await proceso(f5.id)).estado === "en_examenes_fase2", { ex: await examen(f5.id, 1), lect: r.lecturas });
+  const f5b = await esperando("PEDRO PABLO SUAREZ NEGADO", labTemp);
+  r = await llega(`PEDRO PABLO SUAREZ NEGADO, CC ${f5b.cedula}. Resultado: positivo en marihuana.`, labTemp);
+  revisar("otro resultado en la fase 1 cuenta como no apto", (await examen(f5b.id, 1))?.resultado === "no_apto", { ex: await examen(f5b.id, 1), lect: r.lecturas });
 
   titulo("4g. «En proceso»: no decide, queda para una persona");
   const f6 = await esperando("MARIA JOSE LOPEZ PROCESO", labTemp);

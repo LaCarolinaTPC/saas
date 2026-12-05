@@ -50,14 +50,15 @@ function useDiaContratacion(procesoId: string, version: number) {
 }
 
 // `abierto` lo pasa el panel; desde que se quitó la cita psicotécnica (24-nov-2026) no se usa aquí.
-export function SeccionDiaContratacion({ procesoId, version }: { procesoId: string; abierto: boolean; version: number }) {
+export function SeccionDiaContratacion({ procesoId, version, onCambio }: { procesoId: string; abierto: boolean; version: number; /** Se guardó algo (el asistente «Inscribir a mano» vuelve a leer las condiciones). */ onCambio?: () => void }) {
   const { datos, recargar } = useDiaContratacion(procesoId, version);
   const e3 = useEntrega3(procesoId, version);
   const recargarE3 = e3.recargar;
   const recargarTodo = useCallback(() => {
     recargar();
     recargarE3();
-  }, [recargar, recargarE3]);
+    onCambio?.();
+  }, [recargar, recargarE3, onCambio]);
   const { mensaje, ocupado, correr } = useAccion(recargarTodo);
   const [externa, setExterna] = useState({ resultado: "apto", fecha: "", puntaje: "", entidad: "" });
   const [verExterna, setVerExterna] = useState(false);

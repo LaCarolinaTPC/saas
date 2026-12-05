@@ -175,7 +175,7 @@ function TarjetaLaboratorio({ lab, marcas, smtp, puedeEditar, onCambio, reparto,
         <p className="text-xs font-medium text-text-secondary">Cómo responde el resultado</p>
         <p className="text-[11px] text-text-tertiary">
           La frase que el laboratorio escribe para cada resultado (acordada con él; la IA reconoce también sus variantes). Si la respuesta la trae y se reconoce al aspirante por
-          la cédula o el nombre, el resultado se registra solo y pasa a la fase 2. En la fase 1, cualquier otro resultado cuenta como no apto, salvo que diga «aplazado». Lo
+          la cédula o el nombre, el resultado se registra solo y pasa a la fase 2. En la fase 1 también pasa si la IA entiende que es apto aunque no use la frase (si solo llega un archivo, lo confirma una persona); cualquier otro resultado cuenta como no apto, salvo que diga «aplazado». Lo
           que no es un resultado (un saludo, «pendiente») queda en «Avisos del laboratorio» para confirmarlo. Los resultados de la fase 2 son médicos: nunca se registran solos, siempre
           los confirma una persona.
         </p>

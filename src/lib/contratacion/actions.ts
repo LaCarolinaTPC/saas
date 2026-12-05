@@ -33,6 +33,9 @@ import { consultarAntecedentesProceso, consultarSimitProceso, revalidarRnmcSinNo
 import { revisarFuenteManual, type DatosRevisionManual, type FuenteRevision } from "./revision-manual";
 import type { LecturaCertificado } from "@/lib/verificacion/lectura-certificado";
 import { revisarListoContratar } from "@/lib/seleccion/listo-contratar-revisar";
+import { aplicarFechasManuales } from "@/lib/seleccion/fechas-manuales-servidor";
+import { avisoFechasManuales } from "@/lib/seleccion/fechas-manuales";
+import { errorCelular } from "./celular";
 import { revisarCambioFechaContrato } from "@/lib/seleccion/contratacion";
 
 export interface ProcesoInput {
@@ -267,15 +270,17 @@ const CAMPOS_HISTORIAL = [
 ];
 
 /** Crea el proceso (y el candidato si no existe). Devuelve el id del proceso, o el error como valor. */
-export async function createProceso(input: ProcesoInput): Promise<ResultadoProceso<{ id: string }>> {
+export async function createProceso(input: ProcesoInput): Promise<ResultadoProceso<{ id: string; aviso?: string | null }>> {
   return comoResultado(() => crearProceso(input));
 }
 
-async function crearProceso(input: ProcesoInput): Promise<{ id: string }> {
+async function crearProceso(input: ProcesoInput): Promise<{ id: string; aviso?: string | null }> {
   const perms = await assertEditor();
   if (!input.nombre.trim() || !input.cedula.trim()) {
     throw new Error("Nombre y cédula son obligatorios.");
   }
+  const sinCelular = errorCelular(input.celular);
+  if (sinCelular) throw new Error(sinCelular);
   const row = sanitize(input);
   if (row.estado !== "contratado" && row.estado !== "cierre" && (await procesoAbiertoPorCedula(row.cedula))) {
     throw new Error(`Ya hay un proceso abierto para la cédula ${row.cedula}. Ciérrelo o edítelo en lugar de crear otro.`);
@@ -323,8 +328,10 @@ async function crearProceso(input: ProcesoInput): Promise<{ id: string }> {
     await sincronizarConProceso(id, perms);
   }
   await reevaluarPreseleccion(id);
+  // Creado a mano con la fecha de la prueba o de los exámenes: las citas y la etapa que siguen (4-dic-2026).
+  const aviso = avisoFechasManuales(await aplicarFechasManuales(id, actor));
   revalidatePath("/candidatos");
-  return { id };
+  return { id, aviso };
 }
 
 /**
@@ -345,14 +352,15 @@ export async function ingresoDeContratado(id: string): Promise<IngresoContratado
  * abierta, una acción del panel —«sigue», «no sigue», citar, pasar a exámenes— cambia
  * el estado o las fechas, y «Guardar cambios» lo devolvía a lo que mostraba el formulario).
  */
-export async function updateProceso(id: string, input: ProcesoInput, original?: ProcesoInput | null): Promise<ResultadoProceso> {
+export async function updateProceso(id: string, input: ProcesoInput, original?: ProcesoInput | null): Promise<ResultadoProceso<{ aviso?: string | null }>> {
   return comoResultado(async () => {
-    await actualizarProceso(id, input, original ?? null);
-    return {};
+    const aviso = await actualizarProceso(id, input, original ?? null);
+    return { aviso };
   });
 }
 
-async function actualizarProceso(id: string, input: ProcesoInput, original: ProcesoInput | null) {
+/** Devuelve lo que no se pudo hacer con las fechas puestas a mano (fases), para avisarlo; null si nada. */
+async function actualizarProceso(id: string, input: ProcesoInput, original: ProcesoInput | null): Promise<string | null> {
   const perms = await assertEditor();
   const admin = createAdminClient();
   const { data: antes } = await admin.from("procesos_contratacion").select("*").eq("id", id).maybeSingle();
@@ -360,6 +368,11 @@ async function actualizarProceso(id: string, input: ProcesoInput, original: Proc
   const row = soloLoCambiado(sanitize(input), original ? sanitize(original) : null, antes as Record<string, unknown>);
   if (row.estado === "cierre" && !row.causa_no_contrato) {
     throw new Error("Para cerrar el proceso hay que indicar la causa.");
+  }
+  // El celular no se puede borrar ni dejar mal escrito (los que no lo tenían siguen guardando lo demás).
+  if (String(row.celular ?? "") !== String(antes.celular ?? "")) {
+    const malCelular = errorCelular(row.celular);
+    if (malCelular) throw new Error(malCelular);
   }
   if (row.estado !== "contratado" && row.estado !== "cierre" && (await procesoAbiertoPorCedula(row.cedula, id))) {
     throw new Error(`Ya hay otro proceso abierto para la cédula ${row.cedula}.`);
@@ -445,6 +458,11 @@ async function actualizarProceso(id: string, input: ProcesoInput, original: Proc
   // Por si se corrigió la cédula del proceso y ahora coincide con un prerregistro.
   await enlazarPrerregistro(id, perms);
   await reevaluarPreseleccion(id);
+  // Puso o cambió la fecha de la prueba o de los exámenes (o lo pasó a «Citado»): las citas y la etapa que siguen (4-dic-2026).
+  const aviso =
+    cambios.includes("fecha_prueba_manejo") || cambios.includes("fecha_examenes") || (estado !== estadoActual && estado === "citado")
+      ? avisoFechasManuales(await aplicarFechasManuales(id, actor))
+      : null;
   // Marcó la licencia como verificada en el RUNT o corrigió el nombre: un RNMC que quedó en
   // error por venir sin el nombre puede valer ya, con la respuesta guardada (4-dic-2026).
   if (cambios.includes("licencia_verificada_runt") || cambios.includes("nombre")) {
@@ -463,6 +481,7 @@ async function actualizarProceso(id: string, input: ProcesoInput, original: Proc
     await avisarCierrePorAntecedentes(id).catch((e) => console.error("[seleccion] aviso de cierre por antecedentes:", e));
   }
   revalidatePath("/candidatos");
+  return aviso;
 }
 
 /**

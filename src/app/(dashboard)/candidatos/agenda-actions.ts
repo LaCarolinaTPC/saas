@@ -5,6 +5,7 @@
  * reprogramar, llegada, inasistencia y los días en que el profesor no puede.
  * Leer exige entrar a Candidatos; cambiar, `candidatos.editar`.
  */
+import { faltaParaCitar } from "@/lib/seleccion/servidor";
 import { revalidatePath } from "next/cache";
 import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
 import { actorUsuario } from "@/lib/contratacion/servidor";
@@ -67,7 +68,9 @@ export interface DatosParaCitar {
   /** Todavía no está citado: se le puede preguntar primero si puede venir (4-dic-2026). */
   puedePreguntar: boolean;
   /** La pregunta que espera su respuesta, si la hay. */
-  preguntada: { fecha: string; hora: string; otraFecha: boolean } | null;
+  preguntada: { fecha: string; hora: string; otraFecha: boolean; envio: string | null } | null;
+  /** Lo que falta para citarlo por primera vez (fases, 4-dic-2026); vacío si se puede. */
+  faltan: string[];
 }
 
 /** Lo que muestra el diálogo de Citar: fecha propuesta, mensaje (la pregunta, si se puede preguntar) y cita en pie. */
@@ -78,13 +81,14 @@ export async function datosParaCitar(procesoId: string): Promise<DatosParaCitar>
   const propuesta = await citaPropuesta(new Date(), Boolean(vigente));
   const hoy = new Date().toISOString().slice(0, 10);
   const pregunta = await preguntaDeProceso(procesoId);
-  const [vista, excepciones, ajustes] = await Promise.all([
+  const [vista, excepciones, ajustes, faltan] = await Promise.all([
     pregunta.puedePreguntar ? vistaPregunta(procesoId, propuesta) : vistaCitacion(procesoId, propuesta, vigente ? "cita_reprogramada" : "citacion"),
     leerDisponibilidad(hoy, "2999-12-31"),
     leerAjustesAgenda(),
+    vigente ? Promise.resolve([] as string[]) : faltaParaCitar(procesoId),
   ]);
   const p = pregunta.pendiente;
-  return { propuesta, vista, vigente, excepciones, ajustes, puedePreguntar: pregunta.puedePreguntar, preguntada: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha } : null };
+  return { propuesta, vista, vigente, excepciones, ajustes, puedePreguntar: pregunta.puedePreguntar, preguntada: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha, envio: p.envio } : null, faltan };
 }
 
 /** El mensaje que saldría con otra fecha u hora (al reprogramar, según quién pidió el cambio). */

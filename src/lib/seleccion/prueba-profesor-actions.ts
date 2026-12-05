@@ -7,6 +7,7 @@
  * texto de cada mensaje se devuelve para mostrarlo en el chat de prueba.
  * Quien puede usar el chat de prueba puede probar al profesor sin tener su rol.
  */
+import { faltaParaCitar } from "@/lib/seleccion/servidor";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentPermissions, puedeEditarEn, tienePermiso } from "@/lib/permissions";
 import { ACTOR_SISTEMA, actorUsuario, cambiarEstadoProceso } from "@/lib/contratacion/servidor";
@@ -96,7 +97,9 @@ export interface DatosParaCitarPrueba {
   excepciones: ExcepcionProfesor[];
   ajustes: AjustesAgenda;
   puedePreguntar: boolean;
-  preguntada: { fecha: string; hora: string; otraFecha: boolean } | null;
+  preguntada: { fecha: string; hora: string; otraFecha: boolean; envio: string | null } | null;
+  /** Lo que falta para citarlo por primera vez (fases, 4-dic-2026); vacío si se puede. */
+  faltan: string[];
 }
 
 export async function datosParaCitarPrueba(procesoId: string, ahora?: string | null): Promise<DatosParaCitarPrueba> {
@@ -106,13 +109,14 @@ export async function datosParaCitarPrueba(procesoId: string, ahora?: string | n
   const vigente = (await citasDeProceso(procesoId)).find((c) => c.tipo === "prueba_manejo" && citaVigente(c)) ?? null;
   const propuesta = await citaPropuesta(instante, Boolean(vigente));
   const pregunta = await preguntaDeProceso(procesoId);
-  const [vista, excepciones, ajustes] = await Promise.all([
+  const [vista, excepciones, ajustes, faltan] = await Promise.all([
     pregunta.puedePreguntar ? vistaPregunta(procesoId, propuesta) : vistaCitacion(procesoId, propuesta, vigente ? "cita_reprogramada" : "citacion"),
     leerDisponibilidad(new Date().toISOString().slice(0, 10), "2999-12-31"),
     leerAjustesAgenda(),
+    vigente ? Promise.resolve([] as string[]) : faltaParaCitar(procesoId),
   ]);
   const p = pregunta.pendiente;
-  return { propuesta, vista, vigente, excepciones, ajustes, puedePreguntar: pregunta.puedePreguntar, preguntada: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha } : null };
+  return { propuesta, vista, vigente, excepciones, ajustes, puedePreguntar: pregunta.puedePreguntar, preguntada: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha, envio: p.envio } : null, faltan };
 }
 
 export async function vistaCitacionPrueba(

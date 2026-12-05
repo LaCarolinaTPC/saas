@@ -133,9 +133,9 @@ export function sistemaLaboratorio(frases: FrasesLaboratorio | null | undefined)
 
 /**
  * El resultado y si se registra solo (24-nov-2026). Con la frase acordada
- * exacta, ese. En la fase 1, si no: la frase de apto o una variante (según la
- * IA) es apto; «aplazado» especificado es aplazado; cualquier otro resultado
- * es no apto. Sin resultado (un saludo, «pendiente») no se decide. En la fase
+ * exacta, ese. En la fase 1, si no: la frase de apto o una variante, o lo que
+ * la IA entienda como apto en la respuesta (4-dic-2026), es apto; «aplazado»
+ * especificado es aplazado; cualquier otro resultado es no apto. Sin resultado (un saludo, «pendiente») no se decide. En la fase
  * 2 solo cuentan las frases exactas de no apto y aplazado (la de apto es de la
  * fase 1); lo demás lo confirma una persona.
  */
@@ -158,9 +158,11 @@ export function decidirResultado(
   if (fase !== 1 || !l.resultado) return { resultado: l.resultado, automatico: false };
   if (l.resultado === "aplazado") return { resultado: "aplazado", automatico: true };
   if (l.resultado === "apto" && l.frase) return { resultado: "apto", automatico: true };
-  // Un archivo solo (la radiografía, un informe «normal»): lo que la IA lea como apto
-  // sin la frase no se vuelve no apto solo; lo confirma una persona.
+  // Un archivo solo (la radiografía, un informe «normal»): puede ser un examen suelto y no
+  // el veredicto; lo que la IA lea como apto sin la frase lo confirma una persona.
   if (l.resultado === "apto" && opciones.soloArchivo) return { resultado: "apto", automatico: false };
+  // 4-dic-2026: si la IA entiende de la respuesta que es apto, pasa aunque no use la frase.
+  if (l.resultado === "apto") return { resultado: "apto", automatico: true };
   return { resultado: "no_apto", automatico: true };
 }
 

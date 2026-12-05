@@ -71,6 +71,8 @@ export function CitarDialog({
   }, [onClose, enviando]);
 
   const reprogramar = Boolean(datos?.vigente);
+  // Las fases en orden (4-dic-2026): sin lo anterior listo no se cita por primera vez.
+  const bloqueado = !reprogramar && (datos?.faltan?.length ?? 0) > 0;
   // Solo cuando sale como texto: la plantilla aprobada de Meta no se puede cambiar.
   const editable = vista?.canal === "texto" || vista?.canal === "prueba";
 
@@ -148,7 +150,18 @@ export function CitarDialog({
             <Loader2 className="h-4 w-4 animate-spin" /> Buscando la próxima fecha…
           </p>
         ) : (
-          datos && (
+          datos &&
+          (bloqueado ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <p className="font-semibold">Todavía no se puede citar: falta terminar la fase anterior.</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {datos.faltan!.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+              </ul>
+              <p className="mt-2 text-amber-800">Complételo en la ficha o en Candidatos › Inscribir a mano, y vuelva a citar.</p>
+            </div>
+          ) : (
             <div className="space-y-4">
               {datos.vigente && (
                 <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -187,8 +200,17 @@ export function CitarDialog({
                   <legend className="mb-1 font-medium text-gray-700">¿Ya acordó la fecha con el aspirante?</legend>
                   {datos.preguntada && (
                     <p className="mb-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800">
-                      Ya se le preguntó por el {fechaEnTexto(datos.preguntada.fecha)} a las {horaEnTexto(datos.preguntada.hora)}
-                      {datos.preguntada.otraFecha ? " y dijo que no puede." : " y todavía no responde."}
+                      {datos.preguntada.envio && !["enviado", "prueba"].includes(datos.preguntada.envio) ? (
+                        <>
+                          Se propuso el {fechaEnTexto(datos.preguntada.fecha)} a las {horaEnTexto(datos.preguntada.hora)}, pero la pregunta no salió (quedó como borrador en
+                          Comunicaciones o no hay chat): todavía no se le ha escrito.
+                        </>
+                      ) : (
+                        <>
+                          Ya se le preguntó por el {fechaEnTexto(datos.preguntada.fecha)} a las {horaEnTexto(datos.preguntada.hora)}
+                          {datos.preguntada.otraFecha ? " y dijo que no puede." : " y todavía no responde."}
+                        </>
+                      )}
                     </p>
                   )}
                   <div className="grid grid-cols-2 gap-2">
@@ -275,7 +297,7 @@ export function CitarDialog({
                 )}
               </div>
             </div>
-          )
+          ))
         )}
 
         {error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
@@ -287,7 +309,7 @@ export function CitarDialog({
           <button
             type="button"
             onClick={confirmar}
-            disabled={!datos || enviando || !fecha || !hora || (excepcion ? !excepcion.disponible : false)}
+            disabled={!datos || bloqueado || enviando || !fecha || !hora || (excepcion ? !excepcion.disponible : false)}
             className="flex h-12 items-center justify-center gap-2 rounded-lg bg-[#4F46E5] px-5 text-sm font-semibold text-white hover:bg-[#4338CA] disabled:opacity-50"
           >
             {enviando && <Loader2 className="h-4 w-4 animate-spin" />}

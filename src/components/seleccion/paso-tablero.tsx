@@ -167,13 +167,20 @@ export function PasoTablero({
 
           {paso === "en_examenes" && (
             <>
-              <p className="text-gray-700">
-                {actual === "en_escuela" ? "Terminó la escuela" : "Aprobó la prueba de manejo"}: se le cita a los exámenes de la fase 1
-                {datos.planFase1
-                  ? ` el ${fechaEnTexto(datos.planFase1.fecha)} a las ${horaEnTexto(datos.planFase1.hora)}${datos.planFase1.laboratorio ? ` en ${datos.planFase1.laboratorio}` : ""}`
-                  : ""}
-                , se le envía el mensaje (con la pregunta del banco) y la orden al laboratorio.
-              </p>
+              {datos.planFase1?.fase1Apta ? (
+                <p className="text-gray-700">
+                  {actual === "en_escuela" ? "Terminó la escuela" : "Aprobó la prueba de manejo"}. El laboratorio ya respondió apto en la fase 1: no se le cita otra
+                  vez; sigue a la fase 2 con su cita y su mensaje.
+                </p>
+              ) : (
+                <p className="text-gray-700">
+                  {actual === "en_escuela" ? "Terminó la escuela" : "Aprobó la prueba de manejo"}: se le cita a los exámenes de la fase 1
+                  {datos.planFase1
+                    ? ` el ${fechaEnTexto(datos.planFase1.fecha)} a las ${horaEnTexto(datos.planFase1.hora)}${datos.planFase1.laboratorio ? ` en ${datos.planFase1.laboratorio}` : ""}`
+                    : ""}
+                  , se le envía el mensaje (con la pregunta del banco) y la orden al laboratorio.
+                </p>
+              )}
               <input className={campo} placeholder="Observación (opcional)" value={nota} onChange={(e) => setNota(e.target.value)} />
               <button type="button" className={boton} disabled={ocupado} onClick={() => correr(() => pasarAExamenesDesdeFicha(procesoId, nota), "Citado a exámenes, fase 1.")}>
                 {actual === "en_escuela" ? "Terminó la escuela: pasar a exámenes" : "Aprobó la prueba: pasar a exámenes"}

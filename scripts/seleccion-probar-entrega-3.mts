@@ -266,14 +266,12 @@ try {
   const leidos = await procesarMensajeLaboratorio(conv!.id as string, msj!.id as string);
   const { data: avisos } = await db.from("seleccion_avisos_laboratorio").select("*").eq("wa_mensaje_id", msj!.id);
   const aviso = (avisos ?? [])[0];
-  // Regla de la fase 1 (24-nov-2026): apto solo con la frase acordada («Sí, puede pasar a fase 2»)
-  // o una variante; cualquier otro resultado, como este «APTO» suelto, se registra solo como no apto.
+  // Regla de la fase 1 (4-dic-2026): si la IA entiende que es apto (aunque sin la frase acordada,
+  // como este «APTO» suelto), se registra solo como apto y pasa a la fase 2.
   revisar("queda un aviso, resuelto solo por la regla de la fase 1", leidos === 1 && !!aviso && aviso.estado === "confirmado", { leidos, aviso });
   revisar("asociado al aspirante por la cédula", aviso?.proceso_id === enLab, aviso?.proceso_id);
-  revisar("«APTO» sin la frase acordada: no apto, fase 1", aviso?.resultado_propuesto === "no_apto" && aviso?.fase === 1, { resultado: aviso?.resultado_propuesto, fase: aviso?.fase });
-  revisar("no apto no avanza: sigue en fase 1 (el cierre lo confirma una persona)", (await proceso(enLab)).estado === "en_examenes");
-  const conf = await registrarExamen(enLab, { fase: 1, resultado: "apto", observacion: "Corregido a mano" }, actor);
-  revisar("una persona puede corregirlo a apto y pasa a fase 2", conf.ok && (await proceso(enLab)).estado === "en_examenes_fase2", conf);
+  revisar("«APTO» sin la frase acordada: apto, fase 1", aviso?.resultado_propuesto === "apto" && aviso?.fase === 1, { resultado: aviso?.resultado_propuesto, fase: aviso?.fase });
+  revisar("apto avanza solo a la fase 2", (await proceso(enLab)).estado === "en_examenes_fase2");
   const { data: saludo } = await db.from("wa_mensajes").insert({ conversacion_id: conv!.id, direccion: "entrante", contenido: "Buenos días, ¿a qué hora abren mañana?", timestamp: new Date().toISOString() }).select("id").single();
   revisar("un saludo sin resultados no deja aviso", (await procesarMensajeLaboratorio(conv!.id as string, saludo!.id as string)) === 0);
 

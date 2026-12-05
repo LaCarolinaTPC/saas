@@ -4,7 +4,7 @@ import { usePermisos } from "@/components/permisos/permisos-provider";
 import { confirmar } from "@/components/ui/confirmar";
 import { leerFicha } from "@/lib/lectura-ficha";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { BarChart3, Brain, CalendarClock, ClipboardList, LayoutGrid, List, Users, Trash2, MoreHorizontal, Eye, Briefcase, X, Route, Stethoscope, FlaskConical } from "lucide-react";
+import { BarChart3, Brain, CalendarClock, ClipboardList, LayoutGrid, List, Users, Trash2, MoreHorizontal, Eye, Briefcase, X, Route, Stethoscope, FlaskConical, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { KanbanProcesos } from "@/components/candidatos/kanban-procesos";
 import { AgendaDia } from "@/components/seleccion/agenda-dia";
@@ -124,6 +124,13 @@ export function CandidatosClient({ vacancies, tablero, procesos }: CandidatosCli
       <Button variant={view === "tabla" ? "default" : "ghost"} size="sm" onClick={() => setView("tabla")} className={view === "tabla" ? "bg-[#4F46E5] text-white hover:bg-[#4338CA]" : "text-gray-500"}>
         <List className="h-4 w-4" /> Tabla
       </Button>
+      {/* 4-dic-2026: inscribir a mano con el mismo camino del asistente (RUNT, SIMIT, antecedentes, cita). */}
+      <Link
+        href="/candidatos/inscribir"
+        className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-[#4F46E5] hover:bg-[#EEF2FF]"
+      >
+        <UserPlus className="h-4 w-4" /> Inscribir a mano
+      </Link>
       {/* Página aparte: lee la base en el servidor y su periodo va en la URL. */}
       <Link
         href="/candidatos/indicadores"

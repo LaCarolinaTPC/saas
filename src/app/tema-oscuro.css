@@ -509,13 +509,13 @@
   @media (hover: hover) { :where(.dark) .hover\:bg-white\/60:hover { background-color: color-mix(in oklab, var(--card) 60%, transparent); } }
   @media (hover: hover) { :where(.dark) .hover\:bg-white:hover { background-color: var(--card); } }
   :where(.dark) .bg-white\/80 { background-color: color-mix(in oklab, var(--card) 80%, transparent); }
+  :where(.dark) .bg-white\/60 { background-color: color-mix(in oklab, var(--card) 60%, transparent); }
   :where(.dark) .bg-white\/15 { background-color: color-mix(in oklab, var(--card) 15%, transparent); }
   @media (hover: hover) { :where(.dark) .hover\:bg-white\/25:hover { background-color: color-mix(in oklab, var(--card) 25%, transparent); } }
   :where(.dark) .bg-white\/90 { background-color: color-mix(in oklab, var(--card) 90%, transparent); }
   :where(.dark) .bg-white\/20 { background-color: color-mix(in oklab, var(--card) 20%, transparent); }
   :where(.dark) .file\:bg-white::file-selector-button { background-color: var(--card); }
   :where(.dark) .odd\:bg-white:nth-child(odd) { background-color: var(--card); }
-  :where(.dark) .bg-white\/60 { background-color: color-mix(in oklab, var(--card) 60%, transparent); }
   :where(.dark) .bg-white\/10 { background-color: color-mix(in oklab, var(--card) 10%, transparent); }
   @media (hover: hover) { :where(.dark) .hover\:bg-white\/30:hover { background-color: color-mix(in oklab, var(--card) 30%, transparent); } }
   :where(.dark) .bg-white\/95 { background-color: color-mix(in oklab, var(--card) 95%, transparent); }
