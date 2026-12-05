@@ -18,7 +18,7 @@ import { anularAdjuntoFicha } from "@/app/(dashboard)/candidatos/entrega3-action
 import type { DiaContratacion } from "@/lib/seleccion/dia-contratacion-servidor";
 import type { DocumentoLeidoVista } from "@/lib/seleccion/lectura/revision-servidor";
 import { CLASES, NOMBRE_CLASE, etiquetaCampo } from "@/lib/seleccion/lectura/esquema";
-import { RESULTADOS_PSICO_EXTERNA } from "@/lib/seleccion/dia-contratacion";
+import { RESULTADOS_PSICO_EXTERNA, type ModoPedir } from "@/lib/seleccion/dia-contratacion";
 import { BotonSubir, ListaArchivos, botonPri, botonSec, campo, fechaHora, useAccion, useEntrega3 } from "./seccion-entrega3";
 import { CorreoPsicoFicha } from "./correo-psico-ficha";
 import { leerFicha } from "@/lib/lectura-ficha";
@@ -49,6 +49,14 @@ function useDiaContratacion(procesoId: string, version: number) {
   return { datos, recargar };
 }
 
+/** «Se exige para contratar» u «Opcional», junto al título de cada bloque (5-dic-2026). */
+function MarcaPedir({ modo }: { modo: ModoPedir }) {
+  if (modo === "exigir") return <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">Se exige para contratar</span>;
+  if (modo === "opcional") return <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">Opcional</span>;
+  // Ya no se pide, pero tiene algo registrado de antes: se sigue viendo.
+  return <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">Ya no se pide</span>;
+}
+
 // `abierto` lo pasa el panel; desde que se quitó la cita psicotécnica (24-nov-2026) no se usa aquí.
 export function SeccionDiaContratacion({ procesoId, version, onCambio }: { procesoId: string; abierto: boolean; version: number; /** Se guardó algo (el asistente «Inscribir a mano» vuelve a leer las condiciones). */ onCambio?: () => void }) {
   const { datos, recargar } = useDiaContratacion(procesoId, version);
@@ -72,16 +80,32 @@ export function SeccionDiaContratacion({ procesoId, version, onCambio }: { proce
   const { psicotecnica: ps } = datos;
   const v = ps.vigente;
   const archivosPsico = (e3.datos?.carpeta?.otros ?? []).filter((a) => a.tipo === "psicotecnica");
+  // 5-dic-2026: lo que está en «No pedir» no sale, salvo que ya tenga algo registrado.
+  const { pedir } = datos;
+  const verPsico = pedir.psicotecnica !== "no_pedir" || !!ps.externa || archivosPsico.length > 0;
+  const verEntrevista = pedir.entrevista !== "no_pedir" || !!datos.entrevista.at;
+  const verInduccion = pedir.induccion !== "no_pedir" || !!datos.induccion.at;
+  const exigidas = [pedir.psicotecnica === "exigir" && "la psicotécnica apta", pedir.entrevista === "exigir" && "la entrevista", pedir.induccion === "exigir" && "la inducción"].filter((x): x is string => !!x);
+
+  if (!verPsico && !verEntrevista && !verInduccion) {
+    return <p className="text-sm text-gray-500">Nada por registrar aquí: la psicotécnica, la entrevista y la inducción están en «No pedir» (Candidatos › Selección › Tiempos y reglas › «para contratar»).</p>;
+  }
 
   return (
     <div className="space-y-5">
-      <p className="text-xs text-gray-500">Solo registro: nada de esto cambia la etapa del proceso. La psicotécnica apta es condición para contratar si así está en Tiempos y reglas.</p>
+      <p className="text-xs text-gray-500">
+        {exigidas.length
+          ? `Para contratar se exige ${exigidas.join(", ").replace(/, ([^,]*)$/, " y $1")}. Lo demás es opcional: se puede contratar sin llenarlo.`
+          : "Todo esto es opcional: se puede contratar sin llenarlo."}{" "}
+        Se cambia en Tiempos y reglas.
+      </p>
 
       {/* ── Psicotécnica ── */}
+      {verPsico && (
       <section className="rounded-lg border border-[#F1F5F9] p-3">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h4 className="flex items-center gap-1.5 text-sm font-semibold text-gray-900">
-            <Brain className="h-4 w-4" /> Psicotécnica
+            <Brain className="h-4 w-4" /> Psicotécnica <MarcaPedir modo={pedir.psicotecnica} />
           </h4>
           <span
             className={`rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -161,11 +185,13 @@ export function SeccionDiaContratacion({ procesoId, version, onCambio }: { proce
           {editar && <BotonSubir procesoId={procesoId} tipo="psicotecnica" texto="Subir el PDF del resultado" onSubido={(r) => correr(async () => r, "Archivo subido.", undefined, { refrescarPagina: true })} />}
         </div>
       </section>
+      )}
 
       {/* ── Entrevista ── */}
+      {verEntrevista && (
       <section className="rounded-lg border border-[#F1F5F9] p-3">
         <h4 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-gray-900">
-          <MessagesSquare className="h-4 w-4" /> Entrevista
+          <MessagesSquare className="h-4 w-4" /> Entrevista <MarcaPedir modo={pedir.entrevista} />
         </h4>
         {datos.entrevista.at ? (
           <div className="text-sm text-gray-700">
@@ -206,11 +232,13 @@ export function SeccionDiaContratacion({ procesoId, version, onCambio }: { proce
           <p className="text-sm text-gray-500">Sin registrar.</p>
         )}
       </section>
+      )}
 
       {/* ── Inducción ── */}
+      {verInduccion && (
       <section className="rounded-lg border border-[#F1F5F9] p-3">
         <h4 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-gray-900">
-          <UserCheck className="h-4 w-4" /> Inducción
+          <UserCheck className="h-4 w-4" /> Inducción <MarcaPedir modo={pedir.induccion} />
         </h4>
         {datos.induccion.at ? (
           <div className="text-sm text-gray-700">
@@ -242,6 +270,7 @@ export function SeccionDiaContratacion({ procesoId, version, onCambio }: { proce
           <p className="text-sm text-gray-500">Sin registrar.</p>
         )}
       </section>
+      )}
 
       {mensaje && <p className="text-xs text-gray-600">{mensaje}</p>}
     </div>

@@ -29,6 +29,8 @@ const DONDE: Record<string, { pestana: Pestana; texto: string }> = {
   rutas: { pestana: "citas", texto: "Registrar en Citas y profesor" },
   carpeta: { pestana: "documentos", texto: "Validar en Carpeta" },
   psicotecnica: { pestana: "contratacion", texto: "Registrar en Día de contratación" },
+  entrevista: { pestana: "contratacion", texto: "Registrar en Día de contratación" },
+  induccion: { pestana: "contratacion", texto: "Registrar en Día de contratación" },
 };
 
 export function ModalContratar({

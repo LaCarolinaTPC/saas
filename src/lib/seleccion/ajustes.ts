@@ -4,6 +4,7 @@
  * Humana, para que nada quede sin sentido (por ejemplo, edad mínima mayor que
  * la máxima o una hora mal escrita).
  */
+import { MODOS_PEDIR } from "./dia-contratacion";
 
 export interface AjusteSeleccion {
   clave: string;
@@ -84,6 +85,10 @@ export const OPCIONES_AJUSTE: Record<string, Record<string, string>> = {
   ant_procuraduria_accion: ACCIONES_HALLAZGO,
   ant_contraloria_accion: ACCIONES_HALLAZGO,
   ant_rnmc_accion_exceso: ACCIONES_HALLAZGO,
+  // 5-dic-2026: psicotécnica, entrevista e inducción para contratar.
+  contratar_psicotecnica: MODOS_PEDIR,
+  contratar_entrevista: MODOS_PEDIR,
+  contratar_induccion: MODOS_PEDIR,
   // Entrega 4: con qué modelo se leen los documentos (src/lib/seleccion/lectura).
   lectura_modelo: {
     preciso: "Sonnet 5.5 (más preciso)",
@@ -225,7 +230,7 @@ export function mostrarValor(unidad: string, valor: unknown): string {
   switch (unidad) {
     case "opcion":
       // Las opciones de hoy comparten textos; una clave nueva con otros textos cae en el valor tal cual.
-      return ACCIONES_HALLAZGO[String(valor)] ?? ACCIONES_SIN_RESPUESTA[String(valor)] ?? String(valor);
+      return ACCIONES_HALLAZGO[String(valor)] ?? ACCIONES_SIN_RESPUESTA[String(valor)] ?? (MODOS_PEDIR as Record<string, string>)[String(valor)] ?? String(valor);
     case "si_no":
       return valor === true || valor === "true" ? "Sí" : "No";
     case "horas":

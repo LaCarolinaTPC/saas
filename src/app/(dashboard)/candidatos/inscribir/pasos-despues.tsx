@@ -20,6 +20,7 @@ import { SeccionDiaContratacion } from "@/components/seleccion/seccion-entrega4"
 import type { PasoInscripcion } from "@/lib/seleccion/fases";
 import { contratarFicha } from "../entrega3-actions";
 import { revisarListoDesdeFicha } from "../tablero-actions";
+import { Dato, Segmentos, Tarjeta } from "./partes";
 import { confirmarPasoLaboratorio, decidirPasoNoApto, descartarPasoLaboratorio, enviarPasoExamenes, guardarPasoClase, guardarPasoExamen, guardarPasoPrueba, guardarPasoReconocimiento } from "./actions";
 
 type Correr = (fn: () => Promise<{ ok: boolean; error?: string; mensaje?: string }>, exito?: string) => void;
@@ -91,13 +92,28 @@ export function PasoPrueba({ vista, ocupado, correr }: Props) {
 
   const titulo = <h2 className="text-base font-semibold text-gray-900">5. Prueba de manejo</h2>;
   if (!d) return <div className="space-y-3">{titulo}<Aviso tono="espera">Todavía no: primero la cita a la prueba de manejo (paso 4).</Aviso></div>;
+  const siNo = (v: string | null) => (v ? (SI_NO.find(([x]) => x === v)?.[1] ?? v) : "No se registró");
   const resumen = d.prueba && (
-    <Aviso tono={d.prueba.resultado === "no_continua" ? "mal" : "bien"}>
-      Prueba del {fechaEnTexto(d.prueba.fecha)}: <b>{RESULTADO_PRUEBA[d.prueba.resultado] ?? d.prueba.resultado}</b>
-      {d.prueba.rutaEscrita ? ` · ruta escrita: ${SI_NO.find(([v]) => v === d.prueba?.rutaEscrita)?.[1].toLowerCase()}` : ""}
-      {d.prueba.partesMotor ? ` · partes del motor: ${SI_NO.find(([v]) => v === d.prueba?.partesMotor)?.[1].toLowerCase()}` : ""}
-      {d.prueba.observacion ? `. ${d.prueba.observacion}` : ""}
-    </Aviso>
+    <Tarjeta titulo="Lo registrado de la prueba de manejo" cuando={fechaEnTexto(d.prueba.fecha)} tono={d.prueba.resultado === "no_continua" ? "mal" : d.prueba.resultado === "escuela" ? "espera" : "bien"}>
+      <dl className="grid gap-3 sm:grid-cols-2">
+        <Dato etiqueta="Resultado" ancho>
+          <span className="text-lg first-letter:uppercase">{RESULTADO_PRUEBA[d.prueba.resultado] ?? d.prueba.resultado}</span>
+        </Dato>
+        <Dato etiqueta="Prueba de ruta escrita">{siNo(d.prueba.rutaEscrita)}</Dato>
+        <Dato etiqueta="Partes del motor">{siNo(d.prueba.partesMotor)}</Dato>
+        {d.prueba.observacion && (
+          <Dato etiqueta="Observación" ancho>
+            <span className="font-normal">{d.prueba.observacion}</span>
+          </Dato>
+        )}
+        {d.clase && (
+          <Dato etiqueta={`Última clase de escuela (${fechaEnTexto(d.clase.fecha)})`} ancho>
+            {d.clase.resultado === "listo" ? "Listo para exámenes" : d.clase.resultado === "sigue" ? "Sigue en escuela" : "No continúa"}
+            {d.clase.observacion ? <span className="font-normal"> · {d.clase.observacion}</span> : null}
+          </Dato>
+        )}
+      </dl>
+    </Tarjeta>
   );
 
   // Guardó «aprobó» o «listo»: falta «Listo para exámenes» (cita la fase 1 y envía el mensaje).
@@ -282,7 +298,7 @@ export function RespuestasLaboratorio({ vista, ocupado, correr, fase, puedeConfi
   const pendientes = respuestas.filter((r) => r.estado === "pendiente");
   const archivos = d.archivosExamen.filter((a) => a.fase === fase);
   if (!respuestas.length && !archivos.length && !d.ordenes.length) {
-    return <p className="text-xs text-gray-500">Todavía no ha llegado nada del laboratorio para la fase {fase}.</p>;
+    return <p className="rounded-lg border border-dashed border-[#CBD5E1] px-3 py-3 text-sm text-gray-500">Todavía no ha llegado nada del laboratorio para la fase {fase}. Cuando responda aparece aquí para confirmarlo.</p>;
   }
   const etiquetaResultado = (r: string | null) => (r ? RESULTADO_EXAMEN[r] ?? r.replace(/_/g, " ") : "no dice el resultado");
   return (
@@ -290,18 +306,34 @@ export function RespuestasLaboratorio({ vista, ocupado, correr, fase, puedeConfi
       <p className="flex items-center gap-2 text-sm font-semibold text-gray-900">
         <FlaskConical className="h-4 w-4 text-[#4F46E5]" /> Lo que llegó del laboratorio
       </p>
+      {respuestas.length === 0 && <p className="text-sm text-gray-600">El laboratorio todavía no ha respondido la fase {fase}. Cuando responda aparece aquí para confirmarlo; si ya sabe el resultado, elija «Escribirlo a mano».</p>}
       {pendientes.map((r) => (
-        <div key={r.id} className={`space-y-2 rounded-lg px-3 py-2 text-sm ${r.resultado === "apto" ? "bg-emerald-50 text-emerald-900" : "border border-amber-200 bg-amber-50 text-amber-900"}`}>
-          <p>
-            <b>{r.resultado === "apto" ? "El laboratorio respondió APTO" : `Gestivo leyó: ${etiquetaResultado(r.resultado)}`}</b> · {cuandoTexto(r.cuando)}
-            {r.sinAsignar ? " · trae su cédula (sin asignar todavía)" : ""}
-          </p>
-          {r.texto && <p className="whitespace-pre-line text-xs opacity-90">{r.texto}</p>}
-          {r.archivo && (
-            <a href={r.archivo.url ?? undefined} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium underline">
-              <FileText className="h-3.5 w-3.5" /> {r.archivo.nombre}
-            </a>
-          )}
+        <div key={r.id} className={`space-y-3 rounded-xl border p-4 text-sm ${r.resultado === "apto" ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold text-gray-900">Respuesta del laboratorio por confirmar</p>
+            <span className="text-xs text-gray-500">{cuandoTexto(r.cuando)}</span>
+          </div>
+          <dl className="grid gap-3 sm:grid-cols-2">
+            <Dato etiqueta="Lo que leyó Gestivo">
+              <span className={`text-lg first-letter:uppercase ${r.resultado === "apto" ? "text-emerald-800" : "text-amber-900"}`}>{etiquetaResultado(r.resultado)}</span>
+            </Dato>
+            <Dato etiqueta="Fase">
+              {r.fase ?? fase}
+              {r.sinAsignar ? <span className="font-normal"> · trae su cédula (sin asignar todavía)</span> : null}
+            </Dato>
+            {r.texto && (
+              <Dato etiqueta="Mensaje del laboratorio" ancho>
+                <span className="whitespace-pre-line text-sm font-normal">{r.texto}</span>
+              </Dato>
+            )}
+            {r.archivo && (
+              <Dato etiqueta="Archivo" ancho>
+                <a href={r.archivo.url ?? undefined} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-medium text-[#4F46E5] underline">
+                  <FileText className="h-4 w-4" /> {r.archivo.nombre}
+                </a>
+              </Dato>
+            )}
+          </dl>
           {puedeConfirmar ? (
             <div className="flex flex-wrap gap-2">
               {(r.resultado ? [r.resultado as "apto" | "no_apto" | "aplazado"] : (["apto", "no_apto", "aplazado"] as const)).map((res) => (
@@ -368,11 +400,14 @@ export function PasoExamen({ vista, ocupado, correr, fase }: Props & { fase: 1 |
   const [obs, setObs] = useState("");
   const [causa, setCausa] = useState("");
   const [decision, setDecision] = useState("");
+  // De dónde sale el resultado (5-dic-2026): lo que respondió el laboratorio o escribirlo a mano.
+  const [modo, setModo] = useState<"laboratorio" | "manual">("laboratorio");
   const titulo = <h2 className="text-base font-semibold text-gray-900">{fase === 1 ? "6. Exámenes fase 1" : "7. Exámenes fase 2"}</h2>;
   const ex = d?.examenes.find((e) => e.fase === fase) ?? null;
   const cita = d?.citasExamen.filter((c) => c.tipo === (fase === 1 ? "examen_f1" : "examen_f2")).at(-1) ?? null;
   const pendiente = fase === 1 ? vista.estado === "en_examenes" : vista.estado === "en_examenes_fase2" && ex?.resultado !== "apto";
   const abierto = vista.estado !== "cierre" && vista.estado !== "contratado";
+  const mostrarFormulario = pendiente && ex?.resultado !== "no_apto";
   const antes = fase === 1 ? "falta aprobar la prueba de manejo y «Listo para exámenes» (paso 5)" : "primero la fase 1 apta (paso 6)";
 
   return (
@@ -386,19 +421,47 @@ export function PasoExamen({ vista, ocupado, correr, fase }: Props & { fase: 1 |
         </Aviso>
       )}
       {ex && (
-        <Aviso tono={ex.resultado === "apto" ? "bien" : ex.resultado === "no_apto" || ex.resultado === "desistio" ? "mal" : "espera"}>
-          Resultado: <b>{RESULTADO_EXAMEN[ex.resultado] ?? ex.resultado}</b>
-          {ex.fecha ? ` (${fechaEnTexto(ex.fecha)})` : ""}
-          {ex.observacion ? `. ${ex.observacion}` : ""}
-        </Aviso>
+        <Tarjeta
+          titulo={`Resultado registrado de la fase ${fase}`}
+          cuando={ex.fecha ? fechaEnTexto(ex.fecha) : null}
+          tono={ex.resultado === "apto" ? "bien" : ex.resultado === "no_apto" || ex.resultado === "desistio" ? "mal" : "espera"}
+        >
+          <dl className="grid gap-3 sm:grid-cols-2">
+            <Dato etiqueta="Resultado">
+              <span className="text-lg first-letter:uppercase">{RESULTADO_EXAMEN[ex.resultado] ?? ex.resultado}</span>
+            </Dato>
+            <Dato etiqueta="Laboratorio">{d?.laboratorio ?? "Sin laboratorio"}</Dato>
+            {ex.observacion && (
+              <Dato etiqueta="Observación" ancho>
+                <span className="font-normal">{ex.observacion}</span>
+              </Dato>
+            )}
+          </dl>
+        </Tarjeta>
       )}
-      <RespuestasLaboratorio
-        vista={vista}
-        ocupado={ocupado}
-        correr={correr}
-        fase={fase}
-        puedeConfirmar={abierto && ex?.resultado !== "apto" && ex?.resultado !== "no_apto" && (fase === 1 || vista.estado === "en_examenes_fase2")}
-      />
+      {mostrarFormulario && (
+        <div className="space-y-1">
+          <p className={etiqueta}>¿De dónde sale el resultado?</p>
+          <Segmentos
+            nombre="De dónde sale el resultado"
+            valor={modo}
+            onChange={setModo}
+            opciones={[
+              { id: "laboratorio", texto: "Lo que respondió el laboratorio" },
+              { id: "manual", texto: "Escribirlo a mano" },
+            ]}
+          />
+        </div>
+      )}
+      {(!mostrarFormulario || modo === "laboratorio") && (
+        <RespuestasLaboratorio
+          vista={vista}
+          ocupado={ocupado}
+          correr={correr}
+          fase={fase}
+          puedeConfirmar={abierto && ex?.resultado !== "apto" && ex?.resultado !== "no_apto" && (fase === 1 || vista.estado === "en_examenes_fase2")}
+        />
+      )}
       {ex?.resultado === "no_apto" && abierto && (
         <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3">
           <p className="text-sm font-medium text-red-900">Revisión manual del no apto: ¿sigue o no sigue?</p>
@@ -414,9 +477,9 @@ export function PasoExamen({ vista, ocupado, correr, fase }: Props & { fase: 1 |
         </div>
       )}
       {!pendiente && !ex && <Aviso tono="espera">Todavía no: {antes}.</Aviso>}
-      {pendiente && ex?.resultado !== "no_apto" && (
+      {mostrarFormulario && modo === "manual" && (
         <div className="space-y-3">
-          <p className={etiqueta}>O escríbalo a mano (lo que respondió el laboratorio)</p>
+          <p className={etiqueta}>Resultado que dio el laboratorio</p>
           <Opciones
             valor={resultado}
             onChange={setResultado}
@@ -478,18 +541,35 @@ export function PasoReconocimiento({ vista, ocupado, correr }: Props) {
     <div className="space-y-3">
       <h2 className="text-base font-semibold text-gray-900">8. Reconocimiento de ruta</h2>
       {d && d.salidas.length > 0 && (
-        <ul className="space-y-1 text-sm">
-          {d.salidas.map((s, i) => (
-            <li key={`${s.ruta}-${i}`} className="flex items-center gap-2">
-              {s.resultado === "aprendida" ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : s.resultado === "repetir" ? <CircleDashed className="h-4 w-4 text-amber-600" /> : <XCircle className="h-4 w-4 text-red-600" />}
-              <span className="font-medium text-gray-900">{s.ruta}</span>
-              <span className="text-gray-500">
-                · {s.resultado === "aprendida" ? "aprendida" : s.resultado === "repetir" ? "repetir" : "no continúa"} · {fechaEnTexto(s.fecha)}
-                {s.observacion ? ` · ${s.observacion}` : ""}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <Tarjeta titulo="Salidas registradas" origen={`${d.salidas.filter((x) => x.resultado === "aprendida").length} aprendidas`}>
+          <div className="overflow-hidden rounded-lg border border-[#E2E8F0] bg-white">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 text-left text-xs text-gray-500">
+                <tr>
+                  <th className="px-3 py-2">Ruta</th>
+                  <th className="px-3 py-2">Resultado</th>
+                  <th className="px-3 py-2">Día</th>
+                  <th className="px-3 py-2">Observación</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.salidas.map((s, i) => (
+                  <tr key={`${s.ruta}-${i}`} className="border-t border-[#F1F5F9]">
+                    <td className="px-3 py-2 text-base font-semibold text-gray-900">{s.ruta}</td>
+                    <td className={`px-3 py-2 font-medium ${s.resultado === "aprendida" ? "text-emerald-700" : s.resultado === "repetir" ? "text-amber-700" : "text-red-700"}`}>
+                      <span className="inline-flex items-center gap-1">
+                        {s.resultado === "aprendida" ? <CheckCircle2 className="h-4 w-4" /> : s.resultado === "repetir" ? <CircleDashed className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
+                        {s.resultado === "aprendida" ? "Aprendida" : s.resultado === "repetir" ? "Debe repetirla" : "No continúa"}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-gray-800">{fechaEnTexto(s.fecha)}</td>
+                    <td className="px-3 py-2 text-gray-600">{s.observacion ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Tarjeta>
       )}
       {!puede ? (
         <Aviso tono="espera">{d?.salidas.length ? "El reconocimiento ya no está pendiente." : "Todavía no: el reconocimiento de ruta empieza con la fase 2 de exámenes."}</Aviso>
@@ -595,6 +675,8 @@ function dondeSeCompleta(id: string, estado: string): { paso?: PasoInscripcion; 
   if (id === "rutas") return { paso: "reconocimiento", texto: "Ir al paso 8" };
   if (id === "carpeta") return { texto: "Abajo: Carpeta" };
   if (id === "psicotecnica") return { texto: "Abajo: Psicotécnica" };
+  if (id === "entrevista") return { texto: "Abajo: Entrevista" };
+  if (id === "induccion") return { texto: "Abajo: Inducción" };
   if (id === "aprobacion") return { texto: "Abajo: visto bueno" };
   return null;
 }
@@ -696,7 +778,7 @@ export function PasoContratacion({
         <SeccionCarpeta procesoId={vista.id} version={version} onCambio={cambio} />
       </Desplegable>
 
-      <Desplegable titulo="Psicotécnica, entrevista e inducción" abierto={falta("psicotecnica")}>
+      <Desplegable titulo="Psicotécnica, entrevista e inducción" abierto={falta("psicotecnica") || falta("entrevista") || falta("induccion")}>
         <SeccionDiaContratacion procesoId={vista.id} abierto version={version} onCambio={cambio} />
       </Desplegable>
 

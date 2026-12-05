@@ -20,6 +20,7 @@ import { CITAR_REAL } from "@/components/seleccion/acciones-reales";
 import { CitarDialog } from "@/components/seleccion/citar-dialog";
 import { textoCitado } from "@/components/seleccion/profesor-tipos";
 import { PasoContratacion, PasoExamen, PasoPrueba, PasoReconocimiento } from "./pasos-despues";
+import { Dato, Segmentos } from "./partes";
 import {
   buscarInscripciones,
   cerrarProcesoInscripcion,
@@ -70,47 +71,85 @@ function Veredicto({ color, motivo, titulo }: { color: Color | null | undefined;
   );
 }
 
-function origenFuente(v: VistaInscripcion["fuentes"][keyof VistaInscripcion["fuentes"]]) {
-  if (v.estado === "sin_consultar") return "Sin consultar todavía.";
-  const quien = v.proveedor === "manual" ? "revisado a mano" : v.proveedor === "simulado" ? "Croma simulado" : v.proveedor === "croma" ? "Croma" : v.proveedor ?? "";
-  if (v.estado === "pendiente") return "Croma está consultando: el resultado llega solo (use «Actualizar»).";
-  if (v.estado === "error") return `No respondió (${quien}): ${v.error ?? "error"}.`;
-  return `Respondió · ${quien}.`;
+/** Con qué se empieza en cada fuente: Croma si está activo; si no, a mano. */
+const modoInicial = (entorno: EntornoInscripcion): ModoFuente => (entorno.croma === "activo" ? "croma" : "manual");
+
+/**
+ * Cómo se obtiene el resultado de una fuente (5-dic-2026): se elige primero —consultar
+ * en Croma, escribir lo revisado a mano o, en el servidor de pruebas, simular— y solo
+ * se muestran los campos del modo elegido: con Croma no hay nada que escribir.
+ */
+function SelectorModo({ entorno, modo, onModo }: { entorno: EntornoInscripcion; modo: ModoFuente; onModo: (m: ModoFuente) => void }) {
+  const opciones: { id: ModoFuente; texto: string }[] = [
+    ...(entorno.croma === "activo" ? [{ id: "croma" as const, texto: "Consultar en Croma" }] : []),
+    { id: "manual", texto: "Escribir lo que revisé" },
+    ...(entorno.desarrollo ? [{ id: "simular" as const, texto: "Simular (pruebas)" }] : []),
+  ];
+  return (
+    <div className="space-y-1">
+      <Segmentos nombre="Cómo obtener el resultado" valor={modo} onChange={onModo} opciones={opciones} />
+      {entorno.croma !== "activo" && <p className="text-xs text-gray-500">Croma está {entorno.croma === "pausado" ? "en pausa" : "sin configurar"}: escriba lo que revisó en el portal oficial.</p>}
+    </div>
+  );
 }
 
-/** Cómo obtener el resultado de una fuente: a mano, Croma o (pruebas) simulado. */
-function BotonesFuente({
+/** El botón del modo elegido, con lo que hace. */
+function BotonModo({
   entorno,
+  modo,
   ocupado,
-  onModo,
-  textoManual = "Lo revisé a mano: guardar",
+  onEjecutar,
+  textoManual = "Guardar lo que revisé",
+  queConsulta,
 }: {
   entorno: EntornoInscripcion;
+  modo: ModoFuente;
   ocupado: boolean;
-  onModo: (m: ModoFuente) => void;
+  onEjecutar: () => void;
   textoManual?: string;
+  /** Con qué datos consulta Croma (se muestra en vez de los campos). */
+  queConsulta: string;
 }) {
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={primario} disabled={ocupado} onClick={() => onModo("manual")}>
-          {textoManual}
-        </button>
-        {entorno.desarrollo && (
-          <button type="button" className={secundario} disabled={ocupado} onClick={() => onModo("simular")} title="Pasa estos valores como si los hubiera respondido Croma. No gasta consultas.">
-            Simular Croma con estos valores
-          </button>
-        )}
-        {entorno.croma === "activo" && (
-          <button type="button" className={secundario} disabled={ocupado} onClick={() => onModo("croma")} title={entorno.desarrollo ? "Consulta real a Croma: gasta créditos también en el servidor de pruebas." : undefined}>
-            Consultar en Croma
-          </button>
-        )}
+      {modo === "croma" && <p className="rounded-lg bg-[#EEF2FF] px-3 py-2 text-sm text-[#3730A3]">{queConsulta} No hay que escribir nada: el resultado aparece abajo.</p>}
+      <button type="button" className={primario} disabled={ocupado} onClick={onEjecutar}>
+        {ocupado && <Loader2 className="h-4 w-4 animate-spin" />}
+        {modo === "croma" ? "Consultar en Croma" : modo === "simular" ? "Simular Croma con estos valores" : textoManual}
+      </button>
+      {modo === "croma" && entorno.desarrollo && <p className="text-xs text-gray-500">Servidor de pruebas: esta consulta es real y gasta créditos. «Simular (pruebas)» no gasta.</p>}
+      {modo === "simular" && <p className="text-xs text-gray-500">Pasa estos valores como si los hubiera respondido Croma. No gasta consultas.</p>}
+    </div>
+  );
+}
+
+/** Lo que dicen las reglas de una fuente con anotación, en palabras. */
+const ACCION_ANTECEDENTE: Record<string, string> = {
+  tolera: "Las reglas lo toleran: no detiene el proceso.",
+  revision: "Lo revisa Gestión Humana antes de seguir.",
+  descarta: "Las reglas no lo dejan seguir.",
+};
+const cuandoEnTexto = (iso: string | null) => (iso ? new Date(iso).toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "medium", timeStyle: "short" }) : null);
+const NOMBRE_PROVEEDOR: Record<string, string> = { manual: "Revisado a mano", simulado: "Croma simulado", croma: "Croma" };
+
+/** Lo que se recibió de una fuente, a la vista: de dónde vino, cuándo, y todos sus datos. */
+function Recibido({ fuente, children }: { fuente: VistaInscripcion["fuentes"][keyof VistaInscripcion["fuentes"]]; children?: React.ReactNode }) {
+  if (fuente.estado === "sin_consultar" && !children) return <p className="rounded-lg border border-dashed border-[#CBD5E1] px-3 py-3 text-sm text-gray-500">Sin consultar todavía.</p>;
+  const estilo = fuente.estado === "error" ? "border-red-200 bg-red-50" : fuente.estado === "pendiente" ? "border-amber-200 bg-amber-50" : "border-[#C7D2FE] bg-[#F5F7FF]";
+  return (
+    <div className={`space-y-3 rounded-xl border p-4 ${estilo}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-sm font-semibold text-gray-900">Lo que se recibió</p>
+        {fuente.proveedor && <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-[#4338CA] ring-1 ring-[#C7D2FE]">{NOMBRE_PROVEEDOR[fuente.proveedor] ?? fuente.proveedor}</span>}
+        {fuente.cuando && <span className="text-xs text-gray-500">{cuandoEnTexto(fuente.cuando)}</span>}
       </div>
-      {entorno.desarrollo && entorno.croma === "activo" && (
-        <p className="text-xs text-gray-500">Servidor de pruebas: «Consultar en Croma» hace la consulta real y gasta créditos; «Simular» no.</p>
+      {fuente.estado === "pendiente" && (
+        <p className="flex items-center gap-2 text-sm text-amber-900">
+          <Loader2 className="h-4 w-4 animate-spin" /> Croma está consultando: el resultado llega solo (use «Actualizar»).
+        </p>
       )}
-      {entorno.croma !== "activo" && <p className="text-xs text-gray-500">Croma está {entorno.croma === "pausado" ? "en pausa" : "sin configurar"}: escriba lo que revisó en el portal oficial.</p>}
+      {fuente.estado === "error" && <p className="text-sm text-red-800">No respondió: {fuente.error ?? "error"}. Vuelva a consultar o escriba lo que revisó a mano.</p>}
+      {children}
     </div>
   );
 }
@@ -458,6 +497,7 @@ function PasoDatos({ vista, entorno, vacantes, ocupado, correr }: { vista: Vista
   const [activa, setActiva] = useState(cat0 ? cat0.activa : true);
   const [restricciones, setRestricciones] = useState((vista?.runt?.restricciones ?? []).join(", "));
   const [noAparece, setNoAparece] = useState(false);
+  const [modoRunt, setModoRunt] = useState<ModoFuente>(modoInicial(entorno));
   const lic = vista?.preseleccion?.licencia;
 
   return (
@@ -526,56 +566,101 @@ function PasoDatos({ vista, entorno, vacantes, ocupado, correr }: { vista: Vista
       {vista && (
         <div className="space-y-3 border-t border-[#F1F5F9] pt-5">
           <h3 className="text-base font-semibold text-gray-900">Licencia de conducción (RUNT)</h3>
-          <p className="text-xs text-gray-500">{origenFuente(vista.fuentes.runt)}</p>
-          {vista.runt && (
-            <div className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">
-              {vista.runt.registrado === false
-                ? "No aparece en el RUNT."
-                : vista.runt.categorias.length
-                  ? vista.runt.categorias.map((c) => `${c.categoria}${c.vence ? `, vence el ${fechaEnTexto(c.vence)}` : ""}${c.activa ? "" : " (inactiva)"}`).join(" · ")
-                  : "Sin licencias."}
-              {vista.runt.nombre && <span className="block text-xs text-gray-500">A nombre de {vista.runt.nombre}</span>}
-            </div>
-          )}
-          {(vista.runt || vista.licencia) && <Veredicto titulo="Licencia" color={lic?.color as Color} motivo={lic?.motivo} />}
-          <div className="grid gap-3 sm:grid-cols-4">
-            <label className={etiqueta}>
-              Categoría(s)
-              <input className={campo} value={categorias} onChange={(e) => setCategorias(e.target.value.toUpperCase())} placeholder={entorno.reglas.licencias.join(", ")} disabled={noAparece} />
-            </label>
-            <label className={etiqueta}>
-              Vence
-              <input type="date" className={campo} value={vence} onChange={(e) => setVence(e.target.value)} disabled={noAparece} />
-            </label>
-            <label className={etiqueta}>
-              Restricciones
-              <input className={campo} value={restricciones} onChange={(e) => setRestricciones(e.target.value)} placeholder="Ej.: con lentes" disabled={noAparece} />
-            </label>
-            <div className="space-y-1 pt-6 text-sm text-gray-700">
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={activa} onChange={(e) => setActiva(e.target.checked)} disabled={noAparece} /> Activa
-              </label>
-              {entorno.desarrollo && (
-                <label className="flex items-center gap-2" title="Solo para simular Croma">
-                  <input type="checkbox" checked={noAparece} onChange={(e) => setNoAparece(e.target.checked)} /> No aparece
-                </label>
-              )}
-            </div>
-          </div>
           <p className="text-xs text-gray-500">
             Se piden {entorno.reglas.licencias.join(" o ")}
             {entorno.reglas.licenciaVigenciaMinimaMeses > 0 ? `, con al menos ${entorno.reglas.licenciaVigenciaMinimaMeses} meses de vigencia` : ", vigente"}.
           </p>
-          <BotonesFuente
+          <SelectorModo entorno={entorno} modo={modoRunt} onModo={setModoRunt} />
+          {modoRunt !== "croma" && (
+            <div className="grid gap-3 sm:grid-cols-4">
+              <label className={etiqueta}>
+                Categoría(s)
+                <input className={campo} value={categorias} onChange={(e) => setCategorias(e.target.value.toUpperCase())} placeholder={entorno.reglas.licencias.join(", ")} disabled={noAparece} />
+              </label>
+              <label className={etiqueta}>
+                Vence
+                <input type="date" className={campo} value={vence} onChange={(e) => setVence(e.target.value)} disabled={noAparece} />
+              </label>
+              <label className={etiqueta}>
+                Restricciones
+                <input className={campo} value={restricciones} onChange={(e) => setRestricciones(e.target.value)} placeholder="Ej.: con lentes" disabled={noAparece} />
+              </label>
+              <div className="space-y-1 pt-6 text-sm text-gray-700">
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={activa} onChange={(e) => setActiva(e.target.checked)} disabled={noAparece} /> Activa
+                </label>
+                {modoRunt === "simular" && (
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={noAparece} onChange={(e) => setNoAparece(e.target.checked)} /> No aparece en el RUNT
+                  </label>
+                )}
+              </div>
+            </div>
+          )}
+          <BotonModo
             entorno={entorno}
+            modo={modoRunt}
             ocupado={ocupado}
-            onModo={(m) =>
+            queConsulta={`Croma consulta el RUNT con la cédula ${vista.cedula} y el primer apellido ${vista.primerApellido ?? "(falta)"}.`}
+            onEjecutar={() =>
               correr(
-                () => guardarResultadoRunt(vista.id, m, m === "croma" ? null : { categorias, vence: vence || null, activa, restricciones: restricciones || null, noAparece, nota: null }),
-                m === "croma" ? "RUNT consultado." : "RUNT guardado."
+                () =>
+                  guardarResultadoRunt(
+                    vista.id,
+                    modoRunt,
+                    modoRunt === "croma" ? null : { categorias, vence: vence || null, activa, restricciones: restricciones || null, noAparece: modoRunt === "simular" && noAparece, nota: null }
+                  ),
+                modoRunt === "croma" ? "RUNT consultado." : "RUNT guardado."
               )
             }
           />
+
+          <Recibido fuente={vista.fuentes.runt}>
+            {vista.runt &&
+              (vista.runt.registrado === false ? (
+                <p className="text-base font-semibold text-gray-900">No aparece en el RUNT con esa cédula y ese apellido.</p>
+              ) : (
+                <>
+                  <dl className="grid gap-3 sm:grid-cols-2">
+                    <Dato etiqueta="Nombre según el RUNT" ancho>
+                      {vista.runt.nombre ?? "No lo trae"}
+                    </Dato>
+                    <Dato etiqueta="Cédula consultada">{vista.runt.cedula ?? vista.cedula}</Dato>
+                    <Dato etiqueta="Restricciones">{vista.runt.restricciones?.length ? vista.runt.restricciones.join(" · ") : "Ninguna"}</Dato>
+                  </dl>
+                  {vista.runt.categorias.length ? (
+                    <div className="overflow-hidden rounded-lg border border-[#E2E8F0] bg-white">
+                      <table className="w-full text-sm">
+                        <thead className="bg-gray-50 text-left text-xs text-gray-500">
+                          <tr>
+                            <th className="px-3 py-2">Categoría</th>
+                            <th className="px-3 py-2">Vence</th>
+                            <th className="px-3 py-2">Estado</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {vista.runt.categorias.map((c, i) => (
+                            <tr key={`${c.categoria}-${i}`} className="border-t border-[#F1F5F9]">
+                              <td className="px-3 py-2 text-base font-semibold text-gray-900">{c.categoria}</td>
+                              <td className="px-3 py-2 text-gray-800">{c.vence ? fechaEnTexto(c.vence) : "Sin fecha"}</td>
+                              <td className={`px-3 py-2 font-medium ${c.activa ? "text-emerald-700" : "text-red-700"}`}>{c.activa ? "Activa" : "Inactiva"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="text-base font-semibold text-gray-900">No tiene licencias de conducción.</p>
+                  )}
+                  {vista.runt.nombreNoCoincide && (
+                    <p className="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900">
+                      El nombre del RUNT no coincide con el del registro civil{vista.runt.nombreRegistro ? ` (${vista.runt.nombreRegistro})` : ""}: la licencia se revisa a mano.
+                    </p>
+                  )}
+                </>
+              ))}
+          </Recibido>
+          {(vista.runt || vista.licencia) && <Veredicto titulo="Licencia" color={lic?.color as Color} motivo={lic?.motivo} />}
         </div>
       )}
     </div>
@@ -593,6 +678,7 @@ function PasoRequisitos({ vista, entorno, ocupado, correr }: { vista: VistaInscr
   const [experiencia, setExperiencia] = useState(vista.experienciaMeses != null ? String(vista.experienciaMeses) : "");
   const [hojaVida, setHojaVida] = useState(vista.hojaVida);
   const [simit, setSimit] = useState(vista.simitValor != null && vista.simit ? String(vista.simitValor) : "");
+  const [modoSimit, setModoSimit] = useState<ModoFuente>(modoInicial(entorno));
   const pre = vista.preseleccion;
   const ciudadFinal = ciudad === "__otra" ? otra.trim() : ciudad;
   const fuera = ciudad === "__otra";
@@ -671,17 +757,36 @@ function PasoRequisitos({ vista, entorno, ocupado, correr }: { vista: VistaInscr
 
       <div className="space-y-3 border-t border-[#F1F5F9] pt-5">
         <h3 className="text-base font-semibold text-gray-900">SIMIT (multas de tránsito)</h3>
-        <p className="text-xs text-gray-500">{origenFuente(vista.fuentes.simit)}</p>
-        <label className={`${etiqueta} max-w-xs`}>
-          Valor en multas (pesos)
-          <input className={campo} inputMode="numeric" value={simit} onChange={(e) => setSimit(e.target.value.replace(/\D/g, ""))} placeholder="0 si no tiene" />
-          <span className="text-xs font-normal text-gray-500">Tope: {pesos(entorno.reglas.simitTope)}.</span>
-        </label>
-        <BotonesFuente
+        <p className="text-xs text-gray-500">Tope: {pesos(entorno.reglas.simitTope)}.</p>
+        <SelectorModo entorno={entorno} modo={modoSimit} onModo={setModoSimit} />
+        {modoSimit !== "croma" && (
+          <label className={`${etiqueta} max-w-xs`}>
+            Valor en multas (pesos)
+            <input className={campo} inputMode="numeric" value={simit} onChange={(e) => setSimit(e.target.value.replace(/\D/g, ""))} placeholder="0 si no tiene" />
+          </label>
+        )}
+        <BotonModo
           entorno={entorno}
+          modo={modoSimit}
           ocupado={ocupado}
-          onModo={(m) => correr(() => guardarResultadoSimit(vista.id, m, m === "croma" ? null : simit === "" ? null : Number(simit), null), m === "croma" ? "SIMIT consultado." : "SIMIT guardado.")}
+          queConsulta={`Croma consulta el SIMIT con la cédula ${vista.cedula}.`}
+          onEjecutar={() =>
+            correr(
+              () => guardarResultadoSimit(vista.id, modoSimit, modoSimit === "croma" ? null : simit === "" ? null : Number(simit), null),
+              modoSimit === "croma" ? "SIMIT consultado." : "SIMIT guardado."
+            )
+          }
         />
+        <Recibido fuente={vista.fuentes.simit}>
+          {vista.simit && (
+            <dl className="grid gap-3 sm:grid-cols-2">
+              <Dato etiqueta="Valor en multas">
+                <span className={`text-2xl ${(vista.simitValor ?? 0) > entorno.reglas.simitTope ? "text-red-700" : (vista.simitValor ?? 0) > 0 ? "text-amber-700" : "text-emerald-700"}`}>{pesos(vista.simitValor ?? 0)}</span>
+              </Dato>
+              <Dato etiqueta="Estado">{({ ok: "Sin multas", deuda: "Con multas", acuerdo_pago: "Con acuerdo de pago", pendiente: "Sin verificar" } as Record<string, string>)[vista.simit] ?? vista.simit}</Dato>
+            </dl>
+          )}
+        </Recibido>
       </div>
 
       <div className="space-y-2 border-t border-[#F1F5F9] pt-5">
@@ -725,6 +830,7 @@ function PasoAntecedentes({
   const [notas, setNotas] = useState<Record<FuenteAnt, string>>({ policia: "", procuraduria: "", contraloria: "", rnmc: "" });
   const [medidas, setMedidas] = useState("1");
   const [justificacion, setJustificacion] = useState("");
+  const [modoAnt, setModoAnt] = useState<ModoFuente>(modoInicial(entorno));
   const ant = vista.antecedentes;
   const color: Color | null = ant ? (ant.permite ? "verde" : ant.veredicto === "pendiente" ? "pendiente" : ant.decision === "rechazado" || ant.veredicto === "descarta" ? "rojo" : "pendiente") : null;
   const motivo = ant
@@ -774,50 +880,70 @@ function PasoAntecedentes({
         </button>
       </form>
 
-      <div className="overflow-hidden rounded-lg border border-[#F1F5F9]">
-        <table className="w-full text-sm">
-          <thead className="bg-gray-50 text-left text-xs text-gray-500">
-            <tr>
-              <th className="px-3 py-2">Fuente</th>
-              <th className="px-3 py-2">Ahora</th>
-              <th className="px-3 py-2">Resultado que escribe</th>
-            </tr>
-          </thead>
-          <tbody>
-            {FUENTES_ANT.map((f) => {
-              const ev = ant?.fuentes.find((x) => x.fuente === f.id);
-              return (
-                <tr key={f.id} className="border-t border-[#F1F5F9] align-top">
-                  <td className="px-3 py-2 font-medium text-gray-900">{f.nombre}</td>
-                  <td className="px-3 py-2 text-gray-700">
-                    <span className="block">{ev ? (ev.estado === "limpio" ? "Sin anotaciones" : ev.estado === "hallazgo" ? "Con anotación" : ev.estado === "sin_consultar" ? "Sin consultar" : ev.estado) : "Sin consultar"}</span>
-                    {ev?.motivo && <span className="block text-xs text-gray-500">{ev.motivo}</span>}
-                    <span className="block text-xs text-gray-400">{origenFuente(vista.fuentes[f.id])}</span>
-                  </td>
-                  <td className="px-3 py-2">
-                    <select className={campo} value={resultados[f.id]} onChange={(e) => setResultados((r) => ({ ...r, [f.id]: e.target.value as "" }))}>
-                      <option value="">—</option>
-                      <option value="limpio">Sin anotaciones</option>
-                      <option value="hallazgo">Con anotación</option>
-                      {entorno.desarrollo && <option value="error">No responde (solo simular)</option>}
-                    </select>
-                    {resultados[f.id] === "hallazgo" && (
-                      <input className={`${campo} mt-1`} value={notas[f.id]} onChange={(e) => setNotas((n) => ({ ...n, [f.id]: e.target.value }))} placeholder="Qué encontró (obligatorio a mano)" />
-                    )}
-                    {f.id === "rnmc" && resultados.rnmc === "hallazgo" && entorno.desarrollo && (
-                      <label className="mt-1 flex items-center gap-2 text-xs text-gray-500">
-                        Medidas (simular):
-                        <input className="h-8 w-16 rounded border border-[#E2E8F0] px-2" inputMode="numeric" value={medidas} onChange={(e) => setMedidas(e.target.value.replace(/\D/g, ""))} />
-                      </label>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <SelectorModo entorno={entorno} modo={modoAnt} onModo={setModoAnt} />
+      {modoAnt !== "croma" && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {FUENTES_ANT.map((f) => (
+            <label key={f.id} className={etiqueta}>
+              {f.nombre}
+              <select className={campo} value={resultados[f.id]} onChange={(e) => setResultados((r) => ({ ...r, [f.id]: e.target.value as "" }))}>
+                <option value="">— (no la revisé)</option>
+                <option value="limpio">Sin anotaciones</option>
+                <option value="hallazgo">Con anotación</option>
+                {modoAnt === "simular" && <option value="error">No responde</option>}
+              </select>
+              {resultados[f.id] === "hallazgo" && modoAnt === "manual" && (
+                <input className={`${campo} mt-1`} value={notas[f.id]} onChange={(e) => setNotas((n) => ({ ...n, [f.id]: e.target.value }))} placeholder="Qué encontró (obligatorio)" />
+              )}
+              {f.id === "rnmc" && resultados.rnmc === "hallazgo" && modoAnt === "simular" && (
+                <span className="mt-1 flex items-center gap-2 text-xs font-normal text-gray-500">
+                  Medidas:
+                  <input className="h-8 w-16 rounded border border-[#E2E8F0] px-2" inputMode="numeric" value={medidas} onChange={(e) => setMedidas(e.target.value.replace(/\D/g, ""))} />
+                </span>
+              )}
+            </label>
+          ))}
+        </div>
+      )}
+      <BotonModo
+        entorno={entorno}
+        modo={modoAnt}
+        ocupado={ocupado || vista.estado !== "antecedentes"}
+        queConsulta={`Croma consulta Policía, Procuraduría, Contraloría y RNMC con la cédula ${vista.cedula}.`}
+        textoManual="Guardar las que marqué"
+        onEjecutar={() => guardar(modoAnt)}
+      />
+
+      <div className="space-y-2">
+        <p className="text-sm font-semibold text-gray-900">Lo que se recibió de cada fuente</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {FUENTES_ANT.map((f) => {
+            const ev = ant?.fuentes.find((x) => x.fuente === f.id);
+            const fuente = vista.fuentes[f.id];
+            const estado = ev?.estado ?? "sin_consultar";
+            const limpio = estado === "limpio";
+            const hallazgo = estado === "hallazgo";
+            const tolerado = hallazgo && ev?.accion === "tolera";
+            const estilo = tolerado ? "border-amber-200 bg-amber-50" : hallazgo ? "border-red-200 bg-red-50" : limpio ? "border-emerald-200 bg-emerald-50" : fuente.estado === "error" ? "border-red-200 bg-red-50" : fuente.estado === "pendiente" ? "border-amber-200 bg-amber-50" : "border-dashed border-[#CBD5E1] bg-white";
+            return (
+              <div key={f.id} className={`space-y-1.5 rounded-xl border p-3 ${estilo}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-gray-900">{f.nombre}</p>
+                  {fuente.proveedor && <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-gray-600 ring-1 ring-[#E2E8F0]">{NOMBRE_PROVEEDOR[fuente.proveedor] ?? fuente.proveedor}</span>}
+                </div>
+                <p className={`text-base font-semibold ${tolerado ? "text-amber-800" : hallazgo ? "text-red-800" : limpio ? "text-emerald-800" : "text-gray-600"}`}>
+                  {limpio ? "Sin anotaciones" : hallazgo ? "Con anotación" : fuente.estado === "pendiente" ? "Croma está consultando…" : fuente.estado === "error" ? "No respondió" : estado === "sin_consultar" ? "Sin consultar" : estado}
+                </p>
+                {ev?.detalle && <p className="whitespace-pre-wrap text-sm text-gray-800">{ev.detalle}</p>}
+                {ev?.motivo && <p className="text-sm text-gray-700">{ev.motivo}</p>}
+                {ev?.accion && <p className="text-sm font-medium text-gray-900">{ACCION_ANTECEDENTE[ev.accion] ?? ev.accion}</p>}
+                {fuente.estado === "error" && <p className="text-sm text-red-800">{fuente.error ?? "Error"}: vuelva a consultar o revísela a mano.</p>}
+                {fuente.cuando && <p className="text-xs text-gray-500">{cuandoEnTexto(fuente.cuando)}</p>}
+              </div>
+            );
+          })}
+        </div>
       </div>
-      <BotonesFuente entorno={entorno} ocupado={ocupado || vista.estado !== "antecedentes"} onModo={guardar} textoManual="Lo revisé a mano: guardar las marcadas" />
       {!["pendiente", "antecedentes", "cierre"].includes(vista.estado) && (
         <p className="text-xs text-gray-500">
           Los antecedentes ya quedaron registrados y el proceso siguió adelante. Para corregir una fuente, ábrala en la ficha (pestaña «Antecedentes»), donde queda en el historial.

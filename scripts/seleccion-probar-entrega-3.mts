@@ -210,9 +210,11 @@ try {
 
   // ───────────────────────────────────────────────────────────────────────
   titulo("4. Condiciones para contratar");
-  const { data: aj } = await db.from("seleccion_ajustes").select("clave, valor").in("clave", ["contratar_exige_condiciones", "contratar_exige_psicotecnica", "rutas_minimas"]);
+  const { data: aj } = await db.from("seleccion_ajustes").select("clave, valor").in("clave", ["contratar_exige_condiciones", "contratar_exige_psicotecnica", "contratar_psicotecnica", "rutas_minimas"]);
   console.log(`  (ajustes: ${(aj ?? []).map((a) => `${a.clave}=${JSON.stringify(a.valor)}`).join(", ")})`);
-  const conPsico = (aj ?? []).find((a) => a.clave === "contratar_exige_psicotecnica")?.valor === true;
+  // 5-dic-2026: el sí/no pasó a tres opciones; el viejo vale si falta el nuevo.
+  const modoPsico = (aj ?? []).find((a) => a.clave === "contratar_psicotecnica")?.valor;
+  const conPsico = modoPsico ? modoPsico === "exigir" : (aj ?? []).find((a) => a.clave === "contratar_exige_psicotecnica")?.valor === true;
   // Antecedentes (23-nov-2026): sin resolver, o con un hallazgo sin decidir, frenan la contratación.
   const antecedentesCumple = async () => (await condicionesDeProceso(ex)).condiciones.find((x) => x.id === "antecedentes")?.cumple;
   revisar("sin antecedentes consultados: frenan la contratación", (await antecedentesCumple()) === false);

@@ -133,7 +133,7 @@ const informeDisc = (cedula: string, pct: number) =>
   pdf(["Datos del Candidato", "Nombre: Prueba Completa", `Identificacion: ${cedula}`, "Fecha: 22-11-2026 09:45:01", "AJUSTE DEL CANDIDATO AL PERFIL:", `0% 100% ${pct}%`, "0% a 50% 51% a 75% 76% a 100%", "No Recomendado Recomendado con sugerencias Recomendado"]);
 
 await limpiar();
-const ajustesOriginales = (await db.from("seleccion_ajustes").select("clave, valor").in("clave", ["contratar_exige_psicotecnica"])).data ?? [];
+const ajustesOriginales = (await db.from("seleccion_ajustes").select("clave, valor").in("clave", ["contratar_exige_psicotecnica", "contratar_psicotecnica"])).data ?? [];
 try {
   titulo("0. Preparación");
   const { data: lab } = await db
@@ -257,6 +257,7 @@ try {
 
   titulo("7. Condiciones para contratar");
   await db.from("seleccion_ajustes").update({ valor: true }).eq("clave", "contratar_exige_psicotecnica");
+  await db.from("seleccion_ajustes").update({ valor: "exigir" }).eq("clave", "contratar_psicotecnica");
   await db.from("procesos_contratacion").update({ antecedentes_resultado: "revision", antecedentes_decision: "aprobado" }).eq("id", A.id);
   let cond = await condicionesDeProceso(A.id);
   const id = (k: string) => cond.condiciones.find((x) => x.id === k)?.cumple;
