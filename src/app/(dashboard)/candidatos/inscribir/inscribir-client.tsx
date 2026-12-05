@@ -90,8 +90,6 @@ function BotonesFuente({
   onModo: (m: ModoFuente) => void;
   textoManual?: string;
 }) {
-  const [cromaReal, setCromaReal] = useState(false);
-  const puedeCroma = entorno.croma === "activo" && (!entorno.desarrollo || cromaReal);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
@@ -104,16 +102,13 @@ function BotonesFuente({
           </button>
         )}
         {entorno.croma === "activo" && (
-          <button type="button" className={secundario} disabled={ocupado || !puedeCroma} onClick={() => onModo("croma")}>
+          <button type="button" className={secundario} disabled={ocupado} onClick={() => onModo("croma")} title={entorno.desarrollo ? "Consulta real a Croma: gasta créditos también en el servidor de pruebas." : undefined}>
             Consultar en Croma
           </button>
         )}
       </div>
       {entorno.desarrollo && entorno.croma === "activo" && (
-        <label className="flex items-center gap-2 text-xs text-gray-500">
-          <input type="checkbox" checked={cromaReal} onChange={(e) => setCromaReal(e.target.checked)} />
-          Servidor de pruebas: permitir la consulta real a Croma (gasta créditos).
-        </label>
+        <p className="text-xs text-gray-500">Servidor de pruebas: «Consultar en Croma» hace la consulta real y gasta créditos; «Simular» no.</p>
       )}
       {entorno.croma !== "activo" && <p className="text-xs text-gray-500">Croma está {entorno.croma === "pausado" ? "en pausa" : "sin configurar"}: escriba lo que revisó en el portal oficial.</p>}
     </div>
