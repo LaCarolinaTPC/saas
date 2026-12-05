@@ -551,9 +551,22 @@ export async function responderConAgente(
       return;
     }
 
-    // Si alguien contestó a mano mientras el modelo pensaba, el agente se calla.
+    // Si lo pausaron o alguien contestó a mano mientras el modelo pensaba, el agente se calla en
+    // este mensaje. Desde el 5-dic-2026 escribir no lo pausa, así que la respuesta a mano se busca
+    // en el historial (firmada con el correo de la persona); el siguiente mensaje sí lo atiende.
     const despues = await estado();
-    if (!despues || despues.agente_pausado) {
+    const { data: este } = await db.from("wa_mensajes").select("timestamp").eq("id", mensajeId).maybeSingle();
+    const { count: aMano } = este?.timestamp
+      ? await db
+          .from("wa_mensajes")
+          .select("id", { count: "exact", head: true })
+          .eq("conversacion_id", conversacionId)
+          .eq("direccion", "saliente")
+          .eq("generado_por_ia", false)
+          .like("enviado_por", "%@%")
+          .gt("timestamp", este.timestamp as string)
+      : { count: 0 };
+    if (!despues || despues.agente_pausado || aMano) {
       await terminar();
       return;
     }

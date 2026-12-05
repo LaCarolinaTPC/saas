@@ -425,7 +425,10 @@ function Conversacion({ seguimiento, puedeEditar, irAIa }: { seguimiento: Seguim
       <div className="flex flex-col gap-2 border-b border-border py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div>
           <p className="text-sm text-text-primary">Horario de los mensajes automáticos</p>
-          <p className="text-xs text-text-tertiary">Hora de Colombia. Lo usan el recordatorio y la reactivación; fuera de él esperan.</p>
+          <p className="text-xs text-text-tertiary">
+            Hora de Colombia. Solo aplica a lo que Gestivo envía por su cuenta cuando la persona no escribe (recordatorios y reactivación); fuera de él esperan. Cuando la
+            persona escribe, el asistente le responde a cualquier hora.
+          </p>
         </div>
         <div className="flex items-center gap-2 text-xs text-text-tertiary">
           <input type="time" value={f.horaDesde} onChange={(e) => set("horaDesde", e.target.value)} disabled={!editable} aria-label="Desde" className={`${campoCorto} w-32`} />

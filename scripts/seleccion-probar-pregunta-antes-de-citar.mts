@@ -1,6 +1,6 @@
 // Preguntar antes de citar (pedido de GH del 4-dic-2026): 1) se le pregunta si puede venir,
-// 2) con su «sí» se guarda la cita y sale la citación, 3) la citación (y el recordatorio) le
-// piden confirmar que viene.
+// 2) con su «sí» sale la citación, que le pide confirmar que viene, 3) con esa confirmación
+// se guarda la cita (doble confirmación, 5-dic-2026).
 //
 // Candidatos del chat de prueba (cédulas 99900132NN): no sale WhatsApp ni se usa la IA. Borra todo al terminar.
 //   npx tsx --env-file=.env.local --tsconfig tsconfig.json scripts/seleccion-probar-pregunta-antes-de-citar.mts
@@ -14,7 +14,6 @@ import {
   citaParaAsistente,
   citaVigenteDeProceso,
   citarProceso,
-  confirmarCita,
   enviarCitacionPendiente,
   marcarNoAsistio,
   preguntaDeProceso,
@@ -113,33 +112,46 @@ try {
   revisar("no guarda ninguna cita", (await nCitas(p1)) === 0);
   revisar("el asistente sabe que la citación le llega aparte", (await citaParaAsistente(p1))?.citacionAparte === true);
 
-  titulo("2. «Sí, puedo»: se guarda la cita y sale la citación");
+  titulo("2. «Sí, puedo»: sale la citación, pero la cita todavía no se guarda (doble confirmación, 5-dic-2026)");
   revisar("«Sí, puedo» se lee como sí", interpretarRespuestaCita("Sí, puedo") === "confirma");
   const { resultado: r2, mensajes: m2 } = await recogerMensajesPrueba(() => responderPropuestaConCitacion(p1, interpretarRespuestaCita("Sí, puedo"), ACTOR_SISTEMA));
-  revisar("responde «confirmada» con la citación", r2.hecho === "confirmada" && !!r2.citacion?.texto, r2);
-  const c2 = await citaVigenteDeProceso(p1);
-  revisar("la cita queda «programada» en la fecha preguntada (falta que confirme)", c2?.estado === "programada" && c2.fecha === prop1?.fecha, c2);
-  revisar("el proceso pasa a «Citado»", (await estado(p1)) === "citado");
+  revisar("responde «aceptada» con la citación", r2.hecho === "aceptada" && !!r2.citacion?.texto, r2);
+  revisar("no guarda ninguna cita", (await nCitas(p1)) === 0 && (await citaVigenteDeProceso(p1)) === null);
+  revisar("el proceso no pasa a «Citado»", (await estado(p1)) !== "citado", await estado(p1));
   const citacion = m2.find((m) => m.clave === "citacion");
   revisar("sale la citación con el lugar, por quién preguntar y qué traer", !!citacion && /pregunta por/i.test(citacion.texto) && /hoja de vida/i.test(citacion.texto), m2);
   revisar("y le pide confirmar que viene", !!citacion && /confirmas que vienes/i.test(citacion.texto), citacion?.texto);
   revisar("sale una sola vez", m2.filter((m) => m.clave === "citacion").length === 1, m2.map((m) => m.clave));
-  revisar("ya no hay pregunta pendiente", (await propuestaPendiente(p1)) === null);
+  const prop2 = await propuestaPendiente(p1);
+  revisar("queda esperando la confirmación de la citación, en la misma fecha", prop2?.clave === "citacion" && prop2.acepto === true && prop2.fecha === prop1?.fecha, prop2);
 
-  titulo("3. «Sí, voy» a la citación: la cita queda confirmada");
+  titulo("3. «Sí, voy» a la citación: ahí se guarda la cita, ya confirmada");
   revisar("«Sí, voy» se lee como sí", interpretarRespuestaCita("Sí, voy") === "confirma");
-  const conf = c2 ? await confirmarCita(c2.id, ACTOR_SISTEMA) : null;
-  revisar("queda «confirmada»", !!conf?.ok && (await citaVigenteDeProceso(p1))?.estado === "confirmada", conf);
+  const { resultado: r3, mensajes: m3 } = await recogerMensajesPrueba(() => responderPropuestaConCitacion(p1, interpretarRespuestaCita("Sí, voy"), ACTOR_SISTEMA));
+  const c3 = await citaVigenteDeProceso(p1);
+  revisar("responde «confirmada» y no le reenvía nada", r3.hecho === "confirmada" && r3.citacion === null && m3.length === 0, { r3, m3 });
+  revisar("la cita queda «confirmada» en la fecha preguntada", c3?.estado === "confirmada" && c3.fecha === prop1?.fecha, c3);
+  revisar("el proceso pasa a «Citado» y ya no hay nada pendiente", (await estado(p1)) === "citado" && (await propuestaPendiente(p1)) === null);
 
-  titulo("4. Acepta con el asistente (marca): la citación sale después de su respuesta");
+  titulo("3b. Dice que sí a la pregunta y después no puede: no queda ninguna cita");
+  const p3 = await crear();
+  await marcarListoParaCitar(p3, datos());
+  await responderPropuestaConCitacion(p3, "confirma", ACTOR_SISTEMA);
+  const r3b = await responderPropuestaConCitacion(p3, interpretarRespuestaCita("Necesito otra fecha"), ACTOR_SISTEMA);
+  revisar("queda «otra_fecha», sin cita y sin pasar a «Citado»", r3b.hecho === "otra_fecha" && (await nCitas(p3)) === 0 && (await estado(p3)) !== "citado", r3b);
+
+  titulo("4. Acepta con el asistente (marca): la citación sale después de su respuesta y la cita espera la confirmación");
   const p4 = await crear();
   await marcarListoParaCitar(p4, datos());
   const prop4 = await propuestaPendiente(p4);
   const { resultado: m4, mensajes: sinMensajes } = await recogerMensajesPrueba(() => reprogramarPorAsistente(p4, prop4!.fecha, actor));
-  revisar("la marca guarda la cita programada y deja la citación pendiente", m4.ok && m4.citacionPendiente === true && (await citaVigenteDeProceso(p4))?.estado === "programada", m4);
+  revisar("la marca no guarda la cita y deja la citación pendiente", m4.ok && m4.citacionPendiente === true && (await nCitas(p4)) === 0, m4);
   revisar("no sale nada antes de la respuesta del asistente", sinMensajes.length === 0, sinMensajes);
   const { mensajes: m4b } = await recogerMensajesPrueba(() => enviarCitacionPendiente(p4, actor));
   revisar("después sale la citación", m4b.length === 1 && m4b[0].clave === "citacion" && /confirmas que vienes/i.test(m4b[0].texto), m4b);
+  revisar("sigue sin cita y el asistente ya no espera citación aparte", (await nCitas(p4)) === 0 && (await citaParaAsistente(p4))?.citacionAparte !== true);
+  const m4c = await reprogramarPorAsistente(p4, prop4!.fecha, actor);
+  revisar("al confirmar con el asistente, la cita queda guardada y confirmada", m4c.ok && (await citaVigenteDeProceso(p4))?.estado === "confirmada" && (await estado(p4)) === "citado", m4c);
 
   titulo("5. Desde «Citar»: preguntar primero o, si ya lo acordaron, citar de una vez");
   const p5 = await crear();

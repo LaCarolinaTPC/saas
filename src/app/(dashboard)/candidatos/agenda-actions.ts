@@ -68,7 +68,7 @@ export interface DatosParaCitar {
   /** Todavía no está citado: se le puede preguntar primero si puede venir (4-dic-2026). */
   puedePreguntar: boolean;
   /** La pregunta que espera su respuesta, si la hay. */
-  preguntada: { fecha: string; hora: string; otraFecha: boolean; envio: string | null } | null;
+  preguntada: { fecha: string; hora: string; otraFecha: boolean; envio: string | null; acepto: boolean } | null;
   /** Lo que falta para citarlo por primera vez (fases, 4-dic-2026); vacío si se puede. */
   faltan: string[];
 }
@@ -88,7 +88,7 @@ export async function datosParaCitar(procesoId: string): Promise<DatosParaCitar>
     vigente ? Promise.resolve([] as string[]) : faltaParaCitar(procesoId),
   ]);
   const p = pregunta.pendiente;
-  return { propuesta, vista, vigente, excepciones, ajustes, puedePreguntar: pregunta.puedePreguntar, preguntada: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha, envio: p.envio } : null, faltan };
+  return { propuesta, vista, vigente, excepciones, ajustes, puedePreguntar: pregunta.puedePreguntar, preguntada: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha, envio: p.envio, acepto: p.acepto } : null, faltan };
 }
 
 /** El mensaje que saldría con otra fecha u hora (al reprogramar, según quién pidió el cambio). */

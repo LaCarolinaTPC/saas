@@ -97,7 +97,7 @@ export interface DatosParaCitarPrueba {
   excepciones: ExcepcionProfesor[];
   ajustes: AjustesAgenda;
   puedePreguntar: boolean;
-  preguntada: { fecha: string; hora: string; otraFecha: boolean; envio: string | null } | null;
+  preguntada: { fecha: string; hora: string; otraFecha: boolean; envio: string | null; acepto: boolean } | null;
   /** Lo que falta para citarlo por primera vez (fases, 4-dic-2026); vacío si se puede. */
   faltan: string[];
 }
@@ -116,7 +116,7 @@ export async function datosParaCitarPrueba(procesoId: string, ahora?: string | n
     vigente ? Promise.resolve([] as string[]) : faltaParaCitar(procesoId),
   ]);
   const p = pregunta.pendiente;
-  return { propuesta, vista, vigente, excepciones, ajustes, puedePreguntar: pregunta.puedePreguntar, preguntada: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha, envio: p.envio } : null, faltan };
+  return { propuesta, vista, vigente, excepciones, ajustes, puedePreguntar: pregunta.puedePreguntar, preguntada: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha, envio: p.envio, acepto: p.acepto } : null, faltan };
 }
 
 export async function vistaCitacionPrueba(
@@ -198,15 +198,15 @@ export async function respuestaCitaPrueba(procesoId: string, texto: string): Pro
   if (!cita) {
     // Cita propuesta sin confirmar (1-dic-2026): lo mismo que el webhook.
     const { resultado, mensajes } = await recogerMensajesPrueba(() => responderPropuestaConCitacion(procesoId, interpretarRespuestaCita(String(texto ?? "").slice(0, 500)), actor));
-    const { hecho, citacion } = resultado;
-    if (hecho === "confirmada" && citacion) {
+    const { hecho } = resultado;
+    if (hecho === "aceptada") {
       return {
-        nota: "Gestivo: dijo que puede venir: la cita quedó guardada («Programada», falta que confirme), el proceso pasó a «Citado» y le salió la citación. El asistente no responde este mensaje.",
+        nota: "Gestivo: dijo que puede venir: le salió la citación. La cita todavía no está guardada: se guarda (y pasa a «Citado») cuando confirme la citación. El asistente no responde este mensaje.",
         atendida: mensajes.length > 0,
         mensajes,
       };
     }
-    if (hecho === "confirmada") return { nota: "Gestivo: confirmó la cita propuesta: quedó guardada (confirmada) y el proceso pasó a «Citado»." };
+    if (hecho === "confirmada") return { nota: "Gestivo: confirmó la citación: la cita quedó guardada (confirmada) y el proceso pasó a «Citado»." };
     if (hecho === "otra_fecha") return { nota: "Gestivo: no puede en la fecha propuesta (la cita sigue sin guardarse). El asistente le pregunta por qué y, si no puede, le ofrece solo el siguiente día hábil." };
     if (hecho === "vencida") return { nota: "Gestivo: la fecha propuesta ya pasó; el asistente le ofrece el siguiente día hábil." };
     if (hecho === "no_interesa") return { nota: "Gestivo: dijo que ya no le interesa; el chat pasaría a una persona para cerrar por desistimiento." };

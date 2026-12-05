@@ -232,7 +232,7 @@ export default function PestanaIa({
         <div className="min-w-0 flex-1 basis-60">
           <h2 className="text-lg font-semibold tracking-tight text-text-primary">IA de la selección</h2>
           <p className="mt-1 text-sm text-text-tertiary">
-            El asistente que responde los WhatsApp hasta que una persona del equipo toma el control, la IA que lee los
+            El asistente que responde los WhatsApp (sigue respondiendo aunque alguien del equipo escriba, hasta que lo pausen en ese chat desde Comunicaciones), la IA que lee los
             documentos y la que transcribe los audios. Cada una puede usar un proveedor distinto.
           </p>
         </div>
@@ -612,7 +612,7 @@ export default function PestanaIa({
                 <span className="block text-sm text-text-primary">Pausar el agente al completar</span>
                 <span className="block text-[11px] text-text-muted">
                   Apagado (recomendado): al completar, el chat queda «Listo para citar» para Gestión Humana y el agente
-                  sigue resolviendo dudas hasta que una persona escriba. Encendido: el agente se despide y se pausa.
+                  sigue resolviendo dudas hasta que una persona lo pause en ese chat. Encendido: el agente se despide y se pausa.
                 </span>
               </span>
             </label>

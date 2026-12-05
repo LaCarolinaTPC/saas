@@ -174,6 +174,11 @@ export function ProfesorVista({ acciones, puedeEditar, modoPrueba = false }: { a
   const idsDeCitas = new Set((pend?.citas ?? []).map((c) => c.proceso_id));
   const porCalificar = (pend?.porCalificar ?? []).filter((a) => !idsDeCitas.has(a.procesoId));
   const porEnviar = pend?.porEnviarExamenes ?? [];
+  // Doble confirmación (5-dic-2026): la cita a la prueba le aparece al profesor cuando el aspirante
+  // confirma la citación («Sí, voy»). Las que no han confirmado (o piden otra fecha) quedan aparte,
+  // plegadas, por si alguno llega sin haber respondido.
+  const sinConfirmar = (pend?.citas ?? []).filter((c) => c.estado === "programada" || c.estado === "pide_otra_fecha");
+  const confirmadas = (pend?.citas ?? []).filter((c) => !sinConfirmar.includes(c));
   const nada = pend && pend.citas.length === 0 && (pend.reconocimientos ?? []).length === 0 && porCalificar.length === 0 && pend.escuela.length === 0 && pend.rutas.length === 0 && porEnviar.length === 0;
 
   return (
@@ -245,14 +250,23 @@ export function ProfesorVista({ acciones, puedeEditar, modoPrueba = false }: { a
       {pend &&
         (
           [
-            ["Prueba de manejo", pend.citas],
+            ["Prueba de manejo", confirmadas, false],
             // «Reconocimiento de ruta» a secas es la lista de quienes están aprendiendo rutas (más abajo).
-            ["Citados al reconocimiento de ruta", pend.reconocimientos ?? []],
+            ["Citados al reconocimiento de ruta", pend.reconocimientos ?? [], false],
+            ["Citados que no han confirmado", sinConfirmar, true],
           ] as const
-        ).map(([titulo, lista]) =>
-          lista.length === 0 ? null : (
-        <section key={titulo} className="space-y-2">
-          <h2 className="text-base font-semibold text-gray-900">{titulo} · {lista.length}</h2>
+        ).map(([titulo, lista, plegada]) => {
+          if (lista.length === 0) return null;
+          const Caja = plegada ? "details" : "section";
+          return (
+        <Caja key={titulo} className="space-y-2">
+          {plegada ? (
+            <summary className="flex min-h-12 cursor-pointer items-center rounded-2xl border border-dashed border-[#E2E8F0] bg-white px-3 text-base font-medium text-gray-600">
+              {titulo} · {lista.length} <span className="ml-2 font-normal text-gray-500">(puede que no vengan)</span>
+            </summary>
+          ) : (
+            <h2 className="text-base font-semibold text-gray-900">{titulo} · {lista.length}</h2>
+          )}
           {lista.map((c) => {
             const vigente = citaVigente(c);
             const deRuta = c.tipo === "reconocimiento";
@@ -304,9 +318,9 @@ export function ProfesorVista({ acciones, puedeEditar, modoPrueba = false }: { a
               </article>
             );
           })}
-        </section>
-          )
-        )}
+        </Caja>
+          );
+        })}
 
       {(
         [

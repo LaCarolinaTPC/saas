@@ -236,8 +236,9 @@ export async function ejecutarAgenda(ahora: Date = new Date(), opciones: { soloP
  * más próxima de las que siguen en pie). Si pide otra fecha, el asistente le
  * pregunta por qué y le ofrece solo el siguiente día hábil (22-nov-2026).
  *
- * `atendida`: dijo que sí a la pregunta antes de citar y ya le salió la
- * citación (4-dic-2026): esa es la respuesta y el asistente no contesta.
+ * `atendida`: dijo que sí a la pregunta antes de citar y le salió la
+ * citación (4-dic-2026): esa es la respuesta y el asistente no contesta. La
+ * cita se guarda cuando confirme esa citación (5-dic-2026).
  */
 export async function procesarRespuestaCita(
   conversacionId: string,
@@ -263,7 +264,10 @@ export async function procesarRespuestaCita(
       if (hecho === "no_interesa" || ((hecho === "otra_fecha" || hecho === "vencida") && conv?.agente_pausado)) {
         await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conversacionId);
       }
-      return { respuesta: hecho ? r : null, atendida: hecho === "confirmada" && citacion?.envio === "enviado" };
+      // Doble confirmación (5-dic-2026): el «sí» a la pregunta solo envía la citación. Ese mensaje no pasa
+      // al asistente (con su marca guardaría la cita con un solo «sí»); si la citación no salió, queda para una persona.
+      if (hecho === "aceptada" && citacion?.envio !== "enviado") await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conversacionId);
+      return { respuesta: hecho ? r : null, atendida: hecho === "aceptada" };
     }
     // No llegó y responde al aviso: el asistente le pregunta qué pasó y le ofrece
     // el siguiente día hábil; si está pausado en este chat, queda para una persona.

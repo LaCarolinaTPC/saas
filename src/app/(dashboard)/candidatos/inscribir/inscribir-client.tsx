@@ -894,7 +894,11 @@ function EstadoPregunta({ pregunta }: { pregunta: NonNullable<VistaInscripcion["
     return (
       <p className="rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900">
         Se le preguntó si puede venir {cuando}
-        {pregunta.otraFecha ? " y dijo que no puede: proponga otra fecha." : ". La cita se guarda cuando diga que sí."}
+        {pregunta.otraFecha
+          ? " y dijo que no puede: proponga otra fecha."
+          : pregunta.acepto
+            ? " y dijo que sí: ya tiene la citación. La cita se guarda cuando la confirme."
+            : ". Cuando diga que sí le llega la citación, y la cita se guarda cuando la confirme."}
       </p>
     );
   }

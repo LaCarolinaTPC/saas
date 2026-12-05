@@ -168,7 +168,7 @@ try {
       const { resultado, mensajes } = await recogerMensajesPrueba(() => responderPropuestaConCitacion(id, interpretarRespuestaCita(texto), actor));
       if (resultado.hecho) transcripcion.push(`   (Gestivo: propuesta → ${resultado.hecho})`);
       // 4-dic-2026: dijo que sí a la pregunta: sale la citación y el asistente no responde (como el webhook).
-      if (resultado.hecho === "confirmada" && mensajes.length) {
+      if (resultado.hecho === "aceptada" && mensajes.length) {
         for (const m of mensajes) sale(m.texto, `Gestivo · ${m.clave}`);
         return { atendidoPorGestivo: true, respuesta: mensajes.map((m) => m.texto).join(" / ") };
       }

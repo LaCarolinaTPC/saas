@@ -208,7 +208,11 @@ export function CitarDialog({
                       ) : (
                         <>
                           Ya se le preguntó por el {fechaEnTexto(datos.preguntada.fecha)} a las {horaEnTexto(datos.preguntada.hora)}
-                          {datos.preguntada.otraFecha ? " y dijo que no puede." : " y todavía no responde."}
+                          {datos.preguntada.otraFecha
+                            ? " y dijo que no puede."
+                            : datos.preguntada.acepto
+                              ? " y dijo que sí: ya tiene la citación. La cita se guarda cuando la confirme."
+                              : " y todavía no responde."}
                         </>
                       )}
                     </p>

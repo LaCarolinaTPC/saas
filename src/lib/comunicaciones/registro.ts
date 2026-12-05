@@ -61,10 +61,13 @@ export interface DatosSaliente {
 
 /**
  * Guarda el saliente (enviado o fallido) y actualiza la conversación. Si lo
- * escribe una persona de Gestivo y no el agente de IA, esa persona toma el
- * control: el agente se pausa en la conversación hasta que lo reactiven.
+ * escribe una persona de Gestivo, el chat deja de estar marcado «requiere
+ * humano» y, si estaba cerrado, vuelve a la bandeja. Desde el 5-dic-2026
+ * (pedido de GH) escribir ya NO pausa al agente de IA: sigue respondiendo
+ * hasta que una persona lo pause en ese chat (alternarAgenteConversacion) o
+ * él mismo pase el chat a una persona. Si ya estaba pausado, sigue pausado.
  * `automatico` (el recordatorio de seguimiento) no lo escribe una persona: no
- * pausa al agente ni cambia quién atiende el chat.
+ * cambia nada de eso.
  */
 export async function registrarSaliente(
   conversacionId: string,
@@ -103,7 +106,7 @@ export async function registrarSaliente(
       ...(opciones.porIa || opciones.automatico
         ? {}
         : // Si una persona le escribe a un chat cerrado (30-nov-2026), vuelve a la bandeja.
-          { agente_pausado: true, agente_motivo_pausa: "humano", agente_pausado_at: ahora, requiere_humano: false, estado: "abierta" }),
+          { requiere_humano: false, estado: "abierta" }),
     })
     .eq("id", conversacionId);
   // Respondió una persona del equipo: el chat deja de estar pendiente. Va

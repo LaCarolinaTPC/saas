@@ -107,7 +107,7 @@ export interface VistaInscripcion {
   faltanParaCitar: string[];
   listoParaCitar: boolean;
   cita: { fecha: string; hora: string; estado: string } | null;
-  pregunta: { fecha: string; hora: string; otraFecha: boolean; envio: string | null } | null;
+  pregunta: { fecha: string; hora: string; otraFecha: boolean; envio: string | null; acepto: boolean } | null;
   /** Lo de después de citar: prueba, exámenes, reconocimiento y contratación (null antes de citar). */
   despues: VistaDespues | null;
   /** El paso en el que va… */
@@ -252,7 +252,7 @@ export async function vistaInscripcion(procesoId: string): Promise<VistaInscripc
     faltanParaCitar: faltan,
     listoParaCitar: Boolean(listo.data),
     cita: cita && cita.tipo === "prueba_manejo" ? { fecha: cita.fecha, hora: cita.hora, estado: cita.estado } : null,
-    pregunta: pregunta.pendiente ? { fecha: pregunta.pendiente.fecha, hora: pregunta.pendiente.hora, otraFecha: pregunta.pendiente.otraFecha, envio: pregunta.pendiente.envio } : null,
+    pregunta: pregunta.pendiente ? { fecha: pregunta.pendiente.fecha, hora: pregunta.pendiente.hora, otraFecha: pregunta.pendiente.otraFecha, envio: pregunta.pendiente.envio, acepto: pregunta.pendiente.acepto } : null,
     despues,
   };
   // Cerrado (4-dic-2026): los pasos hechos son los de antes del cierre, no todos (si no, uno cerrado

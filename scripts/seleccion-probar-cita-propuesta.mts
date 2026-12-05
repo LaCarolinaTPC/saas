@@ -132,15 +132,17 @@ try {
   revisar("el asistente sabe que es una propuesta sin confirmar", !!ctx1?.propuesta && !ctx1.confirmada && ctx1.fechaIso === prop1?.fecha, ctx1);
 
   // ───────────────────────────────────────────────────────────────────────
-  titulo("2. «Sí, voy»: se guarda (programada: la citación le pide confirmar) y pasa a «Citado»");
+  titulo("2. Doble confirmación (5-dic-2026): el «sí» a la pregunta envía la citación; el «Sí, voy» a la citación guarda la cita");
+  const r2a = await responderPropuesta(p1, interpretarRespuestaCita("Sí, voy"), ACTOR_SISTEMA);
+  revisar("el primer «sí» responde «aceptada» y no guarda la cita", r2a === "aceptada" && (await citas(p1)).length === 0 && (await estado(p1)).estado !== "citado", r2a);
   const r2 = await responderPropuesta(p1, interpretarRespuestaCita("Sí, voy"), ACTOR_SISTEMA);
-  revisar("responde «confirmada»", r2 === "confirmada", r2);
+  revisar("el segundo responde «confirmada»", r2 === "confirmada", r2);
   const c2 = await citaVigenteDeProceso(p1);
-  revisar("la cita queda guardada, programada, en la fecha propuesta", !!c2 && c2.estado === "programada" && c2.fecha === prop1?.fecha, c2);
+  revisar("la cita queda guardada, confirmada, en la fecha propuesta", !!c2 && c2.estado === "confirmada" && c2.fecha === prop1?.fecha, c2);
   const e2 = await estado(p1);
   revisar("el proceso pasa a «Citado» con la fecha de citación", e2.estado === "citado" && e2.fecha_citacion === prop1?.fecha, e2);
   revisar("ya no hay propuesta pendiente", (await propuestaPendiente(p1)) === null);
-  revisar("un segundo «Sí» no hace nada más", (await responderPropuesta(p1, "confirma", ACTOR_SISTEMA)) === null && (await citas(p1)).length === 1);
+  revisar("otro «Sí» no hace nada más", (await responderPropuesta(p1, "confirma", ACTOR_SISTEMA)) === null && (await citas(p1)).length === 1);
 
   // ───────────────────────────────────────────────────────────────────────
   titulo("3. No puede ese día: el asistente le ofrece el siguiente y lo guarda con la marca");
@@ -155,18 +157,23 @@ try {
   revisar("el asistente tiene el siguiente día disponible para ofrecer", !!ctx3?.pideOtraFecha && !!sig && sig.fecha > (prop3?.fecha ?? ""), ctx3);
   revisar("la marca con otro día cualquiera se rechaza", !(await reprogramarPorAsistente(p3, "2030-01-02", actor)).ok);
   const m3 = sig ? await reprogramarPorAsistente(p3, sig.fecha, actor) : null;
+  const prop3b = await propuestaPendiente(p3);
+  revisar("con la marca del siguiente día sale la citación de ese día y la cita todavía no se guarda", !!m3?.ok && m3.citacionPendiente === true && prop3b?.acepto === true && prop3b.fecha === sig?.fecha && !prop3b.otraFecha && (await citas(p3)).length === 0, { m3, prop3b });
+  const m3b = sig ? await reprogramarPorAsistente(p3, sig.fecha, actor) : null;
   const c3 = await citaVigenteDeProceso(p3);
-  revisar("con la marca del siguiente día se guarda ese día (programada; la citación sale después de la respuesta)", !!m3?.ok && m3.citacionPendiente === true && c3?.estado === "programada" && c3.fecha === sig?.fecha, { m3, c3 });
+  revisar("al confirmar la citación queda guardada (confirmada) ese día", !!m3b?.ok && c3?.estado === "confirmada" && c3.fecha === sig?.fecha, { m3b, c3 });
   revisar("y pasa a «Citado»", (await estado(p3)).estado === "citado");
 
   // ───────────────────────────────────────────────────────────────────────
-  titulo("4. Confirma con sus palabras: la marca con la fecha propuesta la guarda");
+  titulo("4. Dice que sí con sus palabras: la primera marca envía la citación; la segunda (confirma la citación) guarda la cita");
   const p4 = await crear();
   await marcarListoParaCitar(p4, datos());
   const prop4 = await propuestaPendiente(p4);
   const m4 = prop4 ? await reprogramarPorAsistente(p4, prop4.fecha, actor) : null;
+  revisar("la primera marca no guarda la cita (citación pendiente)", !!m4?.ok && m4.citacionPendiente === true && (await citas(p4)).length === 0, m4);
+  const m4b = await reprogramarPorAsistente(p4, prop4!.fecha, actor);
   const c4 = await citaVigenteDeProceso(p4);
-  revisar("queda guardada (programada) en la fecha propuesta", !!m4?.ok && c4?.estado === "programada" && c4.fecha === prop4?.fecha, { m4, c4 });
+  revisar("la segunda la guarda (confirmada) en la fecha propuesta", m4b.ok && c4?.estado === "confirmada" && c4.fecha === prop4?.fecha, { m4b, c4 });
   revisar("si el «Sí, voy» llega a la vez, la marca no la mueve ni falla", (await reprogramarPorAsistente(p4, prop4!.fecha, actor)).ok && (await citas(p4)).length === 1);
 
   // ───────────────────────────────────────────────────────────────────────
@@ -243,7 +250,7 @@ try {
     let t = resp.motivo && !resp.texto ? ctx.config.mensajeTransferencia.trim() : resp.texto;
     if (resp.reprogramar && ctx.cita && !resp.motivo) {
       const m = await reprogramarPorAsistente(id, resp.reprogramar, actor);
-      transcripcion.push(m.ok ? `   (Gestivo: la marca guardó la cita del ${resp.reprogramar})` : `   (Gestivo: la marca no sirvió: ${m.error})`);
+      transcripcion.push(m.ok ? `   (Gestivo: la marca del ${resp.reprogramar} se aplicó)` : `   (Gestivo: la marca no sirvió: ${m.error})`);
       if (!m.ok) t = "Déjame confirmar ese día con Gestión Humana y te escribimos enseguida para dejar lista tu nueva cita.";
     }
     chat.push({ direccion: "saliente", contenido: t, mediaTipo: null });
@@ -257,9 +264,12 @@ try {
   revisar("no promete ninguna ayuda", !/te ayudamos con|te damos|auxilio de|te pagamos/i.test(a1), a1);
   revisar("todavía no hay cita guardada", (await citas(p9)).length === 0);
   const a2 = await escribe(p9, "Bueno entendido, claro que sí allá llego puntual ese día con mis papeles y la hoja de vida");
+  const prop9b = await propuestaPendiente(p9);
+  revisar("dice que sí con sus palabras (no es un botón): la IA escribe la marca; sale la citación y la cita todavía no se guarda", prop9b?.acepto === true && prop9b.clave === "citacion" && prop9b.fecha === prop9?.fecha && (await citas(p9)).length === 0, { a2, prop9b });
+  revisar("la IA dice que le llega la citación aparte y no da la cita por agendada", /enseguida|en un momento|ahora te|te llegar|te enviamos|te env[ií]o/i.test(a2) && !/qued[oó] (agendada|confirmada)/i.test(a2), a2);
+  const a3 = await escribe(p9, "Sí, voy");
   const c9 = await citaVigenteDeProceso(p9);
-  revisar("confirma con sus palabras (no es un botón): la IA escribe la marca y la cita queda guardada", c9?.estado === "programada" && c9.fecha === prop9?.fecha, { a2, c9 });
-  revisar("la IA dice que le llegan los detalles aparte (no los repite ni pide confirmar)", /enseguida|en un momento|ahora te|te llegar|te enviamos|te env[ií]o/i.test(a2) && !/confirmas/i.test(a2), a2);
+  revisar("con el «Sí, voy» a la citación la cita queda guardada y confirmada", c9?.estado === "confirmada" && c9.fecha === prop9?.fecha, { a3, c9 });
 
   // Quien dice que no puede porque vive lejos: no se guarda nada.
   const p10 = await crear({ fuera: true });

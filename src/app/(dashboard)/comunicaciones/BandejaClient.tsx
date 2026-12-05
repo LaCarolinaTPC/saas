@@ -539,7 +539,7 @@ export default function BandejaClient({
     startTransition(() => router.refresh());
   }
 
-  /** Toma el control (pausa el agente en este chat) o se lo devuelve al agente. */
+  /** Pausa el agente en este chat o lo reactiva. Es la única forma de pausarlo a mano: escribir no lo pausa. */
   async function onAlternarAgente(activar: boolean) {
     if (!activa) return;
     setError(null);
@@ -961,19 +961,23 @@ export default function BandejaClient({
                         aria-label="Reactivar el agente de IA en esta conversación"
                       >
                         <Bot className="h-3.5 w-3.5" />
-                        <span className="hidden @2xl:inline">
-                          {conv.requiereHumano ? "Pidió humano · Reactivar IA" : "IA pausada · Reactivar"}
+                        <span>
+                          <span className="hidden @2xl:inline">{conv.requiereHumano ? "Pidió humano · " : "IA pausada · "}</span>
+                          Reactivar IA
                         </span>
                       </button>
                     ) : (
                       <button
                         onClick={() => onAlternarAgente(false)}
                         className={`${BOTON_HILO} bg-emerald-50 text-emerald-700 hover:bg-emerald-100`}
-                        title="El agente de IA responde esta conversación. Clic para tomar el control (también se pausa si escribes)."
-                        aria-label="Tomar el control: pausar el agente de IA en esta conversación"
+                        title="El agente de IA responde esta conversación y sigue respondiendo aunque alguien del equipo escriba. Clic para pausarlo en este chat."
+                        aria-label="Pausar el agente de IA en esta conversación"
                       >
                         <Hand className="h-3.5 w-3.5" />
-                        <span className="hidden @2xl:inline">IA activa · Tomar control</span>
+                        <span>
+                          <span className="hidden @2xl:inline">IA activa · </span>
+                          Pausar IA
+                        </span>
                       </button>
                     ))}
                   {!puedeEscribir && (
@@ -1155,6 +1159,28 @@ export default function BandejaClient({
                 {aviso && !error && (
                   <p className="mb-2 flex items-center gap-1.5 rounded-lg bg-sky-50 px-3 py-1.5 text-xs text-sky-800">
                     <Bot className="h-3.5 w-3.5 shrink-0" /> {aviso}
+                  </p>
+                )}
+                {/* 5-dic-2026: escribir ya no pausa a la IA; aquí se ve si responde en este chat y se pausa o reactiva. */}
+                {agenteActivo && (
+                  <p
+                    className={`mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-3 py-1.5 text-xs ${
+                      conv.agentePausado ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"
+                    }`}
+                  >
+                    <Bot className="h-3.5 w-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1 basis-48">
+                      {conv.agentePausado
+                        ? "La IA está pausada en este chat: no responde hasta que la reactiven."
+                        : "La IA sigue respondiendo en este chat aunque usted escriba."}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onAlternarAgente(conv.agentePausado)}
+                      className="shrink-0 cursor-pointer rounded-md border border-current px-2 py-0.5 font-semibold hover:bg-white/60"
+                    >
+                      {conv.agentePausado ? "Reactivar la IA" : "Pausar la IA en este chat"}
+                    </button>
                   </p>
                 )}
                 {archivo && (
