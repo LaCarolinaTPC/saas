@@ -104,7 +104,7 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
       },
       rnmc_respaldo_portal: {
         etiqueta: "Si Croma no responde el RNMC, consultarlo en el portal de la Policía",
-        ayuda: "Sí: si Croma falla o está en pausa, Gestivo consulta el RNMC en la página de la Policía (tarda cerca de un minuto) y sigue solo. La conducta de cada medida (artículo, relato de los hechos) se trae de Croma por el número de expediente y, si Croma no responde, del portal. Si la Policía cambia su página, esto deja de funcionar y queda «Lo revisé a mano».",
+        ayuda: "Sí: si Croma falla (caído, demorado más de un minuto o sin créditos) o está en pausa, Gestivo consulta enseguida el RNMC en la página de la Policía (tarda cerca de un minuto) y sigue solo; en pausa, nadie se cita solo. La conducta de cada medida (artículo, relato de los hechos) se trae de Croma por el número de expediente y, si Croma no responde, del portal. Si la Policía cambia su página, esto deja de funcionar y queda «Lo revisé a mano».",
       },
       runt_obligatorio: {
         etiqueta: "RUNT obligatorio",

@@ -11,7 +11,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { examenesPorRevisar } from "@/lib/seleccion/examenes-servidor";
 import { procesosConCedulaDistinta } from "@/lib/seleccion/lectura/revision-servidor";
 import { leerAjustes } from "@/lib/seleccion/servidor";
-import { evaluarAntecedentes, reglasDeAjustes, type ConsultaGuardada } from "@/lib/seleccion/antecedentes";
+import { evaluarAntecedentes, motivoIdentidadConfirmada, reglasDeAjustes, type ConsultaGuardada } from "@/lib/seleccion/antecedentes";
 import { puntosDeTarjeta, type DatosTarjeta, type PuntoTablero } from "./semaforo-tablero";
 
 /** Columnas que usa la tarjeta del tablero (kanban-procesos.tsx) y su filtro por vacante. */
@@ -79,7 +79,7 @@ async function puntosDelTablero(filas: Record<string, unknown>[]): Promise<Map<s
   const [extra, verif, citas, examenes, pruebas, clases, ajustes, simitRunt] = await Promise.all([
     db.from("procesos_contratacion").select("id, autorizacion_datos, banco_cuenta, rutas_respondido_at, reconocimiento_estado, antecedentes_decision, licencia_verificada_runt").in("id", ids),
     conAntecedentes.length
-      ? db.from("verificaciones_externas").select("proceso_id, fuente, estado, resultado, error, created_at").in("proceso_id", conAntecedentes).in("fuente", ["policia", "procuraduria", "contraloria", "rnmc"]).neq("estado", "reiniciada").order("created_at", { ascending: false })
+      ? db.from("verificaciones_externas").select("proceso_id, fuente, proveedor, cedula, estado, resultado, error, created_at").in("proceso_id", conAntecedentes).in("fuente", ["policia", "procuraduria", "contraloria", "rnmc"]).neq("estado", "reiniciada").order("created_at", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
     db.from("seleccion_citas").select("proceso_id, tipo, fecha, estado, orden_laboratorio_at").in("proceso_id", ids).in("tipo", ["prueba_manejo", "examen_f1"]).order("fecha", { ascending: false }),
     db.from("seleccion_examenes").select("proceso_id, fase, resultado").in("proceso_id", ids),
@@ -103,7 +103,7 @@ async function puntosDelTablero(filas: Record<string, unknown>[]): Promise<Map<s
     for (const x of lista) m.set(x.proceso_id, [...(m.get(x.proceso_id) ?? []), x]);
     return m;
   };
-  const verifPor = porProceso(filasDe<{ proceso_id: string; fuente: string; estado: string; resultado: unknown; error: string | null }>(verif));
+  const verifPor = porProceso(filasDe<{ proceso_id: string; fuente: string; proveedor: string | null; cedula: string | null; estado: string; resultado: unknown; error: string | null }>(verif));
   const citasPor = porProceso(filasDe<{ proceso_id: string; tipo: string; fecha: string; estado: string; orden_laboratorio_at: string | null }>(citas));
   const examenesPor = porProceso(filasDe<{ proceso_id: string; fase: number; resultado: string }>(examenes));
   const pruebasPor = porProceso(filasDe<{ proceso_id: string; resultado: string }>(pruebas));
@@ -114,7 +114,14 @@ async function puntosDelTablero(filas: Record<string, unknown>[]): Promise<Map<s
     const x = extras.get(id) ?? {};
     let antecedentes: DatosTarjeta["antecedentes"] = null;
     if (conAntecedentes.includes(id)) {
-      const ev = evaluarAntecedentes((verifPor.get(id) ?? []) as ConsultaGuardada[], { reglas, nombre: (f.nombre as string | null) ?? null, identidadConfirmada: x.licencia_verificada_runt === true });
+      const verifs = verifPor.get(id) ?? [];
+      const nombre = (f.nombre as string | null) ?? null;
+      const cedula = String(f.cedula ?? "").replace(/\D/g, "");
+      // Como en la ficha (7-dic-2026): también vale el nombre que trae la Procuraduría o la Policía.
+      const identidadConfirmada =
+        x.licencia_verificada_runt === true ||
+        motivoIdentidadConfirmada({ nombre, runtConfirmado: false, runt: null, licenciaVerificada: false, certificados: verifs.filter((v) => v.estado === "ok" && !!cedula && v.cedula === cedula) }) !== null;
+      const ev = evaluarAntecedentes(verifs as ConsultaGuardada[], { reglas, nombre, identidadConfirmada });
       antecedentes = { fuentes: ev.fuentes.map((y) => ({ fuente: y.fuente, estado: y.estado, accion: y.accion, motivo: y.motivo })), veredicto: ev.veredicto, decision: (x.antecedentes_decision as string | null) ?? null };
     }
     const citasP = citasPor.get(id) ?? [];

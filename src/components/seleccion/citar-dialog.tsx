@@ -6,7 +6,8 @@
  * confirmar, lo envía de una vez. Si ya tiene una cita en pie, la reprograma.
  * Desde el 4-dic-2026, a quien todavía no está citado primero se le pregunta
  * si puede venir (la cita se guarda cuando dice que sí), salvo que la persona
- * marque que ya acordó la fecha con él.
+ * marque que ya acordó la fecha con él. Si trabajó antes en la empresa, aquí
+ * mismo se aprueba el reingreso (7-dic-2026).
  */
 import { useEffect, useRef, useState } from "react";
 import { CalendarClock, Loader2, X } from "lucide-react";
@@ -42,6 +43,7 @@ export function CitarDialog({
   const [vista, setVista] = useState<VistaCitacion | null>(null);
   // N4 (25-nov-2026): el texto se puede ajustar para este aspirante. null = el del catálogo.
   const [propio, setPropio] = useState<string | null>(null);
+  const [apruebaReingreso, setApruebaReingreso] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const pedido = useRef(0);
@@ -72,7 +74,9 @@ export function CitarDialog({
 
   const reprogramar = Boolean(datos?.vigente);
   // Las fases en orden (4-dic-2026): sin lo anterior listo no se cita por primera vez.
-  const bloqueado = !reprogramar && (datos?.faltan?.length ?? 0) > 0;
+  // Si solo falta aprobar el reingreso, lo decide aquí quien lo cita.
+  const reingreso = reprogramar ? null : (datos?.reingreso ?? null);
+  const bloqueado = !reprogramar && !reingreso && (datos?.faltan?.length ?? 0) > 0;
   // Solo cuando sale como texto: la plantilla aprobada de Meta no se puede cambiar.
   const editable = vista?.canal === "texto" || vista?.canal === "prueba";
 
@@ -115,7 +119,7 @@ export function CitarDialog({
       setEnviando(false);
       return setError("El mensaje debe tener entre 10 y 1.500 caracteres.");
     }
-    const r = await (datos.vigente ? acciones.reprogramar(datos.vigente.id, cuando, por, texto) : acciones.citar(procesoId, cuando, texto, preguntar)).catch((e: Error) => ({
+    const r = await (datos.vigente ? acciones.reprogramar(datos.vigente.id, cuando, por, texto) : acciones.citar(procesoId, cuando, texto, preguntar, Boolean(reingreso) && apruebaReingreso)).catch((e: Error) => ({
       ok: false as const,
       error: e.message,
     }));
@@ -163,6 +167,16 @@ export function CitarDialog({
             </div>
           ) : (
             <div className="space-y-4">
+              {reingreso && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  <p className="font-semibold">Es un reingreso: decida si puede seguir</p>
+                  <p className="mt-1">{reingreso}</p>
+                  <label className="mt-2 flex cursor-pointer items-start gap-2 font-medium">
+                    <input type="checkbox" checked={apruebaReingreso} onChange={(e) => setApruebaReingreso(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#4F46E5]" />
+                    Apruebo el reingreso: puede seguir en el proceso (queda en el historial con su usuario)
+                  </label>
+                </div>
+              )}
               {datos.vigente && (
                 <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
                   Ya está citado para el {fechaEnTexto(datos.vigente.fecha)} a las {horaEnTexto(datos.vigente.hora)}. Al guardar, esa cita se mueve.
@@ -313,7 +327,8 @@ export function CitarDialog({
           <button
             type="button"
             onClick={confirmar}
-            disabled={!datos || bloqueado || enviando || !fecha || !hora || (excepcion ? !excepcion.disponible : false)}
+            title={reingreso && !apruebaReingreso ? "Primero marque «Apruebo el reingreso»" : undefined}
+            disabled={!datos || bloqueado || (Boolean(reingreso) && !apruebaReingreso) || enviando || !fecha || !hora || (excepcion ? !excepcion.disponible : false)}
             className="flex h-12 items-center justify-center gap-2 rounded-lg bg-[#4F46E5] px-5 text-sm font-semibold text-white hover:bg-[#4338CA] disabled:opacity-50"
           >
             {enviando && <Loader2 className="h-4 w-4 animate-spin" />}

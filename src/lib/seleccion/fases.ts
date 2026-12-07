@@ -14,9 +14,22 @@ import type { VeredictoAntecedentes } from "./antecedentes";
 
 export type EstadoCroma = "activo" | "pausado" | "sin_configurar";
 
+/**
+ * Trabajó antes en la empresa y nadie ha aprobado el reingreso. Lo aprueba una
+ * persona al citarlo (7-dic-2026): antes la ficha decía «una persona decide si
+ * sigue (citarlo)» y la cita lo rechazaba, sin dónde aprobarlo.
+ */
+export const FALTA_REINGRESO = "Trabajó antes en la empresa: falta que Gestión Humana apruebe el reingreso (se aprueba en «Citar a la prueba de manejo»).";
+
+/** Todo lo demás está listo: solo falta que una persona apruebe el reingreso. */
+export function soloFaltaReingreso(faltan: readonly string[]): boolean {
+  return faltan.length === 1 && faltan[0] === FALTA_REINGRESO;
+}
+
 export interface DatosParaCitar {
   estado: string;
   autorizacion: string | null;
+  /** Trabajó antes en la empresa y todavía no le han aprobado el reingreso. */
   reingreso: boolean;
   preseleccion: ResultadoPreseleccionGuardado | null;
   /** El prefiltro (de la conversación o del proceso), con la licencia del RUNT si la verificó. */
@@ -46,7 +59,7 @@ export function faltasParaCitar(d: DatosParaCitar): string[] {
   if (!(ESTADOS_ANTES_DE_CITAR as readonly string[]).includes(d.estado)) return [];
   const faltan: string[] = [];
   if (d.autorizacion !== "si") faltan.push("La autorización de tratamiento de datos (sin ella no se consulta nada).");
-  if (d.reingreso) faltan.push("Trabajó antes en la empresa: falta que Gestión Humana revise el reingreso.");
+  if (d.reingreso) faltan.push(FALTA_REINGRESO);
   const pre = d.preseleccion;
   if (pre?.global === "no_cumple" && pre.incumplido) {
     faltan.push(`No cumple: ${NOMBRE_REQUISITO[pre.incumplido]} — ${pre[pre.incumplido].motivo}`);

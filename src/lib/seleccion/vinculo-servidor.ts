@@ -7,7 +7,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTOR_SISTEMA, cambiarEstadoProceso, registrarEvento } from "@/lib/contratacion/servidor";
 import { CAUSA_YA_TRABAJA } from "@/lib/contratacion/constants";
-import { cedulaNormalizada, cedulasMencionadas, type VinculoEmpresa } from "./vinculo";
+import { cedulaNormalizada, cedulasMencionadas, resumenVinculo, type VinculoEmpresa } from "./vinculo";
+import { soloFaltaReingreso } from "./fases";
 import { inicioVigenteProceso } from "./servidor";
 
 /** Conductor con esa cédula en Gestivo (activo o retirado), o null. Nunca lanza. */
@@ -64,6 +65,17 @@ export async function vinculoDeCedulas(cedulas: (string | null | undefined)[], t
   const conocida = cedulas.map(cedulaNormalizada).find((c): c is string => !!c);
   const cedula = conocida ?? cedulasMencionadas(textos)[0];
   return cedula ? vinculoConEmpresa(cedula) : null;
+}
+
+/**
+ * Lo que necesita ver quien aprueba el reingreso (cuándo trabajó y por qué
+ * salió), si es lo único que falta para citarlo; null si no hay que decidirlo.
+ */
+export async function reingresoPorAprobar(procesoId: string, faltan: string[]): Promise<string | null> {
+  if (!soloFaltaReingreso(faltan)) return null;
+  const { data: p } = await createAdminClient().from("procesos_contratacion").select("cedula").eq("id", procesoId).maybeSingle();
+  const v = await vinculoConEmpresa(p?.cedula as string | null | undefined);
+  return v ? resumenVinculo(v) : "El proceso está marcado como reingreso, pero en Gestivo no aparece su vinculación anterior.";
 }
 
 /** Vínculo de una conversación de WhatsApp (cédula leída, proceso enlazado y mensajes del aspirante). */

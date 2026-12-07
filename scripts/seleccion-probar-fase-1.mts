@@ -200,7 +200,10 @@ try {
     revisar("no deja una hora anterior a este momento", !antes.ok && /anteriores/.test(antes.error ?? ""), antes);
     const festivo = await enviarAExamenes(fp.id, actor, { fecha: "2026-12-08", hora: "07:00", laboratorioId: rescate.id });
     revisar("no deja un festivo (8 de diciembre)", !festivo.ok && /festivo/.test(festivo.error ?? ""), festivo);
-    const noAtiende = await enviarAExamenes(fp.id, actor, { fecha: "2026-12-01", hora: "07:00", laboratorioId: labTemp });
+    // El próximo miércoles, de la otra semana (era una fecha fija y ya pasó): ese laboratorio solo atiende los domingos.
+    const miercoles = new Date(`${hoyB}T12:00:00Z`);
+    miercoles.setUTCDate(miercoles.getUTCDate() + 7 + ((3 - miercoles.getUTCDay() + 7) % 7));
+    const noAtiende = await enviarAExamenes(fp.id, actor, { fecha: miercoles.toISOString().slice(0, 10), hora: "07:00", laboratorioId: labTemp });
     revisar("no deja un laboratorio que no atiende ese día", !noAtiende.ok && /no atiende/.test(noAtiende.error ?? ""), noAtiende);
     // Hoy dentro de una hora si Rescate atiende hoy y alcanza; si no, el siguiente día que atienda a las 7:15.
     const enUnaHora = (() => { const [h, m] = ahoraB.split(":").map(Number); const t = h * 60 + m + 60; return t < 23 * 60 ? `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}` : null; })();

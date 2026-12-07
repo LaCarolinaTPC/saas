@@ -152,6 +152,8 @@ export interface DatosCitar {
   preguntada?: { fecha: string; hora: string; otraFecha: boolean; envio?: string | null; acepto?: boolean } | null;
   /** Lo que falta para citarlo por primera vez (las fases en orden, 4-dic-2026). */
   faltan?: string[];
+  /** Solo falta aprobar el reingreso (7-dic-2026): cuándo trabajó y por qué salió. */
+  reingreso?: string | null;
 }
 
 export interface AccionesCitar {
@@ -161,8 +163,9 @@ export interface AccionesCitar {
   /**
    * `textoPropio`: el mensaje ajustado para este aspirante (solo sale así con la ventana de 24 h abierta).
    * `preguntar`: solo le pregunta si puede venir; la cita se guarda cuando diga que sí.
+   * `aprobarReingreso`: quien cita aprueba el reingreso (queda en el historial).
    */
-  citar(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar?: boolean): Promise<ResultadoAgenda>;
+  citar(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar?: boolean, aprobarReingreso?: boolean): Promise<ResultadoAgenda>;
   reprogramar(citaId: string, cuando: { fecha: string; hora: string }, por: "aspirante" | "empresa", textoPropio?: string | null): Promise<ResultadoAgenda>;
 }
 

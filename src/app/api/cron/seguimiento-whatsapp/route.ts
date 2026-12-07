@@ -27,6 +27,7 @@ import { cerrarChatsInactivos } from "@/lib/comunicaciones/cierre-inactividad";
 import { sincronizarListosPendientes } from "@/lib/seleccion/listo-contratar-servidor";
 import { enviarOrdenesDelDia } from "@/lib/seleccion/laboratorios-servidor";
 import { notificarChatsHumano } from "@/lib/seleccion/notificaciones-servidor";
+import { MS_PARA_LANZAR_CONSULTAS } from "@/lib/verificacion/reintentos";
 import { resolverSimitConductoresPendientes } from "@/lib/conductores/simit-servidor";
 
 export const runtime = "nodejs";
@@ -51,6 +52,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
   try {
+    // Con Croma caído cada consulta tarda minutos: después de esta hora no se lanzan más en esta pasada.
+    const hasta = Date.now() + MS_PARA_LANZAR_CONSULTAS;
     const r = await ejecutarSeguimiento();
     // Selección de conductores (entrega 1): cada parte por separado, para que
     // un fallo en una no impida las demás ni el seguimiento.
@@ -71,9 +74,9 @@ export async function GET(request: NextRequest) {
     // Las que ya estaban en curso (arriba) sí se terminan: ya se pagaron.
     const sinGasto = await topeAlcanzado();
     const porTope = { omitida: "tope mensual del gasto alcanzado" };
-    const runtFaltantes = sinGasto ? porTope : await intentar(() => consultarRuntFaltantes());
+    const runtFaltantes = sinGasto ? porTope : await intentar(() => consultarRuntFaltantes(5, { hasta }));
     // SIMIT que Croma no completó: se vuelve a lanzar (con freno) hasta que responda o una persona lo revise a mano.
-    const simitRelanzado = sinGasto ? porTope : await intentar(() => relanzarSimitFallidos());
+    const simitRelanzado = sinGasto ? porTope : await intentar(() => relanzarSimitFallidos(3, { hasta }));
     // Verificaciones que se habían demorado y ya respondieron: el asistente le
     // cuenta el resultado al aspirante (se le había dicho que le avisábamos).
     const terminados = new Set([
@@ -85,7 +88,8 @@ export async function GET(request: NextRequest) {
     for (const procesoId of terminados) await avisarResultadoRevision(procesoId);
     // Después de terminar las pendientes, lanza los antecedentes que faltan (con
     // freno si una fuente sigue caída). Si el RNMC rechaza la fecha, el asistente la pide.
-    const lanzados = sinGasto ? porTope : await intentar(() => lanzarAntecedentesPendientes());
+    // Con el tope alcanzado no consulta, pero quien ya tiene sus respuestas sigue el proceso (7-dic-2026).
+    const lanzados = await intentar(() => lanzarAntecedentesPendientes(2, { consultar: !sinGasto, hasta }));
     if (lanzados && "fechaRechazada" in lanzados) {
       for (const procesoId of lanzados.fechaRechazada) await avisarResultadoRevision(procesoId);
     }

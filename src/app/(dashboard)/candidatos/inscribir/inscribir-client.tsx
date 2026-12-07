@@ -11,13 +11,14 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, CalendarClock, Check, CheckCircle2, CircleAlert, CircleDashed, Loader2, RefreshCw, Search, UserPlus, XCircle } from "lucide-react";
 import { CAUSAS_NO_CONTRATO, CAUSAS_PRESELECCION, MEDIOS_POSTULACION, estadoInfo } from "@/lib/contratacion/constants";
-import { PASOS_INSCRIPCION, queFaltaEnElPaso, type PasoInscripcion } from "@/lib/seleccion/fases";
+import { PASOS_INSCRIPCION, queFaltaEnElPaso, soloFaltaReingreso, type PasoInscripcion } from "@/lib/seleccion/fases";
 import { SinPermiso } from "@/components/permisos/sin-permiso";
 import type { EntornoInscripcion, ModoFuente, ProcesoEnCurso, VistaInscripcion } from "@/lib/seleccion/inscripcion-servidor";
 import { decidirAntecedentes } from "@/lib/contratacion/actions";
 import { fechaEnTexto, horaEnTexto } from "@/lib/seleccion/agenda";
 import { CITAR_REAL } from "@/components/seleccion/acciones-reales";
 import { CitarDialog } from "@/components/seleccion/citar-dialog";
+import { EstadoPregunta } from "@/components/seleccion/estado-pregunta";
 import { textoCitado } from "@/components/seleccion/profesor-tipos";
 import { PasoContratacion, PasoExamen, PasoPrueba, PasoReconocimiento } from "./pasos-despues";
 import { Dato, Segmentos } from "./partes";
@@ -806,7 +807,7 @@ function PasoRequisitos({ vista, entorno, ocupado, correr }: { vista: VistaInscr
             )}
           </>
         )}
-        {vista.reingreso && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Trabajó antes en la empresa: Gestión Humana revisa el reingreso antes de citarlo.</p>}
+        {vista.reingreso && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Trabajó antes en la empresa: el reingreso se aprueba al citarlo (paso 4).</p>}
       </div>
     </div>
   );
@@ -984,10 +985,18 @@ function PasoAntecedentes({
 
 function PasoCita({ vista, ocupado, onCitar }: { vista: VistaInscripcion; ocupado: boolean; onCitar: () => void }) {
   const antes = ["pendiente", "antecedentes"].includes(vista.estado);
+  // El reingreso se aprueba en la ventana de citar (7-dic-2026): no impide abrirla.
+  const reingreso = antes && soloFaltaReingreso(vista.faltanParaCitar);
+  const bloqueado = antes && !reingreso && vista.faltanParaCitar.length > 0;
   return (
     <div className="space-y-4">
       <h2 className="text-base font-semibold text-gray-900">4. Cita a la prueba de manejo</h2>
-      {antes && vista.faltanParaCitar.length > 0 && (
+      {reingreso && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <span className="font-semibold">Es un reingreso</span>: lo demás está listo. Al citarlo verá cuándo trabajó y por qué salió, y ahí mismo aprueba que siga. Si no sigue, ciérrelo abajo.
+        </p>
+      )}
+      {bloqueado && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           <p className="font-semibold">Todavía no se puede citar: falta terminar la fase anterior.</p>
           <ul className="mt-1 list-disc pl-5">
@@ -1004,44 +1013,10 @@ function PasoCita({ vista, ocupado, onCitar }: { vista: VistaInscripcion; ocupad
       )}
       {!vista.cita && vista.pregunta && <EstadoPregunta pregunta={vista.pregunta} />}
       {(antes || vista.estado === "citado") && (
-        <button type="button" className={primario} disabled={ocupado || (antes && vista.faltanParaCitar.length > 0)} onClick={onCitar}>
+        <button type="button" className={primario} disabled={ocupado || bloqueado} onClick={onCitar}>
           <CalendarClock className="h-4 w-4" /> {vista.cita ? "Mover la cita" : "Citar a la prueba de manejo"}
         </button>
       )}
-    </div>
-  );
-}
-
-/** La pregunta «¿puede venir?»: si salió, si quedó como borrador o si no hay a dónde enviarla. */
-function EstadoPregunta({ pregunta }: { pregunta: NonNullable<VistaInscripcion["pregunta"]> }) {
-  const cuando = `el ${fechaEnTexto(pregunta.fecha)} a las ${horaEnTexto(pregunta.hora)}`;
-  const salio = !pregunta.envio || pregunta.envio === "enviado" || pregunta.envio === "prueba";
-  if (salio) {
-    return (
-      <p className="rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900">
-        Se le preguntó si puede venir {cuando}
-        {pregunta.otraFecha
-          ? " y dijo que no puede: proponga otra fecha."
-          : pregunta.acepto
-            ? " y dijo que sí: ya tiene la citación. La cita se guarda cuando la confirme."
-            : ". Cuando diga que sí le llega la citación, y la cita se guarda cuando la confirme."}
-      </p>
-    );
-  }
-  const porque =
-    pregunta.envio === "borrador"
-      ? "quedó como borrador en la bandeja de Comunicaciones (el mensaje está en «revisar antes de enviar», o pasaron más de 24 horas y no hay plantilla aprobada)"
-      : pregunta.envio === "sin_conversacion"
-        ? "no salió: el proceso no tiene celular ni chat de WhatsApp"
-        : `no salió (${(pregunta.envio ?? "").replace(/_/g, " ")})`;
-  return (
-    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-      <p>
-        Gestivo propuso la cita {cuando}, pero la pregunta <span className="font-semibold">{porque}</span>. Todavía no se le ha escrito.
-      </p>
-      <p className="mt-1">
-        Envíela desde Comunicaciones o, si ya habló con él, use «Citar a la prueba de manejo» y elija «Sí, ya la acordamos»: la cita se guarda y sale la citación.
-      </p>
     </div>
   );
 }

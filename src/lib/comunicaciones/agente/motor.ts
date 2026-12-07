@@ -838,7 +838,12 @@ export function construirSistema(
         "- Cuando acepte trasladarse por su cuenta («sí», «sí, por mi cuenta», «no hay problema»), el traslado está respondido (cumple): no se lo vuelvas a preguntar y sigue con lo que falte. Si todavía no está en la ciudad, pregúntale una sola vez cuándo estaría allá (no es requisito: Gestión Humana lo tiene en cuenta para citarlo).",
         "- Si al saber que es por su cuenta dice que entonces no puede trasladarse, trátalo como a quien no se traslada (los intentos de arriba). Si pregunta por ayudas, transporte, alojamiento o comida, repítele que corre por su cuenta.",
         ...reglasLicencia(seleccion.licenciaVerificada, requisitos.licencias),
-        ...(seleccion.vinculoEmpresa === "retirado"
+        ...(seleccion.vinculoEmpresa === "retirado" && seleccion.cita
+          ? [
+              // Ya le aprobaron el reingreso (7-dic-2026): mandan las reglas de la cita, no «una persona revisará su proceso».
+              "- Según los registros de la empresa, esta persona ya trabajó con nosotros como conductor. Sigue el proceso normalmente, pero no le menciones su retiro ni le preguntes por qué salió (si lo cuenta, agradécele y sigue).",
+            ]
+          : seleccion.vinculoEmpresa === "retirado"
           ? [
               "- Según los registros de la empresa, esta persona ya trabajó con nosotros como conductor. Sigue el proceso normalmente, pero no le menciones su retiro ni le preguntes por qué salió (si lo cuenta, agradécele y sigue). Cuando ya tenga todo, en vez de decirle que lo van a citar, dile que una persona de Gestión Humana revisará su proceso y se contactará con él, y que esté atento a su teléfono.",
             ]

@@ -8,7 +8,7 @@
 import { antecedentesDelProceso, datosFichaProceso, procesoCompleto } from "@/lib/contratacion/actions";
 import { datosEntrega3 } from "@/app/(dashboard)/candidatos/entrega3-actions";
 import { datosDiaContratacion, datosExperiencia, documentosLeidos } from "@/app/(dashboard)/candidatos/entrega4-actions";
-import { citasYProfesorDeProceso } from "@/app/(dashboard)/candidatos/agenda-actions";
+import { citasYProfesorDeProceso, siguientePasoCita } from "@/app/(dashboard)/candidatos/agenda-actions";
 import { botonesPlantillasPrueba, fichaPrueba } from "@/lib/seleccion/prueba-actions";
 import { candidatosDePrueba } from "@/lib/seleccion/prueba-profesor-actions";
 import { novedadesHoy } from "@/app/(dashboard)/candidatos/seleccion/notificaciones-actions";
@@ -23,6 +23,7 @@ export const LECTURAS_FICHA = {
   datosExperiencia,
   documentosLeidos,
   citasYProfesorDeProceso,
+  siguientePasoCita,
   // Chat de prueba de Selección: la ficha del candidato de prueba y lo que el chat lee al abrirse.
   fichaPrueba,
   candidatosDePrueba,

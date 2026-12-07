@@ -26,7 +26,7 @@ import {
   vincularCandidatoVacante,
 } from "@/lib/contratacion/servidor";
 import {
-  avisarCierrePorAntecedentes, evaluarAntecedentesProceso, leerAjustes, marcarListoParaCitar, marcarRevisionAntecedentes, reevaluarPreseleccion, valorAjuste,
+  avisarCierrePorAntecedentes, evaluarAntecedentesProceso, leerAjustes, marcarListoParaCitar, marcarRevisionAntecedentes, motivoIdentidad, reevaluarPreseleccion, valorAjuste,
   type EvaluacionProceso,
 } from "@/lib/seleccion/servidor";
 import { consultarAntecedentesProceso, consultarSimitProceso, revalidarRnmcSinNombre, type ResultadoConsultaSimit } from "@/lib/verificacion/servidor";
@@ -507,7 +507,7 @@ export async function updateProcesoEstado(id: string, estado: string, causa?: st
 /** Botón «Consultar SIMIT» de la ficha (Croma si está configurado; si no, modo manual). */
 export async function consultarSimit(id: string): Promise<ResultadoConsultaSimit> {
   const perms = await assertEditor();
-  const r = await consultarSimitProceso(id, actorUsuario(perms));
+  const r = await consultarSimitProceso(id, actorUsuario(perms), { forzar: true });
   revalidatePath("/candidatos");
   return r;
 }
@@ -596,7 +596,8 @@ export async function listarConsultasExternas(id: string): Promise<ConsultaExter
     .select("id, fuente, proveedor, estado, valor, resultado, error, consultado_por, created_at, pdf_path")
     .eq("proceso_id", id)
     .order("created_at", { ascending: false })
-    .limit(30);
+    // Eran 30: con una fuente caída, sus reintentos (hubo 61) tapaban las respuestas de las demás.
+    .limit(300);
   if (error) return [];
   const urls = await firmarMedios((data ?? []).map((f) => (f.pdf_path as string | null) ?? "").filter(Boolean));
   return (data ?? []).map(({ pdf_path, ...f }) => ({ ...f, pdf_url: pdf_path ? (urls.get(pdf_path as string) ?? null) : null })) as ConsultaExternaVista[];
@@ -972,17 +973,20 @@ export async function datosFichaProceso(p: { id: string; cedula: string | null; 
   consultas: ConsultaExternaVista[] | null;
   documentos: DocumentoProceso[] | null;
   vinculo: VinculoEmpresa | null;
+  /** La cédula es de esa persona: con eso vale un RNMC limpio sin el nombre (7-dic-2026). */
+  identidadConfirmada: boolean;
 }> {
   const perms = await getCurrentPermissions();
   if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver candidatos.");
-  const [eventos, anteriores, consultas, documentos, vinculo] = await Promise.all([
+  const [eventos, anteriores, consultas, documentos, vinculo, identidadConfirmada] = await Promise.all([
     listarEventosProceso(p.id).catch(() => null),
     postulacionesAnteriores({ procesoId: p.id, cedula: p.cedula, telefono: p.celular }).catch(() => null),
     listarConsultasExternas(p.id).catch(() => null),
     listarDocumentosProceso(p.id).catch(() => null),
     vinculoEmpresaProceso(p.id).catch(() => null),
+    motivoIdentidad(p.id).then((m) => m !== null, () => false),
   ]);
-  return { eventos, anteriores, consultas, documentos, vinculo };
+  return { eventos, anteriores, consultas, documentos, vinculo, identidadConfirmada };
 }
 
 /** «Reintentar en Croma» una fuente revisada a mano (27-nov-2026). Gasta una consulta. */

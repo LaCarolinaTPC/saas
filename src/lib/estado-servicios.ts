@@ -34,6 +34,7 @@ export interface EstadoServicio {
   /**
    * Croma por fuente (26-nov-2026): una fuente puede caerse mientras las demás
    * responden (el RNMC, por ejemplo), y juntas nunca sumaban errores seguidos.
+   * La IA, por uso (7-dic-2026): chat, notas de voz, documentos y novedades.
    */
   partes?: ParteServicio[];
   /**
@@ -83,7 +84,7 @@ export async function leerPaginaEstadoCroma(): Promise<PaginaEstado | null> {
   return datos;
 }
 
-/** Una fuente de Croma (RNMC, Policía, SIMIT…), evaluada por separado. */
+/** Una fuente de Croma (RNMC, Policía, SIMIT…) o un uso de la IA (chat, notas de voz…), evaluado por separado. */
 export interface ParteServicio {
   id: string;
   nombre: string;
@@ -241,6 +242,104 @@ export function evaluarCroma(
   };
 }
 
+// ── La IA por uso (7-dic-2026) ─────────────────────────────────────────────
+
+/** Para qué se usa la IA y qué pasa mientras ese uso falla. */
+export const USOS_IA: Record<string, { nombre: string; mientras: string }> = {
+  chat: { nombre: "Chat con los aspirantes", mientras: "Mientras tanto, los chats donde falló quedan en la Bandeja como «Requieren humano»: contéstelos a mano." },
+  voz: { nombre: "Notas de voz", mientras: "Mientras tanto el asistente no entiende los audios y pide que se los escriban; una persona los puede oír en el chat." },
+  documentos: { nombre: "Lectura de documentos", mientras: "Mientras tanto las fotos y los PDF no se leen solos: revíselos en la ficha, pestaña Documentos." },
+  novedades: { nombre: "Verificar novedades", mientras: "Mientras tanto, en Operativo › Novedades hay que comprobar la fuente a mano." },
+};
+
+const PROVEEDOR_IA: Record<string, { nombre: string; recarga: string }> = {
+  anthropic: { nombre: "Claude", recarga: "platform.claude.com › Billing" },
+  openrouter: { nombre: "OpenRouter", recarga: "openrouter.ai › Credits" },
+  openai: { nombre: "OpenAI", recarga: "platform.openai.com › Billing" },
+};
+
+/**
+ * El proveedor no va a responder hasta que alguien haga algo: sin saldo, o la clave no sirve. No es
+ * una caída pasajera, así que el aviso no se quita porque pasen unas horas sin intentos.
+ */
+export function fallaDefinitivaIa(error: string | null | undefined): "saldo" | "clave" | null {
+  const t = String(error ?? "");
+  if (/no tiene saldo|l[ií]mite de gasto|insufficient[ _](credits|quota|balance)|credit balance|more credits|\(402\)|HTTP 402/i.test(t)) return "saldo";
+  if (/API key de .* no es v[aá]lida|Falta la API key|\(401\)|HTTP 401/i.test(t)) return "clave";
+  return null;
+}
+
+/** «Claude · claude-haiku-5-5», «OpenRouter». */
+function quienIa(l: { proveedor: string; modelo?: string | null }): string {
+  const p = PROVEEDOR_IA[l.proveedor]?.nombre ?? l.proveedor;
+  return l.proveedor === "anthropic" && l.modelo ? `${p} · ${l.modelo}` : p;
+}
+
+/** Cuánto dura el aviso de una falla definitiva si nadie ha vuelto a usar ese servicio. */
+const DIAS_FALLA_DEFINITIVA = 7;
+
+/**
+ * La IA por uso. Antes solo se miraba si el asistente contestaba el chat: entre el 30-nov y el
+ * 7-dic-2026 no se transcribió ni una nota de voz (OpenRouter sin saldo) y la barra decía que la
+ * IA funcionaba. `chat`: las ejecuciones del asistente, que también cuentan lo que falló sin
+ * llegar al proveedor. Pura.
+ */
+export function evaluarIa(
+  llamadas: { fuente: string; proveedor: string; modelo?: string | null; ok: boolean; at: string; error?: string | null }[],
+  chat: EventoServicio[],
+  ahora: Date = new Date()
+): { partes: ParteServicio[]; resumen: Pick<EstadoServicio, "nivel" | "seguidos" | "errores24h" | "total24h" | "ultimoError" | "ultimoOkAt" | "nombre" | "consejo"> } {
+  const orden = [...llamadas].sort((a, b) => b.at.localeCompare(a.at));
+  const partes: ParteServicio[] = [...new Set(orden.map((l) => l.fuente))]
+    .map((id): ParteServicio => {
+      const suyas = orden.filter((l) => l.fuente === id);
+      const r = evaluarEventos(suyas, ahora);
+      const ultima = suyas[0];
+      const definitiva = !ultima.ok && ahora.getTime() - new Date(ultima.at).getTime() <= DIAS_FALLA_DEFINITIVA * 24 * HORA ? fallaDefinitivaIa(ultima.error) : null;
+      const nivel: NivelServicio = definitiva ? "fallando" : r.nivel;
+      const falla = suyas.find((l) => !l.ok);
+      const uso = USOS_IA[id];
+      const prov = falla ? PROVEEDOR_IA[falla.proveedor] : undefined;
+      const arreglo = !falla
+        ? ""
+        : definitiva === "saldo"
+          ? `${prov?.nombre ?? falla.proveedor} no tiene saldo: hay que recargarlo en ${prov?.recarga ?? "la página del proveedor"}.`
+          : definitiva === "clave"
+            ? `La clave de ${prov?.nombre ?? falla.proveedor} falta o no es válida: revísela en Configuración › Proveedores de IA.`
+            : `${prov?.nombre ?? falla.proveedor} no está respondiendo: puede ser pasajero. Si sigue, cambie el proveedor o el modelo en Selección › IA.`;
+      return {
+        id,
+        nombre: `${uso?.nombre ?? id} (${quienIa(nivel === "fallando" && falla ? falla : ultima)})`,
+        ...r,
+        nivel,
+        consejo: nivel === "fallando" ? `${arreglo} ${uso?.mientras ?? ""}`.trim() : null,
+        portal: null,
+      };
+    })
+    // El chat primero: es lo que más afecta.
+    .sort((a, b) => Number(b.nivel === "fallando") - Number(a.nivel === "fallando") || Number(b.id === "chat") - Number(a.id === "chat") || a.nombre.localeCompare(b.nombre, "es"));
+
+  const asistente = evaluarEventos(chat, ahora);
+  const caidas = partes.filter((p) => p.nivel === "fallando");
+  if (!caidas.length) return { partes, resumen: { ...asistente, nombre: NOMBRES.ia, consejo: asistente.nivel === "fallando" ? CONSEJO.ia : null } };
+  const peor = caidas[0];
+  // El asistente falla y el chat no está entre lo que falló en el proveedor: se dicen las dos cosas.
+  const tambienChat = asistente.nivel === "fallando" && !caidas.some((p) => p.id === "chat");
+  return {
+    partes,
+    resumen: {
+      nivel: "fallando",
+      seguidos: peor.seguidos,
+      errores24h: caidas.reduce((s, p) => s + p.errores24h, 0),
+      total24h: caidas.reduce((s, p) => s + p.total24h, 0),
+      ultimoError: peor.ultimoError,
+      ultimoOkAt: peor.ultimoOkAt,
+      nombre: `IA: ${[...(tambienChat ? ["Asistente"] : []), ...caidas.map((p) => p.nombre)].join(", ")}`,
+      consejo: [...(tambienChat ? [CONSEJO.ia] : []), ...new Set(caidas.map((p) => p.consejo).filter((x): x is string => !!x))].join(" "),
+    },
+  };
+}
+
 /**
  * El correo con sus tres señales (27-nov-2026), puro: si el SMTP no deja iniciar
  * sesión, está fallando aunque los últimos envíos salieran bien (nadie se enteraba
@@ -299,7 +398,8 @@ async function calcular(): Promise<EstadoServicio[]> {
   const { correoConfigurado } = await import("@/lib/correo/enviar");
   const { revisarSmtp, leerEstadoBrevo } = await import("@/lib/correo/salud");
   const db = createAdminClient();
-  const [croma, ia, wa, correo, pausado, pagina, bitacora, smtp, brevo] = await Promise.all([
+  const llamadasIa = () => db.from("servicios_llamadas").select("fuente, proveedor, modelo, ok, error, created_at").eq("servicio", "ia");
+  const [croma, ia, wa, correo, pausado, pagina, bitacora, smtp, brevo, iaChat, iaOtros] = await Promise.all([
     // Por fuente (26-nov-2026): las suficientes para tener las últimas de cada una.
     db.from("verificaciones_externas").select("fuente, estado, error, created_at").eq("proveedor", "croma").in("estado", ["ok", "hallazgo", "error"]).order("created_at", { ascending: false }).limit(300),
     db.from("wa_agente_ejecuciones").select("resultado, error, created_at").in("resultado", ["respondido", "transferido", "error"]).order("created_at", { ascending: false }).limit(30),
@@ -318,6 +418,10 @@ async function calcular(): Promise<EstadoServicio[]> {
     db.from("correo_envios").select("resultado, error, created_at").order("created_at", { ascending: false }).limit(30),
     correoConfigurado() ? revisarSmtp() : Promise.resolve(null),
     correoConfigurado() ? leerEstadoBrevo() : Promise.resolve(null),
+    // La IA por uso (7-dic-2026). Los demás aparte del chat: son cientos de llamadas al día y los taparían.
+    // Sin la tabla (migración 20261126191610), queda solo lo del asistente.
+    llamadasIa().eq("fuente", "chat").order("created_at", { ascending: false }).limit(30),
+    llamadasIa().neq("fuente", "chat").order("created_at", { ascending: false }).limit(150),
   ]);
   const filas = (r: { data: unknown }) => (r.data ?? []) as Record<string, unknown>[];
   const eventos: Record<Exclude<IdServicio, "croma">, EventoServicio[]> = {
@@ -331,7 +435,19 @@ async function calcular(): Promise<EstadoServicio[]> {
   const porFuente = evaluarCroma(
     filas(croma).map((f) => ({ fuente: String(f.fuente ?? "otra"), ok: f.estado !== "error", at: f.created_at as string, error: f.error as string | null }))
   );
+  const porUso = evaluarIa(
+    [...filas(iaChat), ...filas(iaOtros)].map((f) => ({
+      fuente: String(f.fuente ?? "otra"),
+      proveedor: String(f.proveedor ?? ""),
+      modelo: f.modelo as string | null,
+      ok: f.ok === true,
+      at: f.created_at as string,
+      error: f.error as string | null,
+    })),
+    eventos.ia
+  );
   return (Object.keys(NOMBRES) as IdServicio[]).map((id): EstadoServicio => {
+    if (id === "ia") return { id, ...porUso.resumen, partes: porUso.partes };
     if (id === "croma") {
       let nivel: NivelServicio = !process.env.CROMA_API_KEY?.trim() ? "sin_configurar" : pausado ? "pausado" : porFuente.resumen.nivel;
       // Su página de estado reporta problemas: aunque nuestras últimas respuestas fueran buenas, se avisa.

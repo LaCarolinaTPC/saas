@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { faltasParaCitar, pasoTrasCitar, PASOS_INSCRIPCION, type DatosParaCitar } from "./fases";
+import { faltasParaCitar, pasoTrasCitar, PASOS_INSCRIPCION, soloFaltaReingreso, type DatosParaCitar } from "./fases";
 import type { ResultadoPreseleccionGuardado } from "@/lib/contratacion/constants";
 
 const verde = (motivo = "OK") => ({ color: "verde" as const, motivo, origen: null });
@@ -42,6 +42,13 @@ test("no cumple, reingreso y traslado sin responder", () => {
   assert.match(faltasParaCitar({ ...completo, preseleccion: pre({ licencia: rojo, global: "no_cumple", incumplido: "licencia" }) })[0], /No cumple: Licencia \(RUNT\) — No tiene licencia/);
   assert.match(faltasParaCitar({ ...completo, reingreso: true })[0], /reingreso/);
   assert.match(faltasParaCitar({ ...completo, preseleccion: pre({ residencia: { color: "pendiente", motivo: "Vive fuera", origen: "declarado" } as never }) })[0], /se traslada/);
+});
+
+test("solo falta aprobar el reingreso: se puede decidir al citarlo; con algo más pendiente, no", () => {
+  assert.equal(soloFaltaReingreso(faltasParaCitar({ ...completo, reingreso: true })), true);
+  assert.equal(soloFaltaReingreso(faltasParaCitar({ ...completo, reingreso: true, antecedentes: null })), false);
+  assert.equal(soloFaltaReingreso(faltasParaCitar(completo)), false);
+  assert.equal(soloFaltaReingreso(faltasParaCitar({ ...completo, antecedentes: null })), false);
 });
 
 test("Croma en pausa o sin configurar: no se exigen los antecedentes (los revisa una persona)", () => {

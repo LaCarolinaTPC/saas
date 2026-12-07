@@ -704,6 +704,16 @@ export function errorTransitorio(error: string | null | undefined): boolean {
   );
 }
 
+/**
+ * ¿Croma no pudo consultar, por lo que sea? Además de lo pasajero, la cuenta: sin créditos, plan
+ * vencido o clave rechazada. No dice nada de la persona, así que cuenta para el freno del cron y el
+ * RNMC pasa al portal de la Policía. El 1 y 2-dic-2026 el plan se quedó sin créditos: como no era
+ * «pasajero», un mismo proceso se consultó 61 veces (cada 15 minutos) y nunca se usó el portal.
+ */
+export function errorDeCroma(error: string | null | undefined): boolean {
+  return errorTransitorio(error) || /no credits|credits left|plan_limit|upgrade (at|your)|insufficient|unauthori[sz]ed|forbidden|invalid api key|rechaz[oó] la clave|\b40[123]\b/i.test(error ?? "");
+}
+
 export interface ProveedorRnmc {
   nombre: string;
   /**

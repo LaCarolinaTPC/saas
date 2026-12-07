@@ -19,6 +19,8 @@ export interface FuentePendiente {
   motivo: string;
   /** La fuente sí respondió, con un hallazgo: la revisión a mano lo corrige o lo confirma (entrega 3). */
   conHallazgo?: boolean;
+  /** Croma respondió (RNMC limpio sin el nombre): falta confirmar que la cédula es de la persona. */
+  porConfirmar?: boolean;
   /** Todavía no se ha consultado (Croma en pausa o esperando): se puede verificar a mano igual. */
   sinConsultar?: boolean;
 }
@@ -182,7 +184,7 @@ export function RevisionManual({
   return (
     <section className="rounded-lg border border-red-200 bg-red-50 p-3">
       <h4 className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-red-800">
-        <TriangleAlert className="h-4 w-4" /> {pendientes.every((p) => p.conHallazgo) ? "Revisar a mano" : "Croma no respondió: revisar a mano"}
+        <TriangleAlert className="h-4 w-4" /> {pendientes.every((p) => p.conHallazgo || p.porConfirmar) ? "Revisar a mano" : "Croma no respondió: revisar a mano"}
       </h4>
       <p className="mb-2 text-xs text-red-800">
         Si ya lo revisaste en el portal oficial, registra aquí lo que encontraste: la fuente queda respondida con tu revisión y no se vuelve a consultar en Croma. Lo que Croma no
@@ -194,7 +196,7 @@ export function RevisionManual({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0 text-sm">
                 <span className="mr-2 rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-red-700">
-                  {p.conHallazgo ? "Con hallazgo" : p.sinConsultar ? "Sin verificar" : "Error en Croma"}
+                  {p.conHallazgo ? "Con hallazgo" : p.porConfirmar ? "Falta confirmar la identidad" : p.sinConsultar ? "Sin verificar" : "Error en Croma"}
                 </span>
                 <span className="font-medium text-gray-900">{NOMBRE[p.fuente]}</span>
                 <span className="block text-xs text-gray-500">{p.motivo}</span>

@@ -29,10 +29,11 @@ import { enlazarPrerregistro } from "@/lib/padrino/servidor";
 import type { ResultadoPreseleccionGuardado } from "@/lib/contratacion/constants";
 import { edadEfectiva } from "./extraccion";
 import { NOMBRE_FUENTE, type FuenteAntecedentes } from "./antecedentes";
+import { consultaVigente } from "./consultas-vigentes";
 import { evaluarAntecedentesProceso, faltaParaCitar, leerReglas, marcarListoParaCitar, marcarRevisionAntecedentes, reevaluarPreseleccion, textoAutorizacion } from "./servidor";
 import { aplicarVinculo } from "./vinculo-servidor";
 import { citaVigenteDeProceso, citasDeProceso, preguntaDeProceso } from "./agenda-servidor";
-import { pasoTrasCitar, type PasoInscripcion } from "./fases";
+import { pasoTrasCitar, soloFaltaReingreso, type PasoInscripcion } from "./fases";
 import {
   enviarAExamenes,
   pendienteDeExamenes,
@@ -156,8 +157,11 @@ async function fuentesDeProceso(procesoId: string): Promise<VistaInscripcion["fu
     .order("created_at", { ascending: false });
   const vacia: VistaFuente = { estado: "sin_consultar", proveedor: null, error: null, cuando: null };
   const res = { runt: vacia, simit: vacia, policia: vacia, procuraduria: vacia, contraloria: vacia, rnmc: vacia } as VistaInscripcion["fuentes"];
-  for (const f of (data ?? []) as { fuente: keyof VistaInscripcion["fuentes"]; estado: string; proveedor: string | null; error: string | null; created_at: string }[]) {
-    if (!(f.fuente in res) || res[f.fuente].estado !== "sin_consultar") continue;
+  const filas = (data ?? []) as { fuente: keyof VistaInscripcion["fuentes"]; estado: string; proveedor: string | null; error: string | null; created_at: string }[];
+  for (const fuente of Object.keys(res) as (keyof VistaInscripcion["fuentes"])[]) {
+    // La última respuesta vale aunque un reintento posterior falle (7-dic-2026).
+    const f = consultaVigente(filas.filter((x) => x.fuente === fuente));
+    if (!f) continue;
     const estado = f.estado === "pendiente" ? "pendiente" : f.estado === "error" ? "error" : "ok";
     res[f.fuente] = { estado, proveedor: f.proveedor, error: f.error, cuando: f.created_at };
   }
@@ -196,7 +200,8 @@ function pasoAntesDeCitar(v: Omit<VistaInscripcion, "paso" | "pasoMaximo">, crom
   if (v.autorizacion !== "si" || !v.celular || !runtHecho) return "datos";
   const requisitos = (v.edad != null || !!v.fechaNacimiento) && (v.ciudad != null || v.traslado != null) && v.experienciaMeses != null && v.hojaVida;
   if (v.estado === "pendiente" || !requisitos) return "requisitos";
-  if (v.faltanParaCitar.length) return "antecedentes";
+  // Si solo falta aprobar el reingreso, se decide en la cita (7-dic-2026).
+  if (v.faltanParaCitar.length && !soloFaltaReingreso(v.faltanParaCitar)) return "antecedentes";
   return "cita";
 }
 
@@ -422,7 +427,7 @@ export async function resultadoRunt(procesoId: string, modo: ModoFuente, d: Dato
   if (modo === "croma") {
     const apellido = await primerApellidoGuardado(procesoId);
     const nombre = await nombreParaRunt(procesoId, null, apellido).catch(() => ({ nombre: null, apellido: null, origen: null }));
-    const r = await consultarRuntProceso(procesoId, actor, { nombreRegistro: nombre.nombre, apellido: nombre.apellido, seguirMs: ESPERA_CROMA_MS });
+    const r = await consultarRuntProceso(procesoId, actor, { nombreRegistro: nombre.nombre, apellido: nombre.apellido, seguirMs: ESPERA_CROMA_MS, forzar: true });
     if (r.modo === "error" || r.modo === "manual") return { ok: false, error: r.mensaje };
     await reevaluarPreseleccion(procesoId);
     return { ok: true, mensaje: r.modo === "pendiente" ? r.mensaje : undefined };

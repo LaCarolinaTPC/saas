@@ -6,7 +6,7 @@
 import { cromaPausado, siCromaActivo } from "@/lib/verificacion/pausa";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CAUSA_ANTECEDENTES, type ResultadoPreseleccionGuardado } from "@/lib/contratacion/constants";
-import { ACTOR_SISTEMA, cambiarEstadoProceso, registrarEvento } from "@/lib/contratacion/servidor";
+import { ACTOR_SISTEMA, cambiarEstadoProceso, registrarEvento, type ActorProceso } from "@/lib/contratacion/servidor";
 import {
   REGLAS_POR_DEFECTO,
   cartaLaboralPendiente,
@@ -42,7 +42,7 @@ import {
   type ConsultaGuardada, type MotivoIdentidad, type EvaluacionAntecedentes, type FuenteAntecedentes, type ReglasAntecedentes, type VeredictoAntecedentes,
 } from "./antecedentes";
 import { PREFILTRO_VACIO, type DatosPrefiltro } from "./extraccion";
-import { faltasParaCitar } from "./fases";
+import { faltasParaCitar, soloFaltaReingreso } from "./fases";
 import { enviarTexto } from "@/lib/comunicaciones/whatsapp";
 import { registrarSaliente } from "@/lib/comunicaciones/registro";
 import { ventanaAbierta } from "@/lib/comunicaciones/seguimiento";
@@ -642,13 +642,68 @@ async function revisarParaCitar(
   const faltan = faltasParaCitar({
     estado,
     autorizacion: (p.autorizacion_datos as string | null) ?? null,
-    reingreso: Boolean(p.reingreso),
+    reingreso: Boolean(p.reingreso) && !(await reingresoAprobado(procesoId)),
     preseleccion: (p.preseleccion as ResultadoPreseleccionGuardado | null) ?? null,
     prefiltro: { ...PREFILTRO_VACIO, ...prefiltro, licencia: prefiltro.licencia ?? licenciaRunt },
     croma: activo ? "activo" : pausado ? "pausado" : "sin_configurar",
     antecedentes: ev ? { permite: ev.permite, veredicto: ev.veredicto, decision: ev.decision } : null,
   });
   return { faltan, ev, pausado, conv: conv ? { id: conv.id as string } : null, p };
+}
+
+/** ¿Una persona ya aprobó el reingreso en este proceso? Queda en el historial (7-dic-2026). */
+export async function reingresoAprobado(procesoId: string): Promise<boolean> {
+  const { data } = await createAdminClient()
+    .from("procesos_contratacion_eventos")
+    .select("id")
+    .eq("proceso_id", procesoId)
+    .eq("detalle->>reingreso_aprobado", "true")
+    .gte("created_at", await inicioVigenteProceso(procesoId))
+    .limit(1)
+    .maybeSingle();
+  return Boolean(data);
+}
+
+/**
+ * Una persona aprueba el reingreso al citarlo (diálogo «Citar»). Solo cuando es
+ * lo único que falta: si falta algo más no se registra nada y la cita responde
+ * qué es. No cita sola: lo hace quien llamó, con la fecha que eligió.
+ */
+export async function aprobarReingresoAlCitar(procesoId: string, actor: ActorProceso): Promise<void> {
+  if (!soloFaltaReingreso(await faltaParaCitar(procesoId))) return;
+  await registrarEvento(procesoId, { tipo: "dato", detalle: { reingreso_aprobado: true } }, actor);
+}
+
+/** ¿Quedó «Listo para citar» sin la respuesta de alguna fuente? (detalle del evento) */
+function listoIncompleto(detalle: unknown): boolean {
+  const d = (detalle ?? {}) as { faltan?: unknown; falta_rnmc?: unknown; falta_simit?: unknown };
+  return (Array.isArray(d.faltan) && d.faltan.length > 0) || d.falta_rnmc === true || d.falta_simit === true;
+}
+
+/** Cuánto se espera la primera respuesta de las fuentes opcionales antes de seguir sin ellas. */
+const ESPERA_PRIMERA_RESPUESTA_MS = 60 * 60_000;
+
+/**
+ * Acaba de entrar a «Antecedentes» y alguna fuente opcional no se ha consultado
+ * o sigue en curso (7-dic-2026): se espera hasta una hora antes de darla por no
+ * respondida. Antes quedaba «Listo para citar · Croma no respondió» a los tres
+ * minutos, sin haberla consultado. Con el tope del gasto alcanzado no se espera:
+ * no se va a consultar.
+ */
+async function esperaPrimeraRespuesta(procesoId: string, ev: EvaluacionProceso): Promise<boolean> {
+  const sinRespuesta = ev.fuentes.filter((f) => ev.faltan?.includes(f.fuente));
+  if (!sinRespuesta.some((f) => f.estado === "sin_consultar" || f.estado === "pendiente")) return false;
+  const { data } = await createAdminClient()
+    .from("procesos_contratacion_eventos")
+    .select("created_at")
+    .eq("proceso_id", procesoId)
+    .eq("estado_nuevo", "antecedentes")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!data || Date.now() - Date.parse(data.created_at as string) >= ESPERA_PRIMERA_RESPUESTA_MS) return false;
+  const { topeAlcanzado } = await import("./consumos-servidor");
+  return !(await topeAlcanzado());
 }
 
 export async function marcarListoParaCitar(procesoId: string, datos?: DatosPrefiltro | null): Promise<boolean> {
@@ -671,21 +726,26 @@ export async function marcarListoParaCitar(procesoId: string, datos?: DatosPrefi
     faltan.push("antecedentes");
     if (!p.licencia_runt && !p.licencia_verificada_runt) faltan.push("runt");
   }
-  const { data: ya } = await db
-    .from("procesos_contratacion_eventos")
-    .select("id")
-    .eq("proceso_id", procesoId)
-    .eq("detalle->>listo_para_citar", "true")
-    .gte("created_at", await inicioVigenteProceso(procesoId))
-    .limit(1)
-    .maybeSingle();
-  if (ya) return false;
-  if (conv) await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conv.id);
   // Con el RNMC opcional y sin su respuesta, queda la observación para que Gestión Humana lo revise a mano.
   // Pasó sin el SIMIT (opcional y Croma no respondió): queda la observación y no se cita solo.
   const pre = p.preseleccion as ResultadoPreseleccionGuardado | null;
   const faltaSimit = !!pre && pre.simit?.color !== "verde";
   if (faltaSimit) faltan.push("simit");
+  const { data: ya } = await db
+    .from("procesos_contratacion_eventos")
+    .select("detalle")
+    .eq("proceso_id", procesoId)
+    .eq("detalle->>listo_para_citar", "true")
+    .gte("created_at", await inicioVigenteProceso(procesoId))
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  // Ya estaba marcado. Si quedó sin alguna fuente (Croma caído) y ahora están todas, se marca otra
+  // vez y sigue solo (7-dic-2026): antes se quedaba esperando aunque Croma ya hubiera respondido.
+  if (ya && (faltan.length || !listoIncompleto(ya.detalle))) return false;
+  // Las fuentes opcionales todavía se están consultando por primera vez: no es que Croma no respondiera.
+  if (!ya && r.ev && (await esperaPrimeraRespuesta(procesoId, r.ev))) return false;
+  if (conv) await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conv.id);
   await registrarEvento(
     procesoId,
     {

@@ -7,7 +7,8 @@
  * texto de cada mensaje se devuelve para mostrarlo en el chat de prueba.
  * Quien puede usar el chat de prueba puede probar al profesor sin tener su rol.
  */
-import { faltaParaCitar } from "@/lib/seleccion/servidor";
+import { aprobarReingresoAlCitar, faltaParaCitar } from "@/lib/seleccion/servidor";
+import { reingresoPorAprobar } from "./vinculo-servidor";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentPermissions, puedeEditarEn, tienePermiso } from "@/lib/permissions";
 import { ACTOR_SISTEMA, actorUsuario, cambiarEstadoProceso } from "@/lib/contratacion/servidor";
@@ -111,6 +112,8 @@ export interface DatosParaCitarPrueba {
   preguntada: { fecha: string; hora: string; otraFecha: boolean; envio: string | null; acepto: boolean } | null;
   /** Lo que falta para citarlo por primera vez (fases, 4-dic-2026); vacío si se puede. */
   faltan: string[];
+  /** Solo falta aprobar el reingreso: cuándo trabajó y por qué salió, para decidirlo al citar (7-dic-2026). */
+  reingreso: string | null;
 }
 
 export async function datosParaCitarPrueba(procesoId: string, ahora?: string | null): Promise<DatosParaCitarPrueba> {
@@ -127,7 +130,17 @@ export async function datosParaCitarPrueba(procesoId: string, ahora?: string | n
     vigente ? Promise.resolve([] as string[]) : faltaParaCitar(procesoId),
   ]);
   const p = pregunta.pendiente;
-  return { propuesta, vista, vigente, excepciones, ajustes, puedePreguntar: pregunta.puedePreguntar, preguntada: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha, envio: p.envio, acepto: p.acepto } : null, faltan };
+  return {
+    propuesta,
+    vista,
+    vigente,
+    excepciones,
+    ajustes,
+    puedePreguntar: pregunta.puedePreguntar,
+    preguntada: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha, envio: p.envio, acepto: p.acepto } : null,
+    faltan,
+    reingreso: await reingresoPorAprobar(procesoId, faltan),
+  };
 }
 
 export async function vistaCitacionPrueba(
@@ -143,11 +156,12 @@ export async function vistaCitacionPrueba(
   return vistaCitacion(procesoId, cuando, reprogramar ? claveReprogramacion(por) : "citacion");
 }
 
-export async function citarPrueba(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar = false): Promise<ResultadoAgenda> {
+export async function citarPrueba(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar = false, aprobarReingreso = false): Promise<ResultadoAgenda> {
   try {
     const actor = await exigirPrueba();
     await exigirProcesoDePrueba(procesoId);
     const propio = typeof textoPropio === "string" ? textoPropio : null;
+    if (aprobarReingreso === true) await aprobarReingresoAlCitar(procesoId, actor);
     if (preguntar) return await proponerCita(procesoId, cuando, actor, { automatica: false, textoPropio: propio });
     return await citarProceso(procesoId, cuando, actor, { textoPropio: propio });
   } catch (e) {
