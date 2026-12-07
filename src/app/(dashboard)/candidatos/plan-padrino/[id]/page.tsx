@@ -4,6 +4,7 @@ import { canAccessSub, getCurrentPermissions, puedeEditarEn } from "@/lib/permis
 import { MODULE_HOME } from "@/lib/permissions-shared";
 import { PageHeader } from "@/components/layout/page-header";
 import { cedulaDelUsuario, getReferido } from "@/lib/padrino/datos";
+import { ponerEsquemaAlDia } from "@/lib/padrino/servidor";
 import { alertasDeReferido } from "@/lib/padrino/tablero-datos";
 import { ReferidoClient } from "./referido-client";
 
@@ -14,7 +15,10 @@ export default async function ReferidoPage({ params }: { params: Promise<{ id: s
   if (!canAccessSub(perms, "candidatos", "padrino_consulta")) {
     redirect(perms.modules[0] ? (MODULE_HOME[perms.modules[0]] ?? "/login") : "/login");
   }
-  const [datos, cedula] = await Promise.all([getReferido((await params).id), cedulaDelUsuario(perms.userId, perms.userEmail)]);
+  const { id } = await params;
+  // Mientras se decide, el tipo de ingreso y el esquema se ponen al día al abrir (no depende de «Revalidar»).
+  await ponerEsquemaAlDia(id);
+  const [datos, cedula] = await Promise.all([getReferido(id), cedulaDelUsuario(perms.userId, perms.userEmail)]);
   // El padrino no ve su propio registro (RQ-07): para él no existe.
   if (!datos || (cedula && datos.referido.cedula_padrino === cedula)) notFound();
 
