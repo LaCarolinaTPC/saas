@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { cedulaDelUsuario, getReferido } from "@/lib/padrino/datos";
 import { ponerEsquemaAlDia } from "@/lib/padrino/servidor";
 import { alertasDeReferido } from "@/lib/padrino/tablero-datos";
+import { NavPadrino } from "../nav-padrino";
 import { ReferidoClient } from "./referido-client";
 
 export const dynamic = "force-dynamic";
@@ -25,12 +26,14 @@ export default async function ReferidoPage({ params }: { params: Promise<{ id: s
   const edita = puedeEditarEn(perms, "candidatos.padrino_consulta", "candidatos.padrino_registro", "candidatos.padrino_aprobacion", "candidatos.padrino_pago");
   const alertas = await alertasDeReferido(datos.referido, datos.hitos).catch(() => []);
   return (
-    <div className="min-h-screen bg-[#F8FAFC]">
+    <div className="min-h-screen shrink-0 bg-[#F8FAFC]">
       <PageHeader
         titulo={datos.referido.nombre_referido ?? datos.referido.cedula_referido}
         icono={HeartHandshake}
         volver={{ href: "/candidatos/plan-padrino", label: "Plan Padrino" }}
-      />
+      >
+        <NavPadrino activa={null} />
+      </PageHeader>
       <ReferidoClient
         datos={datos}
         alertas={alertas.flatMap((a) => a.motivos)}

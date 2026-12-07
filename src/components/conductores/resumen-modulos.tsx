@@ -123,7 +123,8 @@ const COLOR_NIVEL: Record<string, string> = { Alto: "text-red-700", Medio: "text
 const pct = (p: number | null | undefined) => (p == null ? "" : ` (${Math.round(p * 100)} %)`);
 const etiqueta = (lista: readonly { value: string; label: string }[], v: string | null) => (v ? (lista.find((x) => x.value === v)?.label ?? v) : "Sin verificar");
 
-export async function ResumenModulosConductor({ cedula, hoy }: { cedula: string; hoy: string }) {
+/** `className` cambia el contenedor de las tarjetas (la ficha del conductor las acomoda en columnas con las suyas). */
+export async function ResumenModulosConductor({ cedula, hoy, className = "grid gap-4 sm:grid-cols-2" }: { cedula: string; hoy: string; className?: string }) {
   const perms = await getCurrentPermissions();
   const puede = (m: Parameters<typeof canAccess>[1]) => perms.isAdmin || canAccess(perms, m);
   const db = createAdminClient();
@@ -137,7 +138,7 @@ export async function ResumenModulosConductor({ cedula, hoy }: { cedula: string;
   const q = encodeURIComponent(cedula);
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className={className}>
       {acc && (
         <Tarjeta icono={ShieldAlert} titulo="Accidentes" href={`/accidentabilidad/consultar?q=${q}`}>
           {acc.total === 0 ? (

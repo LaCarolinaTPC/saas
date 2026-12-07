@@ -72,7 +72,7 @@ export function HistoricoPagos({ resumen }: { resumen: Awaited<ReturnType<typeof
   }
 
   return (
-    <details className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+    <details open className="rounded-xl border border-[#E2E8F0] bg-white p-4">
       <summary className="cursor-pointer text-sm font-semibold text-gray-900">
         Pagos del plan antes de Gestivo
         <span className="ml-2 font-normal text-gray-500">

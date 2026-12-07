@@ -185,8 +185,10 @@ async function marcarFallo(db: Admin, dataset: string, mensaje: string): Promise
 async function guardarVinculacionesAnteriores(db: Admin, records: Row[]): Promise<void> {
   try {
     const filas = new Map<string, Row>();
+    // GEMA pone a los activos una fecha de retiro futura (2060, 2080…): eso no es un retiro.
+    const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
     const anotar = (r: Row, origen: string) => {
-      if (!r.cedula || !r.fecha_retiro) return;
+      if (!r.cedula || !r.fecha_retiro || String(r.fecha_retiro) > hoy) return;
       const clave = `${r.cedula}|${r.fecha_retiro}`;
       if (!filas.has(clave)) {
         filas.set(clave, { cedula: r.cedula, fecha_ingreso: r.fecha_ingreso ?? null, fecha_retiro: r.fecha_retiro, tipo_conductor: r.tipo_conductor ?? null, origen });
@@ -267,7 +269,16 @@ export async function syncConductores(db: Admin): Promise<SyncResult> {
   }
 
   const records = [...byCedula.values()];
-  await guardarVinculacionesAnteriores(db, records);
+  // Con TODAS las filas del origen, no solo la que queda por cédula: cuando GEMA
+  // trae dos fichas de la misma persona (código viejo retirado y código nuevo
+  // activo), la vieja es justo la vinculación anterior.
+  const todas: Row[] = raw.map((r) => ({
+    cedula: toCedula(r.identificacion),
+    fecha_ingreso: toDate(r.fecha_ingreso),
+    fecha_retiro: toBool(r.estado) ? null : toDate(r.fecha_retiro),
+    tipo_conductor: toStr(r.tipo_coductor),
+  }));
+  await guardarVinculacionesAnteriores(db, [...todas, ...records]);
   await upsertBatched(db, "conductores", records, "cedula");
 
   // Y el espejo: GEMA es el origen, así que lo que ya no está allá se va.

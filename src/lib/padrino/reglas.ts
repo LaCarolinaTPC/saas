@@ -72,7 +72,7 @@ export const estadoReferido = (v: string) => ESTADOS_REFERIDO.find((e) => e.valu
 export const SEMAFORO_LABEL: Record<Semaforo, string> = {
   cumple: "Cumple",
   no_cumple: "No cumple",
-  revisar: "Requiere revisión",
+  revisar: "Por confirmar",
 };
 
 // ── Fechas ──────────────────────────────────────────────────────────────────
@@ -423,6 +423,9 @@ function condicionReintegro(tipos: string[]): string {
 
 // ── Referido: R1 a R12 ──────────────────────────────────────────────────────
 
+/** Lo que dicen R6 a R9 en un prerregistro (explicacion.ts lo reconoce). */
+export const DATO_SIN_PROCESO = "Todavía no tiene proceso de contratación: se verifica cuando se cree.";
+
 export function evaluarReferido(h: HechosReferido, p: ParametrosPolitica = PARAMETROS_V2): Requisito[] {
   const out: Requisito[] = [];
   const add = armador(p, out);
@@ -478,9 +481,8 @@ export function evaluarReferido(h: HechosReferido, p: ParametrosPolitica = PARAM
   }
 
   // R6 a R9 salen del proceso de contratación: en un prerregistro todavía no hay.
-  const sinProc = "Todavía no tiene proceso de contratación: se verifica cuando se cree.";
   if (h.sinProceso) {
-    for (const codigo of ["R6", "R7", "R8", "R9"]) add(codigo, "revisar", sinProc);
+    for (const codigo of ["R6", "R7", "R8", "R9"]) add(codigo, "revisar", DATO_SIN_PROCESO);
   }
 
   // R6 — licencia en la categoría del vehículo.
