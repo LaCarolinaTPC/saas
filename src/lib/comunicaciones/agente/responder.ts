@@ -12,6 +12,7 @@ import { registrarSaliente } from "../registro";
 import { getAgenteConClaves, mensajesALeer, modeloSolicitado, type AgenteConfig } from "./config";
 import {
   MOTIVO_TRANSFERENCIA,
+  notaRetomar,
   notaRevision,
   construirHistorial,
   construirSistema,
@@ -336,12 +337,15 @@ export async function avisarResultadoRevision(procesoId: string): Promise<void> 
  * conversación no la tiene un humano. Espera unos segundos y solo sigue si
  * ese mensaje sigue siendo el último: así una ráfaga de mensajes recibe una
  * sola respuesta (la del último) y no se pisa con alguien que contestó a mano.
- * Sin espera cuando lo pide una persona (al devolverle el chat a la IA).
+ * Sin espera cuando lo pide una persona (al devolverle el chat a la IA). Con
+ * `retomar`, además, `mensajeId` puede ser un mensaje nuestro: la IA sigue la
+ * conversación por su cuenta y no vuelve a pasar el chat por una frase («hablar
+ * con un asesor») que el equipo ya vio.
  */
 export async function responderConAgente(
   conversacionId: string,
   mensajeId: string,
-  opciones: { esperar?: boolean } = {}
+  opciones: { esperar?: boolean; retomar?: boolean } = {}
 ): Promise<void> {
   const { config, claves } = await getAgenteConClaves();
   if (!config.activo) return;
@@ -404,7 +408,8 @@ export async function responderConAgente(
 
   const historial = await historialConLecturas(conversacionId, mensajesALeer(config));
 
-  if (pideHumano(textoReciente(historial), parsearFrases(config.frasesTransferencia))) {
+  const contactoEspera = historial[historial.length - 1]?.direccion === "entrante";
+  if (!opciones.retomar && pideHumano(textoReciente(historial), parsearFrases(config.frasesTransferencia))) {
     await transferir(conversacionId, contacto.telefono, "solicitud", config.mensajeTransferencia);
     await registrarEjecucion({ conversacionId, config, resultado: "transferido", error: "La persona pidió hablar con alguien." });
     return;
@@ -412,6 +417,12 @@ export async function responderConAgente(
 
   const turnos = construirHistorial(historial);
   if (turnos.length === 0) return;
+  if (opciones.retomar) {
+    const nota = notaRetomar(contactoEspera);
+    const fin = turnos[turnos.length - 1];
+    if (fin.role === "user") fin.content += `\n\n${nota}`;
+    else turnos.push({ role: "user", content: nota });
+  }
 
   // Archivos de toda la conversación (no solo de la memoria del agente), para
   // que sepa qué documentos ya llegaron aunque el chat sea largo.
@@ -543,6 +554,13 @@ export async function responderConAgente(
       }
     }
 
+    if (motivo && opciones.retomar && !contactoEspera) {
+      // Nadie preguntó nada: no se le manda otra despedida, solo queda para una persona.
+      await pausarAgente(conversacionId, "agente", true);
+      await registrarEjecucion({ ...base, resultado: "transferido", error: motivo === "marca" ? undefined : MOTIVO_TRANSFERENCIA[motivo] });
+      await terminar();
+      return;
+    }
     if (motivo) {
       // El modelo ya escribió su propia despedida; si no, va la configurada.
       await transferir(conversacionId, contacto.telefono, "agente", texto || config.mensajeTransferencia);
@@ -566,7 +584,13 @@ export async function responderConAgente(
           .like("enviado_por", "%@%")
           .gt("timestamp", este.timestamp as string)
       : { count: 0 };
-    if (!despues || despues.agente_pausado || aMano) {
+    // Al retomar por su cuenta: si la persona escribió mientras tanto, la contesta el webhook.
+    let yaEscribio = false;
+    if (opciones.retomar) {
+      const { data: fin } = await db.from("wa_mensajes").select("id").eq("conversacion_id", conversacionId).order("timestamp", { ascending: false }).limit(1).maybeSingle();
+      yaEscribio = fin?.id !== mensajeId;
+    }
+    if (!despues || despues.agente_pausado || aMano || yaEscribio) {
       await terminar();
       return;
     }

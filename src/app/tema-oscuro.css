@@ -522,6 +522,7 @@
   :where(.dark) .bg-white\/95 { background-color: color-mix(in oklab, var(--card) 95%, transparent); }
   :where(.dark) .bg-emerald-700 { background-color: oklch(50.8% 0.118 165.612); }
   :where(.dark) .bg-red-700 { background-color: oklch(50.5% 0.213 27.518); }
+  :where(.dark) .bg-emerald-800 { background-color: oklch(43.2% 0.095 166.913); }
   :where(.dark) .bg-violet-700 { background-color: oklch(49.1% 0.27 292.581); }
   :where(.dark) .text-gray-200 { color: oklch(92.8% 0.006 264.531); }
   :where(.dark) .bg-gray-900 { background-color: oklch(21% 0.034 264.665); }

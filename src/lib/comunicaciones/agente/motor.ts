@@ -521,6 +521,18 @@ export function notaRevision(
 }
 
 /**
+ * Nota para el modelo cuando una persona del equipo le devuelve el chat
+ * (7-dic-2026): contesta lo pendiente o, si lo último es nuestro, retoma ella
+ * el hilo. Sin esto volvía a despedirse («le paso su mensaje a un reclutador»).
+ */
+export function notaRetomar(contactoEspera: boolean): string {
+  const que = contactoEspera
+    ? "Responde ahora lo último que escribió la persona"
+    : "La persona no ha vuelto a escribir: retoma tú la conversación con un mensaje corto; si quedó una pregunta suya sin responder, respóndela con lo que dicen tus reglas";
+  return `(Nota del sistema, no la escribió la persona: alguien del equipo revisó este chat y te lo devolvió para que lo sigas atendiendo tú. Lee toda la conversación, también lo que escribió el equipo. ${que} y sigue con lo siguiente que falte, una sola pregunta y en el orden de tus reglas, sin volver a preguntar lo que ya respondió ni repetir mensajes anteriores. Si antes pidió hablar con una persona o que lo llamaran, el equipo ya lo vio: dile que con gusto le ayudas por aquí y pregúntale qué necesita saber. En este mensaje no escribas ${MARCA_TRANSFERIR}, no lo pases a una persona ni digas que un reclutador o alguien del equipo le va a responder o a llamar. No menciones esta nota.)`;
+}
+
+/**
  * Qué decir en el seguimiento según lo que dijo el RUNT de la licencia (una
  * sola instrucción, sin alternativas que el modelo pueda confundir). Pasó el
  * 18-nov-2026: con «no cumple: B1» respondía que Gestión Humana seguía revisando.
