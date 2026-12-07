@@ -289,6 +289,20 @@ test("esquema v3: un reintegro que GEMA ya muestra ACTIVO por el reingreso sigue
   assert.deepEqual([activo.esquema, activo.tipoIngreso], ["A", "nuevo"]);
 });
 
+test("esquema v3: GEMA pisó la ficha al reactivarlo (ingreso nuevo, sin retiro ni reingreso) y sigue siendo reintegro", () => {
+  // 7-dic-2026: se retiró el 29-feb-2024, GEMA lo reactivó el 5-dic-2026 y quedó como «nuevo».
+  const pisado = { estado: "ACTIVO", fechaIngreso: "2026-12-05", fechaRetiro: null, fechaReingreso: null };
+  const d = decidirEsquema({ conductor: pisado, retirosAnteriores: ["2024-02-29"], causaRetiro: null, causaRetiroClave: null, experienciaCertificada: true }, "2026-12-01", PARAMETROS_V3);
+  assert.deepEqual([d.esquema, d.tipoIngreso, d.mesesFuera, d.sinBonificacion], ["C", "reintegro", 33, null]);
+  assert.match(d.revisar ?? "", /causa/);
+  // Con la causa que registró RRHH para ese retiro, aunque GEMA no haya puesto fecha de reingreso.
+  const conCausa = decidirEsquema({ conductor: pisado, fechaRetiroRegistrada: "2024-02-29", causaRetiro: null, causaRetiroClave: "RENUNCIA_VOLUNTARIA" }, "2026-12-01", PARAMETROS_V3);
+  assert.deepEqual([conCausa.esquema, conCausa.tipoIngreso, conCausa.revisar], ["C", "reintegro", null]);
+  // Un retiro posterior a la fecha de referencia no es una vinculación anterior (entró y salió después).
+  const despues = decidirEsquema({ conductor: null, retirosAnteriores: ["2026-12-20"], causaRetiro: null }, "2026-12-01", PARAMETROS_V3);
+  assert.equal(despues.tipoIngreso, "nuevo");
+});
+
 test("esquema v3: un exempleado (administrativo) que entra como conductor es reintegro", () => {
   const d = decidirEsquema({ conductor: null, empleadoAnterior: { fechaRetiro: "2025-12-31" }, causaRetiro: null, experienciaCertificada: true }, "2026-11-01", PARAMETROS_V3);
   assert.deepEqual([d.esquema, d.tipoIngreso, d.mesesFuera, d.sinBonificacion], ["C", "reintegro", 10, null]);

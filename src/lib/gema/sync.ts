@@ -171,6 +171,52 @@ async function marcarFallo(db: Admin, dataset: string, mensaje: string): Promise
 
 // ── MAESTROS ────────────────────────────────────────────────────────────────
 
+/**
+ * Guarda cada retiro que GEMA reporta (una fila por cédula y fecha de retiro)
+ * en `conductores_vinculaciones_anteriores`. Hace falta porque GEMA pisa la
+ * fila cuando la persona reingresa (ACTIVO, fecha de ingreso nueva y sin fecha
+ * de retiro) y de la vinculación anterior no queda nada: el 7-dic-2026 el Plan
+ * Padrino registró como «nuevo» a un reintegro por eso.
+ *
+ * Además de lo que trae la corrida, guarda lo que la tabla tiene AHORA y la
+ * corrida va a pisar (un retiro que entró por otro camino). No tumba la
+ * sincronización: sin la migración 20261207151600 solo avisa.
+ */
+async function guardarVinculacionesAnteriores(db: Admin, records: Row[]): Promise<void> {
+  try {
+    const filas = new Map<string, Row>();
+    const anotar = (r: Row, origen: string) => {
+      if (!r.cedula || !r.fecha_retiro) return;
+      const clave = `${r.cedula}|${r.fecha_retiro}`;
+      if (!filas.has(clave)) {
+        filas.set(clave, { cedula: r.cedula, fecha_ingreso: r.fecha_ingreso ?? null, fecha_retiro: r.fecha_retiro, tipo_conductor: r.tipo_conductor ?? null, origen });
+      }
+    };
+    const PAGE = 1000;
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await db
+        .from("conductores")
+        .select("cedula, fecha_ingreso, fecha_retiro, tipo_conductor")
+        .not("fecha_retiro", "is", null)
+        .order("cedula")
+        .range(from, from + PAGE - 1);
+      if (error) throw new Error(error.message);
+      for (const r of data ?? []) anotar(r as Row, "gema");
+      if ((data ?? []).length < PAGE) break;
+    }
+    for (const r of records) anotar(r, "gema");
+    const todas = [...filas.values()];
+    for (let i = 0; i < todas.length; i += BATCH) {
+      const { error } = await db
+        .from("conductores_vinculaciones_anteriores")
+        .upsert(todas.slice(i, i + BATCH), { onConflict: "cedula,fecha_retiro", ignoreDuplicates: true });
+      if (error) throw new Error(error.message);
+    }
+  } catch (e) {
+    console.warn(`[gema] conductores · no se guardaron las vinculaciones anteriores: ${e instanceof Error ? e.message : e}`);
+  }
+}
+
 export async function syncConductores(db: Admin): Promise<SyncResult> {
   const raw = await queryView("vst_ext_get_conductores");
 
@@ -221,6 +267,7 @@ export async function syncConductores(db: Admin): Promise<SyncResult> {
   }
 
   const records = [...byCedula.values()];
+  await guardarVinculacionesAnteriores(db, records);
   await upsertBatched(db, "conductores", records, "cedula");
 
   // Y el espejo: GEMA es el origen, así que lo que ya no está allá se va.
