@@ -693,3 +693,10 @@ test("respuestas de Gestión Humana: van con su texto y cuándo usarlas", () => 
   assert.doesNotMatch(s, /Vacía/);
   assert.doesNotMatch(construirSistema("", null, new Date(), base), /Respuestas de Gestión Humana/);
 });
+
+test("duda de estafa: el prompt pide responderla antes de pedir datos y ofrecer la llamada (caso Luis, 9-dic-2026)", () => {
+  const s = construirSistema("", null, new Date());
+  assert.match(s, /teme una estafa/);
+  assert.match(s, /no le pidas la cédula ni ningún otro dato/);
+  assert.match(s, /prefiere que lo llamen/);
+});

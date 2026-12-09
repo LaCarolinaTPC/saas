@@ -163,6 +163,21 @@ try {
   const rq = await retomarChat(q, "agente");
   console.log(`     Aviso: ${rq.aviso}`);
   revisar("no le manda «todavía tenemos vacantes» y dice por qué", (await nuevos(q, 3)).length === 0 && /edad/.test(rq.aviso), rq);
+
+  // 9-dic-2026 (caso Luis): duda si es una estafa; antes la IA le pedía la cédula en el mismo mensaje.
+  const estafa = await conIa(
+    "9. Duda si es una estafa (caso Luis)",
+    [
+      ["saliente", 30, "Gracias, Luis. Ahora, ¿me confirmas tu *número de cédula*, por favor?", "Agente IA"],
+      ["entrante", 20, "Bueno días como amaneció"],
+      ["entrante", 18, "Lee comento algo yo no e ido porque deverda no se si es verdad o es estafa esto por acá por wasap por qué otras empresas se cumunocan con uno por llamada normal la de recursos humanos"],
+    ],
+    "agente"
+  );
+  const texto = estafa.map((x) => x.contenido ?? "").join("\n");
+  revisar("no le pide la cédula ni otro dato en esa respuesta", !/c[eé]dula|apellido|fecha de (nacimiento|expedici)/i.test(texto), texto);
+  revisar("le dice que no le pediremos dinero ni claves", /dinero|pago|clave|c[oó]digo/i.test(texto), texto);
+  revisar("le ofrece que lo llamen", /llam/i.test(texto), texto);
 } finally {
   await limpiar();
 }
