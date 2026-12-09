@@ -738,6 +738,34 @@ export function motivoNoPermitido(accion: AccionRecobro, e: EstadoCalculado, rol
   }
 }
 
+// ── Deshacer «Cargado a otro viaje» ──────────────────────────────────────────
+
+/** Comienzo del soporte que deja «Cargado a otro viaje» (`registrarCargueOtroViaje`). */
+export const SOPORTE_CARGUE = "Cargado al viaje n.º";
+
+export const esCargueOtroViaje = (s: { cobroEstado: CobroEstado | null; cobroSoporte?: string | null }) =>
+  s.cobroEstado === "cobrado" && !!s.cobroSoporte?.startsWith(SOPORTE_CARGUE);
+
+/**
+ * Null si se puede deshacer el cargue a otro viaje; si no, el porqué. Caja lo
+ * deshace el mismo día en que se registró; la directora de Tesorería, cuando sea.
+ */
+export function motivoNoDeshacerCargue(p: {
+  rol: Pick<RolRecobros, "caja" | "directora">;
+  estado: EstadoCalculado;
+  cobroEstado: CobroEstado | null;
+  cobroSoporte: string | null;
+  cobroAt: string | null;
+  hoy: string;
+}): string | null {
+  if (!p.rol.caja && !p.rol.directora) return "Solo caja o la directora de Tesorería deshacen un cargue a otro viaje.";
+  if (p.estado.estado !== "pagado" || !esCargueOtroViaje(p)) return "Este recobro no se cerró con un cargue a otro viaje.";
+  if (!p.rol.directora && (!p.cobroAt || fechaBogota(p.cobroAt) !== p.hoy)) {
+    return "Caja deshace el cargue solo el mismo día en que lo registró; después, pídaselo a la directora de Tesorería.";
+  }
+  return null;
+}
+
 // ── Subgerencia e incobrable ─────────────────────────────────────────────────
 
 /**

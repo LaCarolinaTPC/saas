@@ -9,7 +9,7 @@ import { sumarDias } from "./calendario-pago";
 import {
   ABONO_GESTIONADO, ABONO_POR_GESTIONAR, diasHabilesEntre, diasSinRegistro, enControlCaja, ESTADOS_CAJERO, fechaEntradaCaja, estadoRecobro, fechaBogota,
   INICIO_CONTROL_CAJA, inicioRevision, semaforo, sinGestionHoy, textoEstado, valorRecibidoTotal,
-  type CorreccionValorRecibido, type EstadoCalculado, type EstadoRecobro, type FilaRecobro, type GestionBase,
+  type CobroEstado, type CorreccionValorRecibido, type EstadoCalculado, type EstadoRecobro, type FilaRecobro, type GestionBase,
   type OrigenSolicitud, type ResultadoRevision, type RolRecobros, type Semaforo, type SolicitudBase, type TipoSolicitud,
 } from "./recobros";
 
@@ -35,6 +35,9 @@ export interface SolicitudVista extends SolicitudBase {
   subgerenciaNota: string | null;
   subgerenciaPorEmail: string | null;
   cobroValor: number | null;
+  cobroFecha?: string | null;
+  cobroSoporte?: string | null;
+  cobroPorEmail?: string | null;
   pasaje?: number | null;
   alertas: string[];
   incobrableMotivo?: string | null;
@@ -109,6 +112,8 @@ export interface FilaBandeja extends FilaRecobro {
   pasaje: number | null;
   incobrable: { motivo: string | null; autorizaNombre: string | null; autorizaFecha: string | null; soporte: string | null; registradoPor: string | null };
   liquidacion: { concepto: string | null; valorDescontado: number | null; soporte: string | null; nota: string | null };
+  /** Cobro registrado en Gestivo (el de «Cargado a otro viaje» empieza por SOPORTE_CARGUE). */
+  cobro: { estado: CobroEstado | null; fecha: string | null; soporte: string | null; por: string | null; at: string | null };
   solicitud: {
     motivo: string | null;
     nota: string | null;
@@ -320,6 +325,10 @@ export function filaBandeja(
     liquidacion: {
       concepto: s.liquidacionConcepto ?? null, valorDescontado: s.liquidacionValorDescontado ?? null,
       soporte: s.liquidacionSoporte ?? null, nota: s.liquidacionNota ?? null,
+    },
+    cobro: {
+      estado: s.cobroEstado ?? null, fecha: s.cobroFecha ?? null, soporte: s.cobroSoporte ?? null,
+      por: s.cobroPorEmail ?? null, at: s.cobroAt ?? null,
     },
     solicitud: {
       motivo: s.motivoSolicitud,
