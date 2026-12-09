@@ -63,7 +63,7 @@ export interface FichaContacto {
 const soloDigitos = (v: string | null | undefined) => (v ?? "").replace(/\D/g, "");
 
 /** Dos teléfonos son el mismo si coinciden sus últimos 10 dígitos (línea sin indicativo). */
-function mismoTelefono(a: string | null | undefined, b: string): boolean {
+export function mismoTelefono(a: string | null | undefined, b: string): boolean {
   const da = soloDigitos(a);
   const db = soloDigitos(b);
   if (da.length < 7 || db.length < 7) return false;

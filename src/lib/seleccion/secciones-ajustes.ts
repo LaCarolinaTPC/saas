@@ -67,6 +67,12 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
         ayuda: "Días sin ningún mensaje (de la persona ni nuestro). 0 = no cerrar por inactividad. No se cierran los marcados como pendientes ni los que van a mitad de la reactivación.",
         sufijo: "días",
       },
+      chat_retomar_ia_horas: {
+        etiqueta: "La IA retoma los chats que pasó a una persona",
+        ayuda:
+          "Horas que la persona lleva esperando respuesta (volvió a escribir y nadie del equipo le contestó) antes de que la IA retome el chat sola y le conteste, como al pulsar «Reactivar IA». Máximo 23: después WhatsApp cierra la ventana y la IA ya no puede contestarle (la plantilla de reactivación no sale sola). Los chats pausados con «Pausar IA» no se tocan. 0 = no retomar.",
+        sufijo: "horas",
+      },
     },
   },
   {

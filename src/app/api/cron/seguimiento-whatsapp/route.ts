@@ -24,6 +24,7 @@ import { topeAlcanzado } from "@/lib/seleccion/consumos-servidor";
 import { leerDocumentosPendientesCron, pedirReenvioIlegibles } from "@/lib/seleccion/lectura/ejecutar";
 import { transcribirAudiosPendientesCron } from "@/lib/seleccion/audios";
 import { cerrarChatsInactivos } from "@/lib/comunicaciones/cierre-inactividad";
+import { retomarChatsSinAtender } from "@/lib/comunicaciones/retomar-solo";
 import { sincronizarListosPendientes } from "@/lib/seleccion/listo-contratar-servidor";
 import { enviarOrdenesDelDia } from "@/lib/seleccion/laboratorios-servidor";
 import { notificarChatsHumano } from "@/lib/seleccion/notificaciones-servidor";
@@ -113,6 +114,9 @@ export async function GET(request: NextRequest) {
     const lecturas = sinGasto ? porTope : await intentar(() => leerDocumentosPendientesCron());
     // 25-nov-2026: «Listo para contratar» al día, por si cambió algo que no pasa por una acción (ajustes, reglas).
     const listos = await intentar(() => sincronizarListosPendientes());
+    // 9-dic-2026: si nadie contestó a quien volvió a escribir en un chat que la IA pasó a una persona, la IA lo retoma.
+    // Va antes del correo de chats para una persona, así ese correo no avisa de los que la IA ya atendió.
+    const chatsRetomados = await intentar(() => retomarChatsSinAtender());
     // 27-nov-2026: un correo con los chats que el asistente pasó a una persona (los nuevos desde la última vuelta).
     const chatsHumano = await intentar(() => notificarChatsHumano());
     // R6: a quien mandó un archivo ilegible y el asistente no alcanzó a pedírselo de nuevo.
@@ -121,7 +125,7 @@ export async function GET(request: NextRequest) {
     const audios = sinGasto ? porTope : await intentar(() => transcribirAudiosPendientesCron());
     // 30-nov-2026: los chats sin mensajes hace más días que el ajuste se cierran (salen de la bandeja; no se borra nada).
     const chatsCerrados = await intentar(() => cerrarChatsInactivos());
-    return NextResponse.json({ ok: true, ...r, conductores: { simit: simitConductores }, seleccion: { plantillas, reactivacion, simit, simitRelanzado, runt, policia, rnmc, antecedentes, lanzados, cierres, agenda, ordenes, documentos, reconocimiento, correos, certificado, alertas, lecturas, reenvios, audios, listos, chatsHumano, chatsCerrados } });
+    return NextResponse.json({ ok: true, ...r, conductores: { simit: simitConductores }, seleccion: { plantillas, reactivacion, simit, simitRelanzado, runt, policia, rnmc, antecedentes, lanzados, cierres, agenda, ordenes, documentos, reconocimiento, correos, certificado, alertas, lecturas, reenvios, audios, listos, chatsHumano, chatsRetomados, chatsCerrados } });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[cron seguimiento-whatsapp]", e);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decidirRetomar, type ChatParaRetomar } from "./retomar";
+import { debeRetomarSolo, decidirRetomar, horasRetomarSolo, primeroSinRespuesta, type ChatParaRetomar, type ChatSinAtender } from "./retomar";
 
 const AHORA = new Date("2026-12-07T19:15:00Z");
 const hace = (h: number) => new Date(AHORA.getTime() - h * 3_600_000).toISOString();
@@ -72,4 +72,61 @@ test("no le escribe a quien no corresponde, y dice por qué", () => {
     assert.equal(a.tipo, "nada");
     assert.match(a.tipo === "nada" ? a.aviso : "", texto);
   }
+});
+
+// ── La IA retoma sola (9-dic-2026) ──
+const sinAtender = (c: Partial<ChatSinAtender> = {}): ChatSinAtender => ({
+  motivoPausa: "agente",
+  pausadoAt: hace(24 * 20),
+  cerrada: false,
+  esperandoDesde: hace(21),
+  ...c,
+});
+
+test("retoma sola: la IA pasó el chat, volvió a escribir y nadie le contestó en las horas del ajuste", () => {
+  assert.equal(debeRetomarSolo(sinAtender(), AHORA, 20), true);
+  assert.equal(debeRetomarSolo(sinAtender({ motivoPausa: "solicitud" }), AHORA, 20), true);
+  // Todavía no se cumplen las horas.
+  assert.equal(debeRetomarSolo(sinAtender({ esperandoDesde: hace(19) }), AHORA, 20), false);
+});
+
+test("retoma sola: no toca lo pausado a propósito, lo cerrado, lo ya respondido ni con el ajuste en 0", () => {
+  assert.equal(debeRetomarSolo(sinAtender({ motivoPausa: "manual" }), AHORA, 20), false);
+  assert.equal(debeRetomarSolo(sinAtender({ motivoPausa: null }), AHORA, 20), false);
+  assert.equal(debeRetomarSolo(sinAtender({ cerrada: true }), AHORA, 20), false);
+  assert.equal(debeRetomarSolo(sinAtender({ esperandoDesde: null }), AHORA, 20), false);
+  assert.equal(debeRetomarSolo(sinAtender(), AHORA, 0), false);
+  // Lo que escribió antes de la pausa ya lo vio la IA (fue lo que la hizo pasar el chat).
+  assert.equal(debeRetomarSolo(sinAtender({ pausadoAt: hace(10), esperandoDesde: hace(30) }), AHORA, 20), false);
+});
+
+test("primeroSinRespuesta: el primer mensaje de la persona después de nuestra última respuesta", () => {
+  const ent = (h: number) => ({ direccion: "entrante" as const, at: hace(h), fallido: false });
+  assert.equal(primeroSinRespuesta([ent(50), nuestro(49), ent(30), ent(29)]), hace(30));
+  assert.equal(primeroSinRespuesta([ent(50), nuestro(49)]), null);
+  // Un envío nuestro que falló no es respuesta.
+  assert.equal(primeroSinRespuesta([ent(50), nuestro(49, true), ent(30)]), hace(50));
+  assert.equal(primeroSinRespuesta([]), null);
+});
+
+test("horasRetomarSolo: 20 por defecto, 0 apaga, tope de 23 (después la ventana ya cerró)", () => {
+  assert.equal(horasRetomarSolo(undefined), 20);
+  assert.equal(horasRetomarSolo("x"), 20);
+  assert.equal(horasRetomarSolo(0), 0);
+  assert.equal(horasRetomarSolo("6"), 6);
+  assert.equal(horasRetomarSolo(500), 23);
+});
+
+test("no le escribe por su cuenta a un conductor activo, pero sí le contesta si escribió con la ventana abierta", () => {
+  const escrito = hace(53);
+  assert.equal(decidirRetomar(chat({ conductorActivo: true, ultimo: { direccion: "entrante", at: escrito, fallido: false }, ultimoEntranteAt: escrito }), AHORA).tipo, "nada");
+  assert.equal(decidirRetomar(chat({ conductorActivo: true }), AHORA).tipo, "responder");
+});
+
+test("a quien no cumple un requisito no se le manda la plantilla, pero sí se le contesta con la ventana abierta", () => {
+  const escrito = hace(53);
+  const a = decidirRetomar(chat({ noCumple: "edad", ultimo: { direccion: "entrante", at: escrito, fallido: false }, ultimoEntranteAt: escrito }), AHORA);
+  assert.equal(a.tipo, "nada");
+  assert.match(a.tipo === "nada" ? a.aviso : "", /edad/);
+  assert.equal(decidirRetomar(chat({ noCumple: "edad" }), AHORA).tipo, "responder");
 });

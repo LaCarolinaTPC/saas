@@ -7,6 +7,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { whatsappDePruebaPermitido } from "@/lib/entorno-pruebas";
 import { retomarChat } from "@/lib/comunicaciones/retomar-servidor";
+import { retomarChatsSinAtender } from "@/lib/comunicaciones/retomar-solo";
 
 if (process.env.GESTIVO_ENTORNO !== "desarrollo") throw new Error("Solo en desarrollo.");
 const db = createAdminClient();
@@ -115,6 +116,53 @@ try {
   const rf = await retomarChat(f, "manual");
   console.log(`     Aviso: ${rf.aviso}`);
   revisar("no le escribe encima", !rf.tarea && (await nuevos(f, 6)).length === 0);
+
+  // ── 9-dic-2026: la IA retoma sola (cron) si nadie le contesta a quien volvió a escribir.
+  console.log("\n── 7. La IA retoma sola los chats que pasó a una persona (cron)");
+  const pausar = async (id: string, motivo: string, minutosAtras: number) =>
+    db.from("wa_conversaciones").update({ agente_pausado: true, agente_motivo_pausa: motivo, agente_pausado_at: new Date(Date.now() - minutosAtras * 60_000).toISOString(), requiere_humano: true }).eq("id", id);
+  // La IA lo pasó hace 27 días; volvió a escribir hace 21 h (la ventana sigue abierta).
+  const g = await crear([...PREVIA(27 * 1440), ["entrante", 21 * 60, "¡Hola! Quiero más información."]]);
+  await pausar(g, "agente", 27 * 1440 + 4);
+  // Igual, pero hace 53 h: ventana cerrada (la plantilla no sale sola).
+  const h = await crear([...PREVIA(27 * 1440), ["entrante", 53 * 60, "¡Hola! Quiero más información."]]);
+  await pausar(h, "agente", 27 * 1440 + 4);
+  // Volvió a escribir hace solo 5 h: todavía le toca al equipo.
+  const k = await crear([...PREVIA(27 * 1440), ["entrante", 5 * 60, "¡Hola! Quiero más información."]]);
+  await pausar(k, "agente", 27 * 1440 + 4);
+  // Lo pausó una persona a propósito con «Pausar IA».
+  const l = await crear([...PREVIA(27 * 1440), ["entrante", 30 * 60, "¡Hola! Quiero más información."]]);
+  await pausar(l, "manual", 27 * 1440);
+  // Escribió antes de la pausa y no después: la IA ya lo vio.
+  const p = await crear(PREVIA(30 * 60));
+  await pausar(p, "agente", 30 * 60 - 5);
+
+  const rs = await retomarChatsSinAtender(new Date(), [g, h, k, l, p]);
+  for (const x of rs.retomados) console.log(`     ${x.id === g ? "ventana abierta" : x.id === h ? "ventana cerrada" : x.id}: ${x.aviso}`);
+  revisar("retoma el que espera hace más de 20 h con la ventana abierta", rs.retomados.length === 1 && rs.retomados[0].id === g, rs);
+  const mg = await nuevos(g, 6);
+  for (const x of mg) console.log(`     IA: ${x.contenido}`);
+  revisar("ventana abierta: la IA contesta lo que preguntó", mg.length >= 1 && mg[0].enviado_por === "Agente IA" && !mg[0].plantilla, mg);
+  revisar("ventana abierta: no lo vuelve a pasar a una persona", !(await estado(g)).agente_pausado && !mg.some((x) => PASA_A_PERSONA.test(x.contenido ?? "")), mg);
+  const eh = await estado(h);
+  revisar("ventana cerrada: no le manda la plantilla sola y sigue para una persona", (await nuevos(h, 6)).length === 0 && eh.agente_pausado && eh.requiere_humano, eh);
+  for (const [id, nombre] of [[k, "5 h"], [l, "«Pausar IA»"], [p, "escribió antes de la pausa"]] as const) {
+    const e = await estado(id);
+    revisar(`no toca el de ${nombre}`, e.agente_pausado && e.requiere_humano && (await nuevos(id, 0)).length === (id === p ? 5 : 6), e);
+  }
+  const otraVuelta = await retomarChatsSinAtender(new Date(), [g, h, k, l, p]);
+  revisar("la vuelta siguiente no repite nada", otraVuelta.retomados.length === 0 && (await nuevos(h, 6)).length === 0, otraVuelta);
+
+  console.log("\n── 8. Reactivar a mano a quien no cumple (58 años), con la ventana cerrada");
+  const q = await crear([
+    ["entrante", 53 * 60 + 8, "Tengo 58 años y licencia C2"],
+    ["saliente", 53 * 60 + 7, "Gracias por contarme. Por ahora el cargo es hasta 57 años. Le paso su mensaje a un reclutador.", "Agente IA"],
+    ["entrante", 53 * 60, "Quiero continuar"],
+  ]);
+  await db.from("wa_conversaciones").update({ prefiltro: { edad: 58, ciudad: "Barranquilla", licencia: "C2", busca_trabajo: true } }).eq("id", q);
+  const rq = await retomarChat(q, "agente");
+  console.log(`     Aviso: ${rq.aviso}`);
+  revisar("no le manda «todavía tenemos vacantes» y dice por qué", (await nuevos(q, 3)).length === 0 && /edad/.test(rq.aviso), rq);
 } finally {
   await limpiar();
 }
