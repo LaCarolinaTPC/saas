@@ -26,13 +26,16 @@ import {
   vincularCandidatoVacante,
 } from "@/lib/contratacion/servidor";
 import {
-  avisarCierrePorAntecedentes, evaluarAntecedentesProceso, leerAjustes, marcarListoParaCitar, marcarRevisionAntecedentes, reevaluarPreseleccion, valorAjuste,
+  avisarCierrePorAntecedentes, evaluarAntecedentesProceso, leerAjustes, marcarListoParaCitar, marcarRevisionAntecedentes, motivoIdentidad, reevaluarPreseleccion, valorAjuste,
   type EvaluacionProceso,
 } from "@/lib/seleccion/servidor";
-import { consultarAntecedentesProceso, consultarSimitProceso, type ResultadoConsultaSimit } from "@/lib/verificacion/servidor";
+import { consultarAntecedentesProceso, consultarSimitProceso, revalidarRnmcSinNombre, type ResultadoConsultaSimit } from "@/lib/verificacion/servidor";
 import { revisarFuenteManual, type DatosRevisionManual, type FuenteRevision } from "./revision-manual";
 import type { LecturaCertificado } from "@/lib/verificacion/lectura-certificado";
 import { revisarListoContratar } from "@/lib/seleccion/listo-contratar-revisar";
+import { aplicarFechasManuales } from "@/lib/seleccion/fechas-manuales-servidor";
+import { avisoFechasManuales } from "@/lib/seleccion/fechas-manuales";
+import { errorCelular } from "./celular";
 import { revisarCambioFechaContrato } from "@/lib/seleccion/contratacion";
 
 export interface ProcesoInput {
@@ -267,15 +270,17 @@ const CAMPOS_HISTORIAL = [
 ];
 
 /** Crea el proceso (y el candidato si no existe). Devuelve el id del proceso, o el error como valor. */
-export async function createProceso(input: ProcesoInput): Promise<ResultadoProceso<{ id: string }>> {
+export async function createProceso(input: ProcesoInput): Promise<ResultadoProceso<{ id: string; aviso?: string | null }>> {
   return comoResultado(() => crearProceso(input));
 }
 
-async function crearProceso(input: ProcesoInput): Promise<{ id: string }> {
+async function crearProceso(input: ProcesoInput): Promise<{ id: string; aviso?: string | null }> {
   const perms = await assertEditor();
   if (!input.nombre.trim() || !input.cedula.trim()) {
     throw new Error("Nombre y cédula son obligatorios.");
   }
+  const sinCelular = errorCelular(input.celular);
+  if (sinCelular) throw new Error(sinCelular);
   const row = sanitize(input);
   if (row.estado !== "contratado" && row.estado !== "cierre" && (await procesoAbiertoPorCedula(row.cedula))) {
     throw new Error(`Ya hay un proceso abierto para la cédula ${row.cedula}. Ciérrelo o edítelo en lugar de crear otro.`);
@@ -323,8 +328,10 @@ async function crearProceso(input: ProcesoInput): Promise<{ id: string }> {
     await sincronizarConProceso(id, perms);
   }
   await reevaluarPreseleccion(id);
+  // Creado a mano con la fecha de la prueba o de los exámenes: las citas y la etapa que siguen (4-dic-2026).
+  const aviso = avisoFechasManuales(await aplicarFechasManuales(id, actor));
   revalidatePath("/candidatos");
-  return { id };
+  return { id, aviso };
 }
 
 /**
@@ -345,14 +352,15 @@ export async function ingresoDeContratado(id: string): Promise<IngresoContratado
  * abierta, una acción del panel —«sigue», «no sigue», citar, pasar a exámenes— cambia
  * el estado o las fechas, y «Guardar cambios» lo devolvía a lo que mostraba el formulario).
  */
-export async function updateProceso(id: string, input: ProcesoInput, original?: ProcesoInput | null): Promise<ResultadoProceso> {
+export async function updateProceso(id: string, input: ProcesoInput, original?: ProcesoInput | null): Promise<ResultadoProceso<{ aviso?: string | null }>> {
   return comoResultado(async () => {
-    await actualizarProceso(id, input, original ?? null);
-    return {};
+    const aviso = await actualizarProceso(id, input, original ?? null);
+    return { aviso };
   });
 }
 
-async function actualizarProceso(id: string, input: ProcesoInput, original: ProcesoInput | null) {
+/** Devuelve lo que no se pudo hacer con las fechas puestas a mano (fases), para avisarlo; null si nada. */
+async function actualizarProceso(id: string, input: ProcesoInput, original: ProcesoInput | null): Promise<string | null> {
   const perms = await assertEditor();
   const admin = createAdminClient();
   const { data: antes } = await admin.from("procesos_contratacion").select("*").eq("id", id).maybeSingle();
@@ -360,6 +368,11 @@ async function actualizarProceso(id: string, input: ProcesoInput, original: Proc
   const row = soloLoCambiado(sanitize(input), original ? sanitize(original) : null, antes as Record<string, unknown>);
   if (row.estado === "cierre" && !row.causa_no_contrato) {
     throw new Error("Para cerrar el proceso hay que indicar la causa.");
+  }
+  // El celular no se puede borrar ni dejar mal escrito (los que no lo tenían siguen guardando lo demás).
+  if (String(row.celular ?? "") !== String(antes.celular ?? "")) {
+    const malCelular = errorCelular(row.celular);
+    if (malCelular) throw new Error(malCelular);
   }
   if (row.estado !== "contratado" && row.estado !== "cierre" && (await procesoAbiertoPorCedula(row.cedula, id))) {
     throw new Error(`Ya hay otro proceso abierto para la cédula ${row.cedula}.`);
@@ -445,11 +458,30 @@ async function actualizarProceso(id: string, input: ProcesoInput, original: Proc
   // Por si se corrigió la cédula del proceso y ahora coincide con un prerregistro.
   await enlazarPrerregistro(id, perms);
   await reevaluarPreseleccion(id);
+  // Puso o cambió la fecha de la prueba o de los exámenes (o lo pasó a «Citado»): las citas y la etapa que siguen (4-dic-2026).
+  const aviso =
+    cambios.includes("fecha_prueba_manejo") || cambios.includes("fecha_examenes") || (estado !== estadoActual && estado === "citado")
+      ? avisoFechasManuales(await aplicarFechasManuales(id, actor))
+      : null;
+  // Marcó la licencia como verificada en el RUNT o corrigió el nombre: un RNMC que quedó en
+  // error por venir sin el nombre puede valer ya, con la respuesta guardada (4-dic-2026).
+  if (cambios.includes("licencia_verificada_runt") || cambios.includes("nombre")) {
+    const valido = await revalidarRnmcSinNombre(id, actor).catch((e) => {
+      console.error("[seleccion] rnmc sin nombre:", e);
+      return false;
+    });
+    if (valido) {
+      await evaluarAntecedentesProceso(id).catch(() => null);
+      await marcarListoParaCitar(id).catch(() => false);
+      await marcarRevisionAntecedentes(id).catch(() => null);
+    }
+  }
   // Cerrado por antecedentes desde la ficha: aviso sin el motivo (una sola vez).
   if (estado === "cierre" && causa_no_contrato?.trim() === CAUSA_ANTECEDENTES) {
     await avisarCierrePorAntecedentes(id).catch((e) => console.error("[seleccion] aviso de cierre por antecedentes:", e));
   }
   revalidatePath("/candidatos");
+  return aviso;
 }
 
 /**
@@ -475,7 +507,7 @@ export async function updateProcesoEstado(id: string, estado: string, causa?: st
 /** Botón «Consultar SIMIT» de la ficha (Croma si está configurado; si no, modo manual). */
 export async function consultarSimit(id: string): Promise<ResultadoConsultaSimit> {
   const perms = await assertEditor();
-  const r = await consultarSimitProceso(id, actorUsuario(perms));
+  const r = await consultarSimitProceso(id, actorUsuario(perms), { forzar: true });
   revalidatePath("/candidatos");
   return r;
 }
@@ -564,7 +596,8 @@ export async function listarConsultasExternas(id: string): Promise<ConsultaExter
     .select("id, fuente, proveedor, estado, valor, resultado, error, consultado_por, created_at, pdf_path")
     .eq("proceso_id", id)
     .order("created_at", { ascending: false })
-    .limit(30);
+    // Eran 30: con una fuente caída, sus reintentos (hubo 61) tapaban las respuestas de las demás.
+    .limit(300);
   if (error) return [];
   const urls = await firmarMedios((data ?? []).map((f) => (f.pdf_path as string | null) ?? "").filter(Boolean));
   return (data ?? []).map(({ pdf_path, ...f }) => ({ ...f, pdf_url: pdf_path ? (urls.get(pdf_path as string) ?? null) : null })) as ConsultaExternaVista[];
@@ -940,17 +973,20 @@ export async function datosFichaProceso(p: { id: string; cedula: string | null; 
   consultas: ConsultaExternaVista[] | null;
   documentos: DocumentoProceso[] | null;
   vinculo: VinculoEmpresa | null;
+  /** La cédula es de esa persona: con eso vale un RNMC limpio sin el nombre (7-dic-2026). */
+  identidadConfirmada: boolean;
 }> {
   const perms = await getCurrentPermissions();
   if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver candidatos.");
-  const [eventos, anteriores, consultas, documentos, vinculo] = await Promise.all([
+  const [eventos, anteriores, consultas, documentos, vinculo, identidadConfirmada] = await Promise.all([
     listarEventosProceso(p.id).catch(() => null),
     postulacionesAnteriores({ procesoId: p.id, cedula: p.cedula, telefono: p.celular }).catch(() => null),
     listarConsultasExternas(p.id).catch(() => null),
     listarDocumentosProceso(p.id).catch(() => null),
     vinculoEmpresaProceso(p.id).catch(() => null),
+    motivoIdentidad(p.id).then((m) => m !== null, () => false),
   ]);
-  return { eventos, anteriores, consultas, documentos, vinculo };
+  return { eventos, anteriores, consultas, documentos, vinculo, identidadConfirmada };
 }
 
 /** «Reintentar en Croma» una fuente revisada a mano (27-nov-2026). Gasta una consulta. */

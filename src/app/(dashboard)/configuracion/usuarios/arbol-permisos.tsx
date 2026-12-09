@@ -4,10 +4,11 @@ import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Lock, Search } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
-import { coincideTexto } from "@/lib/tabla/filtros";
 import {
   aplicarNivel,
   arbolDePermisos,
+  coincideBusqueda,
+  textoDeModulo,
   nivelDelModulo,
   permisosDelModulo,
   type ModuloNodo,
@@ -62,9 +63,8 @@ export function ArbolPermisos({
     });
 
   const visible = (m: ModuloNodo) =>
-    (!busqueda ||
-      coincideTexto(m.etiqueta, busqueda) ||
-      m.funciones.some((f) => coincideTexto(f.etiqueta, busqueda))) &&
+    // Por el nombre del módulo, de sus funciones y acciones, o de la pantalla del menú que abre.
+    (!busqueda || coincideBusqueda(busqueda, textoDeModulo(m).join(" · "))) &&
     (!soloConAcceso || permisosDelModulo(m).some((p) => valor.has(p)));
 
   const casilla = (clave: string, etiqueta: string, candado = false) => {
@@ -92,7 +92,7 @@ export function ArbolPermisos({
           <input
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar módulo o función"
+            placeholder="Buscar módulo, función o pantalla del menú"
             className="h-9 w-full rounded-lg border border-[#E2E8F0] bg-white pl-8 pr-3 text-sm"
           />
         </div>
@@ -151,6 +151,12 @@ export function ArbolPermisos({
                     </div>
                     {abierto && (
                       <div className="mt-2 grid gap-x-6 gap-y-1 pl-6 sm:grid-cols-2">
+                        {m.pantallas.length > 0 && (
+                          <p className="px-2 text-xs text-gray-500 sm:col-span-2">
+                            {m.funciones.length > 0 ? "Sin función propia, con «Ver» del módulo se abre: " : "Con «Ver» se abre en el menú: "}
+                            {m.pantallas.join(" · ")}
+                          </p>
+                        )}
                         {m.acciones.map((a) => casilla(a.clave, a.etiqueta))}
                         {m.funciones.map((f) => (
                           <div key={f.clave} className="sm:col-span-2">
@@ -158,6 +164,7 @@ export function ArbolPermisos({
                               {f.etiqueta}
                               {f.soloSuper && <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px]">solo administrador</span>}
                             </p>
+                            {f.pantallas.length > 0 && <p className="px-2 text-[11px] text-gray-400">En el menú: {f.pantallas.join(" · ")}</p>}
                             {!f.soloSuper && (
                               <div className="grid gap-x-6 sm:grid-cols-2">
                                 {f.acciones.map((a) => casilla(a.clave, a.etiqueta, f.sensible))}

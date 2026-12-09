@@ -69,7 +69,7 @@ test("laboratorio: el resultado por la frase acordada", async () => {
   assert.equal(tieneFrases({ apto: "", no_apto: null }), false);
 });
 
-test("laboratorio: apto solo con la frase (o una variante); en la fase 1, otro resultado es no apto salvo «aplazado»", async () => {
+test("laboratorio: en la fase 1, apto con la frase, una variante o si la IA entiende apto; otro resultado es no apto salvo «aplazado»", async () => {
   const { decidirResultado, sistemaLaboratorio, interpretarLecturaLaboratorio, FRASE_APTO_POR_DEFECTO } = await import("./laboratorio");
   const juan = { nombre: "JUAN PEREZ", cedula: "1096229643", fase: 1 as const, observacion: null };
   // La frase por defecto, exacta (con o sin «sí», con o sin tildes): apto y se registra solo.
@@ -77,8 +77,9 @@ test("laboratorio: apto solo con la frase (o una variante); en la fase 1, otro r
   assert.deepEqual(decidirResultado("Juan: puede pasar a fase 2", { ...juan, resultado: null }, false, null, 1), { resultado: "apto", automatico: true });
   // Una variante que la IA reconoce como la frase: apto.
   assert.deepEqual(decidirResultado("Juan ya puede seguir a la segunda fase", { ...juan, resultado: "apto", frase: true }, false, null, 1), { resultado: "apto", automatico: true });
-  // Otro texto de resultado (la IA dice apto, pero no es la frase): no apto.
-  assert.deepEqual(decidirResultado("Juan apto", { ...juan, resultado: "apto" }, false, null, 1), { resultado: "no_apto", automatico: true });
+  // 4-dic-2026: otro texto que la IA entiende como apto (sin la frase): apto y se registra solo.
+  assert.deepEqual(decidirResultado("Juan apto", { ...juan, resultado: "apto" }, false, null, 1), { resultado: "apto", automatico: true });
+  assert.deepEqual(decidirResultado("Juan salió bien en todo, negativo", { ...juan, resultado: "apto", frase: false }, false, null, 1), { resultado: "apto", automatico: true });
   assert.deepEqual(decidirResultado("Juan no puede pasar a fase 2", { ...juan, resultado: "no_apto" }, false, null, 1), { resultado: "no_apto", automatico: true });
   // «Aplazado» especificado: aplazado.
   assert.deepEqual(decidirResultado("Juan aplazado por hemograma", { ...juan, resultado: "aplazado" }, false, null, 1), { resultado: "aplazado", automatico: true });

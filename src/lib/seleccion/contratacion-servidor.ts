@@ -13,7 +13,8 @@ import { leerAjustesAgenda } from "./agenda-servidor";
 import { estadosCarpeta, itemsCarpeta } from "./carpeta-servidor";
 import { condicionesContratar, type Condicion } from "./contratacion";
 import { examenesDeProceso } from "./examenes-servidor";
-import { psicotecnicaDeProceso } from "./dia-contratacion-servidor";
+import { diaContratacionDeProceso } from "./dia-contratacion-servidor";
+import { pedirDiaContratacion } from "./dia-contratacion";
 import { evaluarAntecedentesProceso, leerAjustes, valorAjuste } from "./servidor";
 import type { VeredictoAntecedentes } from "./antecedentes";
 
@@ -48,10 +49,14 @@ export async function condicionesDeProceso(procesoId: string): Promise<Condicion
   // Sin la migración de la entrega 3 no hay columnas de aprobación ni tablas: no se exige nada.
   const sinMigracion = examenes == null || proc.error != null;
   const exigir = !sinMigracion && valorAjuste<unknown>(ajustes, "contratar_exige_condiciones", true) !== false;
-  const exigePsicotecnica = valorAjuste<unknown>(ajustes, "contratar_exige_psicotecnica", false) === true;
+  // 5-dic-2026: psicotécnica, entrevista e inducción se exigen, quedan opcionales o no se piden.
+  const pedir = pedirDiaContratacion((clave) => valorAjuste<unknown>(ajustes, clave, undefined));
+  const exigePsicotecnica = pedir.psicotecnica === "exigir";
+  const exigeDia = exigePsicotecnica || pedir.entrevista === "exigir" || pedir.induccion === "exigir";
   const p = proc.data as { cedula: string; reingreso: boolean | null; aprobacion_contratacion_at: string | null; aprobacion_contratacion_por: string | null } | null;
   // La de Gestivo con concepto de la psicóloga o la de una IPS: vale la más reciente (entrega 4).
-  const psico = exigePsicotecnica && p ? (await psicotecnicaDeProceso(procesoId)).vigente : null;
+  const dia = exigeDia && p ? await diaContratacionDeProceso(procesoId) : null;
+  const psico = exigePsicotecnica && dia ? dia.psicotecnica.vigente : null;
   const g = (guardado.error ? null : guardado.data) as { antecedentes: string | null; antecedentes_resultado: string | null; antecedentes_decision: string | null } | null;
   const hayConsultas = !!evaluacion?.fuentes.some((f) => f.estado !== "sin_consultar");
   const antecedentes = {
@@ -73,6 +78,9 @@ export async function condicionesDeProceso(procesoId: string): Promise<Condicion
     exigePsicotecnica,
     psicotecnica: psico?.resultado ?? null,
     psicotecnicaDetalle: psico?.detalle,
+    // Sin las columnas (migración de la entrega 4) no se puede registrar: no se exige.
+    ...(pedir.entrevista === "exigir" && dia?.disponible ? { entrevista: { hecha: !!dia.entrevista.at } } : {}),
+    ...(pedir.induccion === "exigir" && dia?.disponible ? { induccion: { hecha: !!dia.induccion.at } } : {}),
   });
   return { exigir, ...r, aprobadaPor: p?.aprobacion_contratacion_por ?? null, aprobadaAt: p?.aprobacion_contratacion_at ?? null };
 }

@@ -82,31 +82,19 @@ export function HitosClient({
   }
 
   return (
-    <div className="mx-auto max-w-[1400px] space-y-5 px-4 py-5 sm:px-6">
-      <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[#F1F5F9] bg-white p-1">
-        {VISTAS_HITOS.map((v) => (
-          <button
-            key={v.value}
-            onClick={() => aplicar({ vista: v.value })}
-            className={`rounded-md px-3 py-1.5 text-sm font-medium ${filtros.vista === v.value ? "bg-[#4F46E5] text-white" : "text-gray-500 hover:bg-gray-100"}`}
-          >
-            {v.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex flex-wrap items-end gap-3">
-        <form onSubmit={(e) => { e.preventDefault(); aplicar({ q: q.trim() }); }}>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cédula o nombre del referido o del padrino" className={`${inputCls} w-full sm:w-80`} />
-        </form>
-        <label className="text-xs font-medium text-gray-500">
-          Causación desde
-          <input type="date" value={filtros.desde ?? ""} onChange={(e) => aplicar({ desde: e.target.value || null })} className={`${inputCls} mt-1 block`} />
-        </label>
-        <label className="text-xs font-medium text-gray-500">
-          hasta
-          <input type="date" value={filtros.hasta ?? ""} onChange={(e) => aplicar({ hasta: e.target.value || null })} className={`${inputCls} mt-1 block`} />
-        </label>
+    <div className="space-y-4 px-4 py-5 sm:px-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[#F1F5F9] bg-white p-1">
+          {VISTAS_HITOS.map((v) => (
+            <button
+              key={v.value}
+              onClick={() => aplicar({ vista: v.value })}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium ${filtros.vista === v.value ? "bg-[#4F46E5] text-white" : "text-gray-500 hover:bg-gray-100"}`}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
         <div className="ml-auto flex flex-wrap gap-2">
           {puedeAprobar && (
             <Button
@@ -153,19 +141,44 @@ export function HitosClient({
         </div>
       </div>
 
-      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
-
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600">
-        <span>
-          {hitos.length} hito(s) · <strong className="text-gray-900">{COP.format(total)}</strong> brutos
-          {totalReferido > 0 && <span className="text-gray-500"> (padrinos {COP.format(total - totalReferido)} · referidos {COP.format(totalReferido)})</span>}
-        </span>
-        {pagables && (
-          <Button size="sm" disabled={!seleccionados.length} onClick={() => setPagando(true)} className="bg-emerald-600 text-white hover:bg-emerald-700">
-            Marcar pagados ({seleccionados.length}) · {COP.format(seleccionados.reduce((s, h) => s + h.valor, 0))}
-          </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <form onSubmit={(e) => { e.preventDefault(); aplicar({ q: q.trim() }); }}>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cédula o nombre del referido o del padrino" className={`${inputCls} w-full sm:w-80`} />
+        </form>
+        <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-500">
+          Causación desde
+          <input type="date" value={filtros.desde ?? ""} onChange={(e) => aplicar({ desde: e.target.value || null })} className={`${inputCls}`} />
+        </label>
+        <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-500">
+          hasta
+          <input type="date" value={filtros.hasta ?? ""} onChange={(e) => aplicar({ hasta: e.target.value || null })} className={`${inputCls}`} />
+        </label>
+        {(filtros.q || filtros.desde || filtros.hasta) && (
+          <button
+            type="button"
+            onClick={() => {
+              setQ("");
+              aplicar({ q: "", desde: null, hasta: null });
+            }}
+            className="text-xs font-medium text-[#4F46E5] hover:underline"
+          >
+            Quitar filtros
+          </button>
         )}
+        <div className="ml-auto flex flex-wrap items-center gap-3 text-sm text-gray-600">
+          <span>
+            {hitos.length} hito(s) · <strong className="text-gray-900">{COP.format(total)}</strong> brutos
+            {totalReferido > 0 && <span className="text-gray-500"> (padrinos {COP.format(total - totalReferido)} · referidos {COP.format(totalReferido)})</span>}
+          </span>
+          {pagables && (
+            <Button size="sm" disabled={!seleccionados.length} onClick={() => setPagando(true)} className="bg-emerald-600 text-white hover:bg-emerald-700">
+              Marcar pagados ({seleccionados.length}) · {COP.format(seleccionados.reduce((s, h) => s + h.valor, 0))}
+            </Button>
+          )}
+        </div>
       </div>
+
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
 
       <section ref={ancla} className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white">
         <div className="overflow-x-auto">
@@ -224,7 +237,7 @@ export function HitosClient({
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-gray-900">{COP.format(h.valor)}</td>
                     <td className="px-4 py-3"><HitoBadge estado={h.estado} /></td>
-                    <td className="max-w-[280px] px-4 py-3 text-xs text-gray-500">
+                    <td className="min-w-[220px] max-w-[520px] px-4 py-3 text-xs text-gray-500">
                       {h.motivo && <span className={vencido ? "text-amber-700" : ""}>{h.motivo}</span>}
                       {h.aprobado_at && <span className="block">{h.estado === "rechazado" ? "Rechazó" : "Aprobó"} {h.aprobado_por_email} · {formatDateBogota(h.aprobado_at)}{h.observacion_aprobacion ? ` · ${h.observacion_aprobacion}` : ""}</span>}
                       {h.fecha_pago && <span className="block text-emerald-700">Pagado {formatDateBogota(h.fecha_pago)} · {h.referencia_pago}</span>}

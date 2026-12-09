@@ -433,9 +433,12 @@ const ESTADO_CARPETA: Record<EstadoCarpeta, { texto: string; clase: string }> = 
   validado: { texto: "Validado", clase: "bg-emerald-50 text-emerald-700" },
 };
 
-export function SeccionCarpeta({ procesoId, version }: { procesoId: string; version: number }) {
+export function SeccionCarpeta({ procesoId, version, onCambio }: { procesoId: string; version: number; /** Se guardó algo (el asistente «Inscribir a mano» vuelve a leer las condiciones). */ onCambio?: () => void }) {
   const { datos, recargar } = useEntrega3(procesoId, version);
-  const { mensaje, ocupado, correr } = useAccion(recargar);
+  const { mensaje, ocupado, correr } = useAccion(() => {
+    recargar();
+    onCambio?.();
+  });
   const [ref, setRef] = useState({ tipo: "laboral" as "laboral" | "personal", nombre: "", telefono: "", empresa: "", origen: "" });
   const [validando, setValidando] = useState<string | null>(null);
   const [val, setVal] = useState({ habloCon: "", resultado: "" });
@@ -585,7 +588,21 @@ export function SeccionCarpeta({ procesoId, version }: { procesoId: string; vers
  */
 const ETAPAS_SIN_CONDICIONES = new Set(["contratado", "cierre"]);
 
-export function SeccionContratacion({ procesoId, estado, version, onCambio }: { procesoId: string; estado: string; version: number; /** `contratado`: se pasó a «Contratado» (la ficha se cierra); con el visto bueno sigue abierta. */ onCambio: (contratado: boolean) => void }) {
+export function SeccionContratacion({
+  procesoId,
+  estado,
+  version,
+  onCambio,
+  sinLista = false,
+}: {
+  procesoId: string;
+  estado: string;
+  version: number;
+  /** `contratado`: se pasó a «Contratado» (la ficha se cierra); con el visto bueno sigue abierta. */
+  onCambio: (contratado: boolean) => void;
+  /** Sin la lista de condiciones (el asistente «Inscribir a mano» ya la muestra con cómo completar cada una). */
+  sinLista?: boolean;
+}) {
   const { datos, recargar } = useEntrega3(procesoId, version);
   // 25-nov-2026: dar el visto bueno cerraba la ficha y había que abrirla otra vez para contratar.
   const contratando = useRef(false);
@@ -612,13 +629,13 @@ export function SeccionContratacion({ procesoId, estado, version, onCambio }: { 
 
   return (
     <section className="rounded-lg border border-[#E2E8F0] p-3">
-      <h4 className="mb-2 text-sm font-semibold text-gray-900">Condiciones para contratar</h4>
+      <h4 className="mb-2 text-sm font-semibold text-gray-900">{sinLista ? "Visto bueno y contratación" : "Condiciones para contratar"}</h4>
       {estado === "listo_contratar" && (
         <p className="mb-2 rounded-md bg-lime-50 px-2.5 py-1.5 text-sm text-lime-900">
           Listo para contratar: cumple todo. {c.aprobadaAt ? "Ya tiene el visto bueno: puede contratarlo." : "Revíselo, dé el visto bueno y contrátelo."}
         </p>
       )}
-      <ul className="space-y-1 text-sm">
+      <ul className={`space-y-1 text-sm ${sinLista ? "hidden" : ""}`}>
         {c.condiciones.map((x) => (
           <li key={x.id} className="flex items-start gap-2">
             {x.cumple ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> : <Circle className="mt-0.5 h-4 w-4 shrink-0 text-gray-300" />}

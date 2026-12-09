@@ -7,6 +7,7 @@
  * consulta igual en el RUNT (`consultarRuntProceso`), con `resolverRuntPendientes`.
  */
 import { cromaPausado, siCromaActivo } from "./pausa";
+import { porQueNoConsultarRnmc, quedaTiempo, tocaReintentar, type FallaFuente } from "./reintentos";
 import { completarConductaRnmc, proveedorRnmcPortal } from "./rnmc-portal";
 
 /** ¿Se usa el portal de la Policía cuando Croma no responde? Ajuste `rnmc_respaldo_portal` (sin él, sí). */
@@ -22,14 +23,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTOR_SISTEMA, registrarEvento, type ActorProceso } from "@/lib/contratacion/servidor";
 import {
   evaluarAntecedentesProceso,
-  identidadConfirmadaRunt,
+  motivoIdentidad,
   marcarListoParaCitar,
   marcarRevisionAntecedentes,
   reevaluarPreseleccion,
   runtSinRespuesta,
   simitObligatorio,
 } from "@/lib/seleccion/servidor";
-import { hallazgoDe, type EvaluacionAntecedentes } from "@/lib/seleccion/antecedentes";
+import { TEXTO_MOTIVO_IDENTIDAD, hallazgoDe, type EvaluacionAntecedentes } from "@/lib/seleccion/antecedentes";
 import { categoriasDeLicencia } from "@/lib/seleccion/preseleccion";
 import { ESCENARIO_BASE, type EscenarioCroma } from "@/lib/seleccion/escenario-croma";
 import { cedulaLeidaDeProceso } from "@/lib/seleccion/lectura-fotos";
@@ -41,6 +42,7 @@ import {
   proveedorAntecedentes,
   proveedorPolicia,
   proveedorRnmc,
+  errorDeCroma,
   errorTransitorio,
   proveedorAdres,
   interpretarAdresCroma,
@@ -134,6 +136,27 @@ export async function consultarSimitProceso(
     .limit(1)
     .maybeSingle();
   if (enCurso) return { modo: "pendiente", mensaje: "La consulta del SIMIT sigue en curso en Croma; el resultado llega solo." };
+  // Ya respondió para esta cédula, o lo revisó una persona: no se paga otra (7-dic-2026). Los botones sí la repiten.
+  if (!opciones.forzar) {
+    const { data: hecha } = await admin
+      .from("verificaciones_externas")
+      .select("estado, valor, proveedor")
+      .eq("proceso_id", procesoId)
+      .eq("fuente", "simit")
+      .in("cedula", [...new Set([cedula, cedula.replace(/\D/g, "")])])
+      .in("estado", ["ok", "hallazgo"])
+      .not("valor", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (hecha) {
+      const valor = Number(hecha.valor);
+      const { data: actual } = await admin.from("procesos_contratacion").select("simit").eq("id", procesoId).maybeSingle();
+      // El proceso no lo tenía puesto (por ejemplo, corrigieron la cédula y volvió a la de antes).
+      if (!actual?.simit) await aplicarResultado(procesoId, { estado: hecha.estado as "ok" | "hallazgo", valor, crudo: null }, String(hecha.proveedor ?? "croma"), actor);
+      return { modo: "consultado", estado: hecha.estado as "ok" | "hallazgo", valor };
+    }
+  }
 
   const r = await conReintentos(() => proveedor.consultarSimit(cedula));
   await admin.from("verificaciones_externas").insert({
@@ -328,6 +351,122 @@ export async function simularCromaProceso(
   await evaluarAntecedentesProceso(procesoId);
 }
 
+/** Lo que respondería Croma, escrito por quien prueba (inscripción a mano en desarrollo, 4-dic-2026). */
+export interface RespuestaCromaSimulada {
+  runt?: { categorias: string; vence: string | null; activa: boolean; noAparece?: boolean; error?: boolean; restricciones?: string | null };
+  simit?: { valor: number } | { error: true };
+  antecedentes?: Partial<Record<"policia" | "procuraduria" | "contraloria" | "rnmc", "limpio" | "hallazgo" | "error">> & {
+    rnmcMedidas?: number;
+    contraloriaValor?: number;
+    contraloriaFecha?: string;
+  };
+}
+
+/**
+ * Simula la respuesta de Croma con los datos que se escriban (sin gastar consultas) y
+ * la pasa por la misma lógica que una respuesta real: aplicarRunt (licencia, categoría,
+ * vencimiento), el tope del SIMIT y las reglas de antecedentes. Lo usa el asistente de
+ * «Inscribir a mano» en desarrollo para probar si se acepta o no. Solo procesos «manual»
+ * en desarrollo o del chat de prueba. Lo simulado antes de esa fuente deja de contar.
+ */
+export async function simularRespuestaCroma(procesoId: string, s: RespuestaCromaSimulada, actor: ActorProceso): Promise<{ ok: boolean; error?: string }> {
+  const admin = createAdminClient();
+  const { data: p } = await admin.from("procesos_contratacion").select("origen, estado, cedula, nombre, autorizacion_datos").eq("id", procesoId).maybeSingle();
+  if (!p) return { ok: false, error: "El proceso no existe." };
+  const { enDesarrollo } = await import("@/lib/entorno-pruebas");
+  if (!(p.origen === "chat_prueba" || (p.origen === "manual" && enDesarrollo()))) return { ok: false, error: "La respuesta simulada de Croma solo se usa en el servidor de pruebas." };
+  if (p.autorizacion_datos !== "si") return { ok: false, error: "Sin la autorización de datos no se consulta (tampoco en la simulación)." };
+  const cedula = String(p.cedula ?? "").replace(/\D/g, "");
+  const nombre = (String(p.nombre ?? "") !== "POR CONFIRMAR" ? String(p.nombre ?? "") : "").trim().toUpperCase() || "ASPIRANTE DE PRUEBA";
+  const fila = (fuente: string, estado: string, resultado: Record<string, unknown> | null, valor: number | null = null) => ({
+    proceso_id: procesoId,
+    cedula,
+    proveedor: "simulado",
+    fuente,
+    estado,
+    valor,
+    resultado: { ...(resultado ?? {}), simulado: true },
+    error: estado === "error" ? "Croma no respondió (simulado)." : null,
+    consultado_por: `${actor.userEmail ?? "Usuario"} (simulado)`,
+  });
+  // Lo simulado antes de la misma fuente ya no cuenta (se puede probar otra respuesta).
+  const olvidar = async (fuentes: string[]) => {
+    await admin.from("verificaciones_externas").update({ estado: "reiniciada" }).eq("proceso_id", procesoId).eq("proveedor", "simulado").in("fuente", fuentes);
+  };
+  if (s.runt) {
+    await olvidar(["runt"]);
+    if (s.runt.error) {
+      await admin.from("verificaciones_externas").insert(fila("runt", "error", null));
+    } else {
+      const cats = categoriasDeLicencia(s.runt.categorias);
+      const restricciones = s.runt.restricciones?.trim() ? [{ description: s.runt.restricciones.trim() }] : [];
+      const crudo = s.runt.noAparece
+        ? { found: false }
+        : {
+            found: true,
+            person: { full_name: nombre, has_licenses: cats.length > 0 },
+            licenses: cats.length
+              ? [
+                  {
+                    status: s.runt.activa ? "ACTIVA" : "SUSPENDIDA",
+                    is_retained: false,
+                    cancellation_date: null,
+                    restrictions: restricciones,
+                    categories: cats.map((c) => ({ category: c, expiry_date: s.runt!.vence ?? null })),
+                  },
+                ]
+              : [],
+          };
+      const r = interpretarRuntCroma(crudo as never);
+      await admin.from("verificaciones_externas").insert(fila("runt", "ok", crudo));
+      // Con la cédula y el primer apellido (como en el real): la identidad queda verificada.
+      await aplicarRunt(procesoId, r.resumen ? { ...r, resumen: { ...r.resumen, identidadVerificada: true } } : r, "simulado", actor, cedula, null);
+    }
+  }
+  if (s.simit) {
+    await olvidar(["simit"]);
+    if ("error" in s.simit) {
+      await admin.from("verificaciones_externas").insert(fila("simit", "error", null));
+      await reevaluarPreseleccion(procesoId);
+    } else {
+      const valor = Math.max(0, Math.round(Number(s.simit.valor) || 0));
+      await admin.from("verificaciones_externas").insert(fila("simit", valor > 0 ? "hallazgo" : "ok", { summary: { total: valor } }, valor));
+      await aplicarResultado(procesoId, { estado: valor > 0 ? "hallazgo" : "ok", valor, crudo: { summary: { total: valor } } } as ResultadoSimit, "simulado", actor);
+    }
+  }
+  if (s.antecedentes) {
+    const a = s.antecedentes;
+    const fuentes = (["policia", "procuraduria", "contraloria", "rnmc"] as const).filter((f) => a[f]);
+    await olvidar([...fuentes]);
+    const respuesta = (fuente: (typeof fuentes)[number]): Record<string, unknown> => {
+      const con = a[fuente] === "hallazgo";
+      switch (fuente) {
+        case "policia":
+          return { full_name: nombre, has_records: con, status: con ? "TIENE ASUNTOS PENDIENTES CON LAS AUTORIDADES JUDICIALES" : "NO TIENE ASUNTOS PENDIENTES CON LAS AUTORIDADES JUDICIALES" };
+        case "procuraduria":
+          return { found: true, has_records: con, status: con ? "REGISTRA SANCIONES DISCIPLINARIAS" : "NO REGISTRA SANCIONES NI INHABILIDADES VIGENTES" };
+        case "contraloria":
+          return {
+            is_fiscal_responsible: con,
+            records: con ? [{ ruling_number: "SIMULADO-001", ruling_date: a.contraloriaFecha ?? "2024-06-15", affected_entity: "Entidad simulada", amount: a.contraloriaValor ?? 5_000_000 }] : [],
+            status: con ? "SE ENCUENTRA REPORTADO COMO RESPONSABLE FISCAL" : "NO SE ENCUENTRA REPORTADO COMO RESPONSABLE FISCAL",
+          };
+        case "rnmc":
+          return {
+            found: true,
+            full_name: nombre,
+            has_pending_measures: con,
+            pending_measures: con ? Array.from({ length: Math.max(1, a.rnmcMedidas ?? 1) }, (_, i) => ({ descripcion: `Medida correctiva simulada ${i + 1}` })) : [],
+            status: con ? "TIENE MEDIDAS CORRECTIVAS PENDIENTES" : "NO TIENE MEDIDAS CORRECTIVAS PENDIENTES",
+          };
+      }
+    };
+    if (fuentes.length) await admin.from("verificaciones_externas").insert(fuentes.map((f) => (a[f] === "error" ? fila(f, "error", null) : fila(f, "ok", respuesta(f)))));
+    await evaluarAntecedentesProceso(procesoId);
+  }
+  return { ok: true };
+}
+
 /** Etapas después de «Antecedentes» en las que todavía puede faltar una fuente que no respondió. */
 const ESTADOS_DESPUES_DE_ANTECEDENTES = ["citado", "prueba_manejo", "en_escuela", "en_examenes", "en_examenes_fase2", "reconocimiento_ruta", "listo_contratar"];
 
@@ -335,10 +474,10 @@ const ESTADOS_DESPUES_DE_ANTECEDENTES = ["citado", "prueba_manejo", "en_escuela"
  * SIMIT que Croma no completó (el trabajo terminó en error): el cron lo vuelve
  * a lanzar. Solo procesos del asistente de WhatsApp, en preselección, con
  * autorización y sin SIMIT registrado (si una persona lo revisó a mano y lo
- * escribió en la ficha, ya no se insiste). Freno: último error hace 30 min o
- * más y menos de 6 errores en 24 horas.
+ * escribió en la ficha, ya no se insiste). Freno: cada 30 min y, después de 6
+ * errores en 24 horas, cada 3 horas (tocaReintentar).
  */
-export async function relanzarSimitFallidos(limite = 3): Promise<{ relanzados: number }> {
+export async function relanzarSimitFallidos(limite = 3, opciones: { hasta?: number } = {}): Promise<{ relanzados: number }> {
   if (!(await siCromaActivo(proveedorSimit()))) return { relanzados: 0 };
   const admin = createAdminClient();
   const desde = new Date(Date.now() - 7 * 24 * 3_600_000).toISOString();
@@ -355,20 +494,21 @@ export async function relanzarSimitFallidos(limite = 3): Promise<{ relanzados: n
     .limit(40);
   let relanzados = 0;
   for (const p of procesos ?? []) {
-    if (relanzados >= limite) break;
+    if (relanzados >= limite || !quedaTiempo(opciones.hasta)) break;
     const { data: filas } = await admin
       .from("verificaciones_externas")
-      .select("estado, created_at")
+      .select("fuente, estado, created_at")
       .eq("proceso_id", p.id)
       .eq("fuente", "simit")
-      .gte("created_at", new Date(Date.now() - 24 * 3_600_000).toISOString())
+      .neq("estado", "reiniciada")
       .order("created_at", { ascending: false })
-      .limit(10);
+      .limit(20);
     const ultima = filas?.[0];
     // Sin intento previo (lo lanza el flujo normal), en curso o ya resuelto: nada que relanzar.
     if (!ultima || ultima.estado !== "error") continue;
-    if ((filas ?? []).filter((f) => f.estado === "error").length >= 6) continue;
-    if (Date.now() - Date.parse(ultima.created_at as string) < 30 * 60_000) continue;
+    // La última puede ser de hace más de un día (Croma en pausa, sin créditos): también se reintenta.
+    const ayer = Date.now() - 24 * 3_600_000;
+    if (!tocaReintentar(((filas ?? []) as (FallaFuente & { estado: string })[]).filter((f) => f.estado === "error" && Date.parse(f.created_at) >= ayer), 6)) continue;
     await consultarSimitProceso(p.id as string, ACTOR_SISTEMA).catch((e) => console.error("[seleccion] SIMIT (reintento del cron):", e));
     relanzados++;
   }
@@ -487,6 +627,8 @@ export async function consultarRuntProceso(
     apellido?: string | null;
     /** Cuánto se sigue el trabajo si Croma lo deja en curso (un minuto en el turno del aspirante). */
     seguirMs?: number;
+    /** Un botón: se consulta aunque una persona ya haya verificado la licencia a mano. */
+    forzar?: boolean;
   } = {}
 ): Promise<ResultadoConsultaRunt> {
   const admin = createAdminClient();
@@ -511,6 +653,20 @@ export async function consultarRuntProceso(
     .limit(1)
     .maybeSingle();
   if (enCurso) return { modo: "pendiente", mensaje: "La consulta del RUNT sigue en curso en Croma; el resultado llega solo." };
+  // Una persona ya verificó la licencia de esta cédula: no se vuelve a consultar sola (7-dic-2026).
+  if (!opciones.forzar) {
+    const { data: aMano } = await admin
+      .from("verificaciones_externas")
+      .select("id")
+      .eq("proceso_id", procesoId)
+      .eq("fuente", "runt")
+      .eq("proveedor", "manual")
+      .eq("estado", "ok")
+      .eq("cedula", cedula.replace(/\D/g, ""))
+      .limit(1)
+      .maybeSingle();
+    if (aMano) return { modo: "consultado", tieneLicencia: true };
+  }
 
   // Con el nombre del registro civil (RNMC) se consulta con su primer apellido.
   const nombreRegistro = opciones.nombreRegistro ?? (await nombreRegistroRnmc(procesoId));
@@ -673,6 +829,7 @@ export async function resolverPoliciaPendientes(limite = 20): Promise<{ revisada
     .limit(limite);
   if (error || !filas?.length) return { revisadas: 0, terminadas: 0 };
   let terminadas = 0;
+  const procesos = new Set<string>();
   for (const f of filas) {
     const trabajoId = (f.resultado as { trabajo_id?: string } | null)?.trabajo_id;
     const vencida = Date.now() - new Date(f.created_at as string).getTime() > 24 * 3_600_000;
@@ -682,14 +839,19 @@ export async function resolverPoliciaPendientes(limite = 20): Promise<{ revisada
         .update({ estado: "error", error: trabajoId ? "Croma no terminó la consulta en 24 horas." : "Consulta pendiente sin id de trabajo." })
         .eq("id", f.id);
       terminadas++;
+      if (f.proceso_id) procesos.add(f.proceso_id as string);
       continue;
     }
     const r = await proveedor.consultarTrabajoPolicia(trabajoId);
     if (r.estado === "pendiente") continue;
     await admin.from("verificaciones_externas").update({ estado: r.estado, resultado: r.crudo ?? null, error: r.error ?? null }).eq("id", f.id);
     terminadas++;
-    if (f.proceso_id) await aplicarPolicia(f.proceso_id as string, r, proveedor.nombre, ACTOR_SISTEMA);
+    if (f.proceso_id) {
+      await aplicarPolicia(f.proceso_id as string, r, proveedor.nombre, ACTOR_SISTEMA);
+      procesos.add(f.proceso_id as string);
+    }
   }
+  for (const id of procesos) await seguirTrasAntecedentes(id, ACTOR_SISTEMA);
   return { revisadas: filas.length, terminadas };
 }
 
@@ -920,44 +1082,46 @@ export async function nombreParaRunt(
  */
 /**
  * Freno del RUNT (24-nov-2026), como el de los antecedentes: se vuelve a
- * consultar solo si el último error fue hace al menos 30 min y lleva menos de
- * 6 errores en 24 h. Después queda para revisar a mano (la licencia se la pide
- * el asistente y la valida una persona en «Lo revisé a mano»).
+ * consultar cada 30 min y, después de 6 errores en 24 h, cada 3 horas
+ * (tocaReintentar). Mientras tanto la licencia se la pide el asistente y la
+ * puede validar una persona en «Lo revisé a mano».
  */
 export async function puedeReintentarRunt(procesoId: string): Promise<boolean> {
   const desde = new Date(Date.now() - 24 * 3_600_000).toISOString();
   const { data } = await createAdminClient()
     .from("verificaciones_externas")
-    .select("created_at")
+    .select("fuente, created_at")
     .eq("proceso_id", procesoId)
     .eq("fuente", "runt")
     .eq("estado", "error")
     .gte("created_at", desde)
     .order("created_at", { ascending: false })
-    .limit(10);
-  const fallas = data ?? [];
-  if (fallas.length >= 6) return false;
-  const ultima = fallas[0] ? Date.parse(fallas[0].created_at as string) : 0;
-  return Date.now() - ultima >= 30 * 60_000;
+    .limit(20);
+  return tocaReintentar((data ?? []) as FallaFuente[], 6);
 }
 
-export async function consultarRuntFaltantes(limite = 5): Promise<string[]> {
+export async function consultarRuntFaltantes(limite = 5, opciones: { hasta?: number } = {}): Promise<string[]> {
   if (!(await siCromaActivo(proveedorRunt()))) return [];
   const admin = createAdminClient();
-  const desde = new Date(Date.now() - 6 * 3_600_000).toISOString();
+  // Siete días (7-dic-2026, antes 6 horas): si el RUNT duraba caído más que eso, nadie lo volvía a consultar.
+  const desde = new Date(Date.now() - 7 * 24 * 3_600_000).toISOString();
   const { data } = await admin
     .from("procesos_contratacion")
-    .select("id")
-    .eq("estado", "pendiente")
+    .select("id, estado")
+    // También en «Antecedentes»: con el RUNT opcional sigue sin él, pero no se cita solo hasta que responda.
+    .in("estado", ["pendiente", "antecedentes"])
     .eq("autorizacion_datos", "si")
     // Solo los del asistente de WhatsApp: el cron no gasta consultas en los del chat de prueba.
     .eq("origen", "whatsapp_agente")
     .is("licencia_runt", null)
+    .not("licencia_verificada_runt", "is", true)
     .gte("updated_at", desde)
+    .order("updated_at", { ascending: false })
     .limit(50);
   const hechos: string[] = [];
+  let consultados = 0;
   for (const p of data ?? []) {
-    if (hechos.length >= limite) break;
+    if (consultados >= limite || !quedaTiempo(opciones.hasta)) break;
     const id = p.id as string;
     const { data: enCurso } = await admin.from("verificaciones_externas").select("id").eq("proceso_id", id).eq("fuente", "runt").eq("estado", "pendiente").limit(1).maybeSingle();
     if (enCurso || !(await puedeReintentarRunt(id))) continue;
@@ -969,7 +1133,9 @@ export async function consultarRuntFaltantes(limite = 5): Promise<string[]> {
     await consultarRuntProceso(id, ACTOR_SISTEMA, { nombreRegistro: n.nombre, apellido: n.apellido });
     const reeval = await reevaluarPreseleccion(id);
     if (reeval?.consultarSimit) await consultarSimitProceso(id, ACTOR_SISTEMA);
-    hechos.push(id);
+    consultados++;
+    // En «Antecedentes» el asistente ya siguió con él: no se le vuelve a contar la revisión.
+    if (p.estado === "pendiente") hechos.push(id);
   }
   return hechos;
 }
@@ -1030,10 +1196,65 @@ async function aplicarRnmc(
 }
 
 /**
- * El RNMC respondió sin el nombre y el RUNT no ha confirmado a la persona: no
- * se sabe si la cédula existe (se reintenta: errorTransitorio lo reconoce por «no respondió»).
+ * El RNMC respondió sin el nombre y nada ha confirmado a la persona (ni el RUNT, ni la
+ * Procuraduría o la Policía con su nombre, ni la licencia verificada a mano): no se sabe si la
+ * cédula existe. No se vuelve a consultar (7-dic-2026: respondería lo mismo): cuando algo la
+ * confirma, revalidarRnmcSinNombre usa esa misma respuesta.
  */
-const ERROR_RNMC_SIN_NOMBRE = "El RNMC respondió sin el nombre de la persona y el RUNT no la ha confirmado (la fuente no respondió bien para confirmarla); se reintenta.";
+const ERROR_RNMC_SIN_NOMBRE = "El RNMC respondió sin el nombre de la persona y nada la ha confirmado todavía (ni el RUNT, ni la Procuraduría o la Policía con su nombre, ni la licencia verificada a mano). Vale en cuanto algo la confirme, sin volver a consultarlo.";
+/** Las guardadas antes del 4-dic-2026 decían otra cosa después de esto. */
+const PREFIJO_RNMC_SIN_NOMBRE = "El RNMC respondió sin el nombre de la persona";
+
+/**
+ * El RNMC que quedó en error solo por venir sin el nombre vale cuando la identidad ya está
+ * confirmada por otra vía (4-dic-2026): se usa la respuesta guardada, sin pagar otra consulta.
+ * true si lo dio por bueno.
+ */
+export async function revalidarRnmcSinNombre(procesoId: string, actor: ActorProceso): Promise<boolean> {
+  const admin = createAdminClient();
+  const { data: p } = await admin.from("procesos_contratacion").select("cedula").eq("id", procesoId).maybeSingle();
+  const cedula = String(p?.cedula ?? "").replace(/\D/g, "");
+  if (!cedula) return false;
+  const { data: fila } = await admin
+    .from("verificaciones_externas")
+    .select("id, estado, error, proveedor, resultado")
+    .eq("proceso_id", procesoId)
+    .eq("fuente", "rnmc")
+    .eq("cedula", cedula)
+    .neq("estado", "reiniciada")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!fila || fila.estado !== "error" || !String(fila.error ?? "").startsWith(PREFIJO_RNMC_SIN_NOMBRE)) return false;
+  const r = interpretarRnmcCroma(fila.resultado as Parameters<typeof interpretarRnmcCroma>[0]);
+  if (r.estado !== "ok" || !r.resumen?.fechaCoincide || typeof r.resumen.medidasPendientes !== "boolean") return false;
+  const motivo = await motivoIdentidad(procesoId).catch(() => null);
+  if (!motivo) return false;
+  const { data: cambiada } = await admin
+    .from("verificaciones_externas")
+    .update({ estado: "ok", error: null, valor: r.resumen.cantidad })
+    .eq("id", fila.id)
+    .eq("estado", "error")
+    .select("id");
+  if (!cambiada?.length) return false;
+  await registrarEvento(procesoId, { tipo: "dato", detalle: { rnmc_sin_nombre_valido: { motivo, texto: TEXTO_MOTIVO_IDENTIDAD[motivo] } } }, actor);
+  await aplicarRnmc(procesoId, r, String(fila.proveedor ?? "croma"), actor);
+  return true;
+}
+
+/** Los últimos RNMC del proceso para esa cédula, del más nuevo. */
+async function filasRnmc(procesoId: string, cedula: string): Promise<{ estado: string; error: string | null; resultado: unknown }[]> {
+  const { data } = await createAdminClient()
+    .from("verificaciones_externas")
+    .select("estado, error, resultado")
+    .eq("proceso_id", procesoId)
+    .eq("fuente", "rnmc")
+    .eq("cedula", cedula)
+    .neq("estado", "reiniciada")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  return (data ?? []) as { estado: string; error: string | null; resultado: unknown }[];
+}
 
 /** Fecha de expedición guardada en el proceso; null si no hay o falta la migración 20261117214219. */
 async function fechaExpedicionDe(procesoId: string): Promise<string | null> {
@@ -1056,7 +1277,7 @@ export async function consultarRnmcProceso(
     esperarMs?: number;
     reintentos?: number;
     consultarRuntSiFalta?: boolean;
-    /** Cuánto se le pide a Croma esperar en línea (por defecto 55 s, su máximo; la llamada se corta a los 90 s). */
+    /** Cuánto se le pide a Croma esperar en línea (por defecto 55 s, su máximo; la llamada se corta a los 60 s si hay portal). */
     esperaSegundos?: number;
     /** «Reintentar en Croma» después de una revisión manual: de nuevo, sin la caché ni lo ya consultado. */
     forzar?: boolean;
@@ -1075,35 +1296,23 @@ export async function consultarRnmcProceso(
   let proveedor = (await siCromaActivo(proveedorRnmc())) ?? (respaldo ? proveedorRnmcPortal() : null);
   if (!proveedor) return { modo: "manual", mensaje: "No hay proveedor configurado (falta CROMA_API_KEY)." };
 
-  const { data: previa } = await admin
-    .from("verificaciones_externas")
-    .select("estado, error")
-    .eq("proceso_id", procesoId)
-    .eq("fuente", "rnmc")
-    .eq("cedula", cedula)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (!opciones.forzar && (previa?.estado === "ok" || previa?.estado === "pendiente")) return { modo: "omitida", mensaje: "El RNMC ya se consultó para esta cédula." };
-  // Fecha rechazada por el registro: con la misma fecha no se repite (va en el
-  // error). Un error de Croma (caída, tiempo agotado) sí se reintenta.
-  if (previa?.estado === "error" && /no coincide/i.test(String(previa.error ?? "")) && String(previa.error ?? "").includes(fecha)) {
-    return { modo: "omitida", mensaje: "El RNMC ya se intentó con esa fecha de expedición." };
+  // Lo que ya respondió (en Croma, en el portal o a mano) no se repite; un error de Croma sí se reintenta.
+  const no = porQueNoConsultarRnmc(await filasRnmc(procesoId, cedula), fecha);
+  if (no === "fecha_rechazada") return { modo: "omitida", mensaje: "El RNMC ya se intentó con esa fecha de expedición." };
+  if (no && !opciones.forzar) {
+    return { modo: "omitida", mensaje: no === "sin_nombre" ? "El RNMC ya respondió, sin el nombre: vale cuando algo confirme que la cédula es de esta persona." : "El RNMC ya se consultó para esta cédula." };
   }
 
   const hasta = Date.now() + (opciones.esperarMs ?? 0);
-  // En el panel de Croma (18-nov-2026) el RNMC responde en línea: no respeta
-  // `Prefer: wait` ni devuelve un trabajo; las buenas tardan de 7 a 25 s y,
-  // cuando la fuente de la Policía se cae, Croma corta a los 180 s con 502.
-  // El portal de la Policía tarda ~30 s por cédula (probado a mano el
-  // 18-nov-2026) y Croma suma su parte: se espera hasta 90 s (si algún día
-  // devuelve el trabajo, se sigue abajo) y se reintenta solo si queda tiempo;
-  // si no, el cron lo vuelve a intentar. Ya no hace esperar al aspirante: el
-  // RNMC solo se consulta en antecedentes.
+  // Croma responde el RNMC en línea (no deja trabajo en curso). Las buenas, entre el 26-nov y el
+  // 7-dic-2026: de 0 a 8 s o de 43 a 47 s (lo que tarda la Policía con un limpio). Si en un minuto no llegó,
+  // está caída: Croma corta a los 130 a 180 s con un 502, y no se espera eso para ir al portal.
   const espera = opciones.esperaSegundos ?? 55;
-  const corte = 90_000;
+  const corte = respaldo ? 60_000 : 90_000;
   let r = await proveedor.consultarRnmc(cedula, fecha, { esperaSegundos: espera, timeoutMs: corte });
-  for (let i = 0; i < (opciones.reintentos ?? 2) && r.estado === "error" && errorTransitorio(r.error) && Date.now() + 30_000 <= hasta; i++) {
+  // Con el portal como respaldo no se le insiste a Croma: al primer fallo se va a la web (7-dic-2026).
+  const reintentos = respaldo && proveedor.nombre !== "policia_portal" ? 0 : (opciones.reintentos ?? 2);
+  for (let i = 0; i < reintentos && r.estado === "error" && errorTransitorio(r.error) && Date.now() + 30_000 <= hasta; i++) {
     r = await proveedor.consultarRnmc(cedula, fecha, { esperaSegundos: espera, timeoutMs: Math.min(corte, hasta - Date.now()) });
   }
   while (r.estado === "pendiente" && r.trabajoId && Date.now() + 4_000 <= hasta) {
@@ -1113,9 +1322,9 @@ export async function consultarRnmcProceso(
     if (t.estado === "error" && errorTransitorio(t.error)) continue;
     r = t;
   }
-  // Croma no respondió (caída, tiempo agotado): el portal de la Policía como respaldo (27-nov-2026).
-  // Lo que siga en curso en Croma no se toca: ese llega solo.
-  if (respaldo && r.estado === "error" && errorTransitorio(r.error) && proveedor.nombre !== "policia_portal") {
+  // Croma no respondió (caída, tiempo agotado, sin créditos): el portal de la Policía como respaldo (27-nov-2026).
+  // Enseguida, en la misma consulta. Lo que siga en curso en Croma no se toca: ese llega solo.
+  if (respaldo && r.estado === "error" && errorDeCroma(r.error) && proveedor.nombre !== "policia_portal") {
     const portal = proveedorRnmcPortal();
     const rp = await portal.consultarRnmc(cedula, fecha);
     if (rp.estado === "ok") {
@@ -1132,9 +1341,9 @@ export async function consultarRnmcProceso(
   // «El registro responde cualquier número»: limpio sin nombre no confirma a la
   // persona, salvo que el RUNT ya la haya confirmado (el certificado de la
   // Policía ya no imprime el nombre, 18-nov-2026). Sin esa confirmación queda
-  // como error que el cron reintenta.
+  // como error hasta que algo la confirme (revalidarRnmcSinNombre).
   const sinNombre =
-    r.estado === "ok" && r.resumen?.fechaCoincide === true && !r.resumen.nombre && !(await identidadConfirmadaRunt(procesoId).catch(() => false));
+    r.estado === "ok" && r.resumen?.fechaCoincide === true && !r.resumen.nombre && !(await motivoIdentidad(procesoId).catch(() => null));
   await admin.from("verificaciones_externas").insert({
     proceso_id: procesoId,
     cedula,
@@ -1206,7 +1415,7 @@ export async function resolverRnmcPendientes(limite = 20): Promise<{ revisadas: 
       r.estado === "ok" &&
       r.resumen?.fechaCoincide === true &&
       !r.resumen.nombre &&
-      !(f.proceso_id && (await identidadConfirmadaRunt(f.proceso_id as string).catch(() => false)));
+      !(f.proceso_id && (await motivoIdentidad(f.proceso_id as string).catch(() => null)));
     // La fecha con que se consultó va con la consulta en curso (o, en las anteriores, es la del proceso).
     const fecha =
       (f.resultado as { fecha_expedicion_consultada?: string } | null)?.fecha_expedicion_consultada ??
@@ -1225,6 +1434,7 @@ export async function resolverRnmcPendientes(limite = 20): Promise<{ revisadas: 
     if (f.proceso_id) {
       await aplicarRnmc(f.proceso_id as string, r, proveedor.nombre, ACTOR_SISTEMA, { consultarRuntSiFalta: true });
       if (r.estado === "ok") terminados.push(f.proceso_id as string);
+      await seguirTrasAntecedentes(f.proceso_id as string, ACTOR_SISTEMA);
     }
   }
   // Los RNMC que fallaron por Croma se reintentan con los demás antecedentes
@@ -1233,6 +1443,26 @@ export async function resolverRnmcPendientes(limite = 20): Promise<{ revisadas: 
 }
 
 // ── Antecedentes: Policía, Procuraduría, Contraloría y RNMC ────────────────
+
+/**
+ * Una fuente que se había demorado o estaba caída acaba de responder: el
+ * proceso sigue solo (7-dic-2026). Limpio, queda listo para citar y se le
+ * pregunta por la prueba; con algo por revisar, pasa a una persona. Sirve para
+ * cualquier origen: antes, al terminar la Policía o el RNMC, solo seguían los
+ * del asistente de WhatsApp. Nunca lanza.
+ */
+async function seguirTrasAntecedentes(procesoId: string, actor: ActorProceso): Promise<void> {
+  try {
+    const { data: p } = await createAdminClient().from("procesos_contratacion").select("estado").eq("id", procesoId).maybeSingle();
+    if (!p || p.estado === "cierre" || p.estado === "contratado") return;
+    // La Procuraduría o la Policía que acaba de llegar puede traer el nombre que le faltaba al RNMC.
+    await revalidarRnmcSinNombre(procesoId, actor).catch((e) => console.error("[seleccion] rnmc sin nombre:", e));
+    await marcarListoParaCitar(procesoId);
+    await marcarRevisionAntecedentes(procesoId);
+  } catch (e) {
+    console.error("[seleccion] seguir tras los antecedentes:", e);
+  }
+}
 
 /** Procuraduría o Contraloría para el proceso, una sola vez por cédula. */
 async function consultarFuenteAntecedentes(procesoId: string, cedula: string, fuente: FuenteAntecedenteCroma, actor: ActorProceso, forzar = false): Promise<void> {
@@ -1281,14 +1511,23 @@ export async function consultarAntecedentesProceso(
   const { data: p } = await admin.from("procesos_contratacion").select("cedula, autorizacion_datos").eq("id", procesoId).maybeSingle();
   if (!p || p.autorizacion_datos !== "si") return null;
   const cedula = String(p.cedula ?? "").replace(/\D/g, "");
-  if (!cedula || !(await siCromaActivo(proveedorAntecedentes()))) return null;
+  if (!cedula) return null;
   const nunca = (fuente: string) => (e: unknown) => console.error(`[seleccion] antecedentes ${fuente}:`, e);
+  if (!(await siCromaActivo(proveedorAntecedentes()))) {
+    // Croma en pausa: el RNMC sí se puede, en el portal de la Policía (7-dic-2026: el ajuste lo prometía
+    // y no pasaba). Lo demás queda para revisar a mano y nadie se cita solo hasta quitar la pausa.
+    if (!(await cromaPausado()) || !(await respaldoPortalRnmc())) return null;
+    await consultarRnmcProceso(procesoId, actor).catch(nunca("rnmc"));
+    return evaluarAntecedentesProceso(procesoId);
+  }
   await Promise.all([
     consultarPoliciaProceso(procesoId, actor, { seguirMs: opciones.seguirMs }).catch(nunca("policía")),
     consultarFuenteAntecedentes(procesoId, cedula, "procuraduria", actor).catch(nunca("procuraduría")),
     consultarFuenteAntecedentes(procesoId, cedula, "contraloria", actor).catch(nunca("contraloría")),
     consultarRnmcProceso(procesoId, actor, null, { esperarMs: opciones.esperarRnmcMs ?? 20_000 }).catch(nunca("rnmc")),
   ]);
+  // Van a la vez: el RNMC sin nombre pudo terminar antes de que la Procuraduría trajera el nombre.
+  await revalidarRnmcSinNombre(procesoId, actor).catch(nunca("rnmc sin nombre"));
   const evaluacion = await evaluarAntecedentesProceso(procesoId);
   await marcarListoParaCitar(procesoId);
   await marcarRevisionAntecedentes(procesoId).catch((e) => console.error("[seleccion] revisión de antecedentes:", e));
@@ -1333,10 +1572,7 @@ export async function resolverAntecedentesPendientes(limite = 20): Promise<{ rev
       }
     }
   }
-  for (const id of procesos) {
-    await marcarListoParaCitar(id);
-    await marcarRevisionAntecedentes(id).catch((e) => console.error("[seleccion] revisión de antecedentes:", e));
-  }
+  for (const id of procesos) await seguirTrasAntecedentes(id, ACTOR_SISTEMA);
   return { revisadas: filas.length, terminadas };
 }
 
@@ -1349,30 +1585,51 @@ export async function resolverAntecedentesPendientes(limite = 20): Promise<{ rev
 /**
  * Freno para no insistir contra una fuente caída (RNMC y Procuraduría son
  * consultas en línea que el 18-nov-2026 se colgaron por horas; repetir puede
- * hacer que bloqueen): un proceso se vuelve a consultar solo si su último error
- * fue hace al menos 30 min y lleva menos de 8 errores en 24 h. Si llega a 8, ya
- * no se insiste y queda para Gestión Humana (sigue en «Antecedentes»).
+ * hacer que bloqueen): cada 30 min y, después de 8 intentos en 24 h, cada 3
+ * horas (tocaReintentar). Mientras tanto sigue en «Antecedentes» y Gestión
+ * Humana lo puede revisar a mano.
  */
 async function puedeReintentarAntecedentes(procesoId: string): Promise<boolean> {
   const desde = new Date(Date.now() - 24 * 3_600_000).toISOString();
   const { data } = await createAdminClient()
     .from("verificaciones_externas")
-    .select("error, created_at")
+    .select("fuente, error, created_at")
     .eq("proceso_id", procesoId)
     .in("fuente", ["policia", "procuraduria", "contraloria", "rnmc"])
     .eq("estado", "error")
     .gte("created_at", desde)
     .order("created_at", { ascending: false })
-    .limit(20);
-  const fallas = (data ?? []).filter((f) => errorTransitorio(String(f.error ?? "")));
-  if (fallas.length >= 8) return false;
-  const ultima = fallas[0] ? Date.parse(fallas[0].created_at as string) : 0;
-  return Date.now() - ultima >= 30 * 60_000;
+    .limit(60);
+  return tocaReintentar(((data ?? []) as (FallaFuente & { error: string | null })[]).filter((f) => errorDeCroma(f.error)), 8);
 }
 
-// Cada proceso puede tardar hasta ~110 s (Procuraduría): pocos por pasada para caber en los 300 s del cron.
-export async function lanzarAntecedentesPendientes(limite = 2): Promise<{ revisados: number; fechaRechazada: string[] }> {
-  if (!(await siCromaActivo(proveedorAntecedentes()))) return { revisados: 0, fechaRechazada: [] };
+/**
+ * ¿Queda algo por preguntar? Una fuente sin respuesta, salvo el RNMC cuando no tiene sentido
+ * repetirlo (falta la fecha, la fecha fue rechazada, respondió sin el nombre). Antes esos procesos
+ * gastaban el cupo de cada pasada sin consultar nada y los demás esperaban. `soloRnmc`: Croma en pausa.
+ */
+async function algoPorConsultar(procesoId: string, ev: EvaluacionAntecedentes | null, soloRnmc = false): Promise<boolean> {
+  const faltan = ev ? ev.fuentes.filter((f) => f.estado === "sin_consultar" || f.estado === "error").map((f) => f.fuente) : [];
+  if (!soloRnmc && (!ev || faltan.some((f) => f !== "rnmc"))) return true;
+  if (!faltan.includes("rnmc")) return false;
+  const cedula = await cedulaDeProceso(procesoId);
+  return !!cedula && porQueNoConsultarRnmc(await filasRnmc(procesoId, cedula), await fechaExpedicionDe(procesoId)) === null;
+}
+
+// Cada proceso puede tardar más de dos minutos con Croma caído: pocos por pasada para caber en los 300 s del cron.
+export async function lanzarAntecedentesPendientes(
+  limite = 2,
+  /** `consultar: false` (tope del gasto): no lanza consultas nuevas, pero quien ya las tiene sigue su proceso. */
+  opciones: {
+    consultar?: boolean;
+    /** Después de esta hora (ms) no se lanzan consultas nuevas: quedan para la próxima pasada. */
+    hasta?: number;
+  } = {}
+): Promise<{ revisados: number; fechaRechazada: string[] }> {
+  const maximo = opciones.consultar === false ? 0 : limite;
+  // En pausa solo se busca el RNMC, en el portal de la Policía; el proceso no avanza solo.
+  const enPausa = !(await siCromaActivo(proveedorAntecedentes()));
+  if (enPausa && !((await cromaPausado()) && (await respaldoPortalRnmc()))) return { revisados: 0, fechaRechazada: [] };
   const fechaRechazada: string[] = [];
   const admin = createAdminClient();
   const desde = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();
@@ -1390,18 +1647,22 @@ export async function lanzarAntecedentesPendientes(limite = 2): Promise<{ revisa
     .order("updated_at", { ascending: false })
     .limit(50);
   let revisados = 0;
+  // Todos se miran en cada vuelta (7-dic-2026): con varios esperando a una fuente caída, los dos
+  // primeros gastaban el cupo y los demás no seguían aunque ya tuvieran todo. El cupo es de consultas.
   for (const p of procesos ?? []) {
-    if (revisados >= limite) break;
+    // Antes de volver a consultar: un RNMC sin nombre ya puede valer (sin gastar otra consulta).
+    await revalidarRnmcSinNombre(p.id as string, ACTOR_SISTEMA).catch((e) => console.error("[seleccion] rnmc sin nombre:", e));
     const ev = await evaluarAntecedentesProceso(p.id as string);
-    if (ev && ev.fuentes.every((f) => f.estado !== "sin_consultar" && f.estado !== "error")) {
+    if (!enPausa && ev && ev.fuentes.every((f) => f.estado !== "sin_consultar" && f.estado !== "error")) {
       // Ya consultados: puede que ahora sí quede listo (por ejemplo, llegó la hoja de vida).
       await marcarListoParaCitar(p.id as string).catch(() => false);
       await marcarRevisionAntecedentes(p.id as string).catch(() => null);
       continue;
     }
     // Con el RNMC opcional, las otras tres limpias ya bastan (con la observación de que falta el RNMC).
-    await marcarListoParaCitar(p.id as string).catch(() => false);
-    if (!(await puedeReintentarAntecedentes(p.id as string))) continue;
+    if (!enPausa) await marcarListoParaCitar(p.id as string).catch(() => false);
+    if (revisados >= maximo || !quedaTiempo(opciones.hasta)) continue;
+    if (!(await algoPorConsultar(p.id as string, ev, enPausa)) || !(await puedeReintentarAntecedentes(p.id as string))) continue;
     const antes = await fechaExpedicionRechazada(p.id as string).catch(() => null);
     await consultarAntecedentesProceso(p.id as string, ACTOR_SISTEMA).catch((e) => console.error("[seleccion] antecedentes:", e));
     // El RNMC acaba de rechazar la fecha de expedición: el asistente se la pide de nuevo.
@@ -1412,7 +1673,7 @@ export async function lanzarAntecedentesPendientes(limite = 2): Promise<{ revisa
   // 27-nov-2026 (reunión de soporte): quien siguió sin una fuente (aval de una persona o fuente
   // opcional) ya pasó de «Antecedentes»; se sigue consultando lo que falta, con el mismo freno.
   // Si llega una anotación nueva, evaluarAntecedentesProceso anula el aval y avisa.
-  if (revisados < limite) {
+  if (revisados < maximo && !enPausa) {
     const { data: siguieron } = await admin
       .from("procesos_contratacion")
       .select("id")
@@ -1423,9 +1684,9 @@ export async function lanzarAntecedentesPendientes(limite = 2): Promise<{ revisa
       .order("updated_at", { ascending: false })
       .limit(50);
     for (const p of siguieron ?? []) {
-      if (revisados >= limite) break;
+      if (revisados >= maximo || !quedaTiempo(opciones.hasta)) break;
       const ev = await evaluarAntecedentesProceso(p.id as string);
-      if (!ev || ev.fuentes.every((f) => f.estado !== "sin_consultar" && f.estado !== "error")) continue;
+      if (!ev || !(await algoPorConsultar(p.id as string, ev))) continue;
       if (!(await puedeReintentarAntecedentes(p.id as string))) continue;
       await consultarAntecedentesProceso(p.id as string, ACTOR_SISTEMA).catch((e) => console.error("[seleccion] antecedentes (después del aval):", e));
       await evaluarAntecedentesProceso(p.id as string).catch(() => null);
@@ -1455,17 +1716,17 @@ export async function reintentarEnCroma(procesoId: string, fuente: FuenteReinten
   if (fuente === "policia") {
     const r = await consultarPoliciaProceso(procesoId, actor, { forzar: true });
     const ok = r.modo === "consultado";
-    await evaluarAntecedentesProceso(procesoId).catch(() => null);
+    await seguirTrasAntecedentes(procesoId, actor);
     return ok ? { ok: true, mensaje: "Croma respondió la Policía: ahora vale su respuesta." } : { ok: false, mensaje: `${"mensaje" in r ? r.mensaje : "Croma no respondió."} Sigue valiendo la revisión manual.` };
   }
   if (fuente === "rnmc") {
     const r = await consultarRnmcProceso(procesoId, actor, null, { forzar: true, esperarMs: 90_000 });
-    await evaluarAntecedentesProceso(procesoId).catch(() => null);
+    await seguirTrasAntecedentes(procesoId, actor);
     return r.modo === "consultado" ? { ok: true, mensaje: "Croma respondió el RNMC: ahora vale su respuesta." } : { ok: false, mensaje: `${"mensaje" in r ? r.mensaje : "Croma no respondió."} Sigue valiendo la revisión manual.` };
   }
   await consultarFuenteAntecedentes(procesoId, cedula, fuente, actor, true);
   const { data: ultima } = await admin.from("verificaciones_externas").select("estado, error").eq("proceso_id", procesoId).eq("fuente", fuente).order("created_at", { ascending: false }).limit(1).maybeSingle();
-  await evaluarAntecedentesProceso(procesoId).catch(() => null);
+  await seguirTrasAntecedentes(procesoId, actor);
   const nombre = fuente === "procuraduria" ? "la Procuraduría" : "la Contraloría";
   return ultima?.estado === "ok"
     ? { ok: true, mensaje: `Croma respondió ${nombre}: ahora vale su respuesta.` }

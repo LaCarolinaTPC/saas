@@ -86,7 +86,7 @@ export default async function CandidateProfilePage({
                     className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium"
                     style={colores({ backgroundColor: etapa.bg, color: etapa.color })}
                   >
-                    {etapa.label}
+                    Etapa: {etapa.label}
                   </span>
                 )}
               </div>

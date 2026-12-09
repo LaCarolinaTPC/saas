@@ -13,6 +13,7 @@ import { estadoInfo, type ProcesoContratacion } from "@/lib/contratacion/constan
 import { consultarSimit, type DocumentoProceso, updateProcesoEstado, type ConsultaExternaVista, type EventoProcesoVista, type PostulacionAnterior, reintentarFuenteEnCroma } from "@/lib/contratacion/actions";
 import { SemaforoDetalle } from "./semaforo";
 import { SeccionCitas } from "./seccion-citas";
+import { SiguientePaso } from "./siguiente-paso";
 import { RevisionManual, type FuentePendiente } from "./revision-manual";
 import { SeccionAntecedentes } from "./seccion-antecedentes";
 import { SeccionCarpeta, SeccionContratacion, SeccionExamenesRutas } from "./seccion-entrega3";
@@ -24,6 +25,7 @@ import { SeccionChat } from "./seccion-chat";
 import { fechaEnTexto, horaEnTexto } from "@/lib/seleccion/agenda";
 import { interpretarConsulta } from "@/lib/verificacion/interpretacion";
 import { evaluarAntecedentes, NOMBRE_FUENTE, hallazgoDe, type ConsultaGuardada } from "@/lib/seleccion/antecedentes";
+import { consultaVigente, rnmcSinConfirmar, separarConsultas } from "@/lib/seleccion/consultas-vigentes";
 import { resumenVinculo, type VinculoEmpresa } from "@/lib/seleccion/vinculo";
 import { marcarGuardado } from "@/lib/guardado-reciente";
 import { leerFicha } from "@/lib/lectura-ficha";
@@ -235,6 +237,7 @@ function describirEvento(e: EventoProcesoVista): string {
         const j = e.detalle.justificacion as string | undefined;
         return `Antecedentes: ${e.detalle.decision_antecedentes === "aprobado" ? "aprobó seguir con el proceso" : "rechazó al aspirante"}${j ? ` · ${j}` : ""}`;
       }
+      if (e.detalle?.reingreso_aprobado) return "Aprobó el reingreso: puede seguir en el proceso";
       if (e.detalle?.revision_reingreso) return "Trabajó antes en la empresa: reingreso para revisión de una persona";
       if (e.detalle?.revision_antecedentes) {
         const aviso = e.detalle.aviso as string | undefined;
@@ -385,6 +388,61 @@ function resumirConsulta(c: ConsultaExternaVista): string {
   return c.estado;
 }
 
+/** Cómo va la fuente, de un vistazo. Los anteriores van en gris: ya no dicen nada del proceso. */
+function etiquetaConsulta(c: ConsultaExternaVista, identidadConfirmada: boolean, anterior: boolean): { texto: string; clase: string } | null {
+  const gris = "bg-gray-100 text-gray-600";
+  if (c.estado === "reiniciada") return null;
+  if (!anterior && rnmcSinConfirmar(c, identidadConfirmada)) return { texto: "Falta confirmar la identidad", clase: "bg-amber-50 text-amber-800" };
+  if (c.estado === "error" && /no coincide con la c[eé]dula/i.test(c.error ?? "")) return { texto: "La fecha de expedición no coincide", clase: anterior ? gris : "bg-amber-50 text-amber-800" };
+  if (c.estado === "error") return { texto: anterior ? "No respondió esa vez" : "No ha respondido", clase: anterior ? gris : "bg-red-100 text-red-700" };
+  if (c.estado === "pendiente") return { texto: "En curso", clase: anterior ? gris : "bg-amber-50 text-amber-800" };
+  if (anterior) return { texto: "Respondió", clase: gris };
+  const hallazgo =
+    c.fuente === "simit" ? Number(c.valor ?? 0) > 0 : c.fuente in NOMBRE_FUENTE ? hallazgoDe(c.fuente as never, c.resultado, { identidadConfirmada }) === true : false;
+  return hallazgo ? { texto: "Respondió · con hallazgo", clase: "bg-amber-50 text-amber-800" } : { texto: "Respondió", clase: "bg-emerald-50 text-emerald-700" };
+}
+
+/** Una consulta con lo que trajo. `children`: sus acciones. */
+function FilaConsulta({ c, identidadConfirmada, anterior = false, children }: { c: ConsultaExternaVista; identidadConfirmada: boolean; anterior?: boolean; children?: React.ReactNode }) {
+  const etiqueta = etiquetaConsulta(c, identidadConfirmada, anterior);
+  const datos = interpretarConsulta(c.fuente, c.resultado);
+  return (
+    <li className={`rounded-lg border border-[#F1F5F9] px-3 py-2 ${anterior ? "bg-gray-50" : ""}`}>
+      <div className="flex flex-wrap items-center gap-x-2 text-gray-700">
+        <span className="font-medium">{FUENTE[c.fuente] ?? c.fuente.toUpperCase()}</span>
+        {etiqueta && <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${etiqueta.clase}`}>{etiqueta.texto}</span>}
+        {c.proveedor === "manual" && <span className="rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-medium text-[#4338CA]">Revisión manual</span>}
+        {c.proveedor === "policia_portal" && <span className="rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-medium text-[#4338CA]" title="Croma no respondió: Gestivo lo consultó en la página de la Policía">Página de la Policía</span>}
+        {c.proveedor === "simulado" && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">Simulado (chat de prueba)</span>}
+        <span className="text-xs text-gray-400">{fechaHora(c.created_at)}</span>
+        {children}
+        <span className="text-xs text-gray-500">{resumirConsulta(c)}</span>
+        {c.pdf_url && (
+          <a href={c.pdf_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-[#4F46E5]">
+            Ver el certificado (PDF) <ExternalLink className="h-3 w-3" />
+          </a>
+        )}
+      </div>
+      {datos.length > 0 && (
+        <dl className="mt-1 grid gap-x-3 gap-y-0.5 text-xs sm:grid-cols-[auto_1fr]">
+          {datos.map((x, i) => (
+            <div key={i} className="contents">
+              <dt className="text-gray-500">{x.etiqueta}</dt>
+              <dd className={x.alerta && !anterior ? "font-medium text-red-700" : "text-gray-800"}>{x.valor}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {c.resultado != null && (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs text-[#4F46E5]">Ver la respuesta completa de {c.proveedor === "croma" ? "Croma" : c.proveedor === "policia_portal" ? "la página de la Policía" : c.proveedor === "manual" ? "la revisión manual" : c.proveedor}</summary>
+          <pre className="mt-1 max-h-64 overflow-auto rounded bg-gray-50 p-2 text-[11px] leading-snug text-gray-700">{JSON.stringify(c.resultado, null, 2)}</pre>
+        </details>
+      )}
+    </li>
+  );
+}
+
 export type Pestana = "resumen" | "citas" | "croma" | "documentos" | "contratacion" | "chat" | "historial";
 
 export function PanelSeleccion({
@@ -426,6 +484,10 @@ export function PanelSeleccion({
   const [eventos, setEventos] = useState<EventoProcesoVista[] | null>(null);
   const [anteriores, setAnteriores] = useState<PostulacionAnterior[]>([]);
   const [consultas, setConsultas] = useState<ConsultaExternaVista[]>([]);
+  // La cédula es de esa persona (RUNT, Procuraduría…): con eso vale un RNMC limpio sin el nombre.
+  const [identidadConfirmada, setIdentidadConfirmada] = useState(false);
+  // Los intentos anteriores van detrás de un botón (7-dic-2026).
+  const [verAnteriores, setVerAnteriores] = useState(false);
   // Mientras se leen, no se dice «no se ha consultado nada» ni «(0)» (23-nov-2026).
   const [consultasLeidas, setConsultasLeidas] = useState(false);
   // Cuántas veces se han leído: «Lo revisé a mano» quita su «actualizando la ficha…» con la lectura siguiente.
@@ -465,6 +527,7 @@ export function PanelSeleccion({
         setEventos(d.eventos ?? []);
         if (d.anteriores) setAnteriores(d.anteriores);
         if (d.consultas) setConsultas(d.consultas);
+        setIdentidadConfirmada(d.identidadConfirmada);
         setLecturasConsultas((n) => n + 1);
         if (d.documentos) setDocumentos(d.documentos);
         setVinculo(d.vinculo);
@@ -481,17 +544,24 @@ export function PanelSeleccion({
   const pendientesCroma: FuentePendiente[] = [];
   // Fuentes con un hallazgo de Croma: también se pueden revisar a mano, para corregirlo con el certificado oficial.
   const conHallazgo: FuentePendiente[] = [];
+  // Respondió, pero falta confirmar que la cédula es de la persona.
+  const porConfirmar: FuentePendiente[] = [];
   if (abiertoParaRevisar && consultas.length > 0) {
     const vivas = consultas.filter((c) => c.estado !== "reiniciada");
     const motivo = (estado: string, detalle: string | null) => (estado === "pendiente" ? "Sigue en curso en Croma" : estado === "error" ? `Falló${detalle ? `: ${detalle}` : ""}` : "Sin consultar todavía");
     if (vivas.some((c) => c.fuente in NOMBRE_FUENTE)) {
-      for (const f of evaluarAntecedentes(vivas as ConsultaGuardada[]).fuentes) {
-        if (f.estado === "error" || f.estado === "pendiente") pendientesCroma.push({ fuente: f.fuente, motivo: motivo(f.estado, f.detalle) });
+      // Con la identidad, como en el servidor (7-dic-2026): sin ella, todo RNMC limpio (ya no trae el
+      // nombre) salía «Error en Croma» y Gestión Humana lo revisaba a mano sin necesidad.
+      for (const f of evaluarAntecedentes(vivas as ConsultaGuardada[], { identidadConfirmada }).fuentes) {
+        const vale = consultaVigente(vivas.filter((c) => c.fuente === f.fuente));
+        if (f.estado === "error" && vale && rnmcSinConfirmar(vale, identidadConfirmada))
+          porConfirmar.push({ fuente: f.fuente, porConfirmar: true, motivo: "Croma respondió sin medidas pendientes, pero el certificado no trae el nombre y nada más confirma que la cédula sea de esta persona: verifique la licencia en el RUNT o registre aquí lo que encontró" });
+        else if (f.estado === "error" || f.estado === "pendiente") pendientesCroma.push({ fuente: f.fuente, motivo: motivo(f.estado, f.detalle) });
         // El hallazgo ya lo confirmó una persona a mano (27-nov-2026): no se vuelve a ofrecer; lo decide GH en Antecedentes.
-        else if (f.estado === "hallazgo" && vivas.find((c) => c.fuente === f.fuente)?.proveedor !== "manual") conHallazgo.push({ fuente: f.fuente, conHallazgo: true, motivo: "Trae un hallazgo: si lo revisó en el portal oficial, registre aquí lo que encontró" });
+        else if (f.estado === "hallazgo" && vale?.proveedor !== "manual") conHallazgo.push({ fuente: f.fuente, conHallazgo: true, motivo: "Trae un hallazgo: si lo revisó en el portal oficial, registre aquí lo que encontró" });
       }
     }
-    const simit = vivas.find((c) => c.fuente === "simit");
+    const simit = consultaVigente(vivas.filter((c) => c.fuente === "simit"));
     if (!proceso.simit && simit && (simit.estado === "error" || simit.estado === "pendiente")) {
       pendientesCroma.unshift({ fuente: "simit", motivo: motivo(simit.estado, simit.error) });
     }
@@ -500,11 +570,13 @@ export function PanelSeleccion({
   // todavía no se ha consultado (Croma en pausa), se puede verificar a mano igual.
   const sinRunt: FuentePendiente[] = [];
   if (abiertoParaRevisar && !proceso.licencia_runt && !proceso.licencia_verificada_runt && proceso.cedula) {
-    const runt = consultas.filter((c) => c.estado !== "reiniciada").find((c) => c.fuente === "runt");
+    const runt = consultaVigente(consultas.filter((c) => c.fuente === "runt"));
     if (runt && (runt.estado === "error" || runt.estado === "pendiente")) pendientesCroma.unshift({ fuente: "runt", motivo: runt.estado === "pendiente" ? "Sigue en curso en Croma" : `Falló${runt.error ? `: ${runt.error}` : ""}` });
     else if (!runt && (proceso.estado === "pendiente" || proceso.estado === "antecedentes"))
       sinRunt.push({ fuente: "runt", sinConsultar: true, motivo: "Sin consultar en el RUNT: verifique la licencia a mano (portal o foto que envió)" });
   }
+
+  const { vigentes, anteriores: anterioresConsultas } = separarConsultas(consultas);
 
   const pre = proceso.preseleccion;
   // Cerrado aquí mismo (27-nov-2026): en el chat real y en el de prueba la ficha no recibe el proceso
@@ -553,12 +625,11 @@ export function PanelSeleccion({
     });
   }
 
-  const vivas = consultas.filter((c) => c.estado !== "reiniciada");
   const pestanas: { id: Pestana; texto: string; aviso?: boolean }[] = [
     { id: "resumen", texto: "Resumen" },
     ...(sinCitas ? [] : [{ id: "citas" as Pestana, texto: "Citas y profesor" }]),
     // La pestaña se llamaba «Croma»: ahora empieza por los antecedentes y sus reglas, y debajo van las consultas.
-    { id: "croma", texto: consultasLeidas ? `Antecedentes (${vivas.length})` : "Antecedentes (…)", aviso: pendientesCroma.length > 0 },
+    { id: "croma", texto: consultasLeidas ? `Antecedentes (${vigentes.length})` : "Antecedentes (…)", aviso: pendientesCroma.length > 0 },
     { id: "documentos", texto: "Carpeta" },
     // Entrega 4: psicotécnica, entrevista e inducción.
     ...(sinCitas ? [] : [{ id: "contratacion" as Pestana, texto: "Día de contratación" }]),
@@ -584,14 +655,20 @@ export function PanelSeleccion({
       )}
 
       {conPestanas && (
-        <nav className="-mx-1 flex gap-1 overflow-x-auto border-b border-[#E2E8F0] px-1" aria-label="Secciones del proceso">
+        // 4-dic-2026 (ergonomía): las pestañas se partían en dos renglones con una barra de desplazamiento;
+        // ahora bajan de renglón si no caben y, en la ficha, quedan fijas arriba al desplazarse.
+        <nav
+          className={`flex flex-wrap gap-0.5 border-b border-[#E2E8F0] bg-white pb-2 ${lateral ? "sticky -top-5 z-10 -mx-5 px-5 pt-3" : ""}`}
+          aria-label="Secciones del proceso"
+        >
           {pestanas.map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => setPestana(p.id)}
-              className={`relative shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium ${
-                pestana === p.id ? "border-[#4F46E5] text-[#4F46E5]" : "border-transparent text-gray-500 hover:text-gray-800"
+              aria-current={pestana === p.id ? "page" : undefined}
+              className={`relative whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium ${
+                pestana === p.id ? "bg-[#EEF2FF] text-[#4338CA]" : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
               }`}
             >
               {p.texto}
@@ -599,6 +676,24 @@ export function PanelSeleccion({
             </button>
           ))}
         </nav>
+      )}
+
+      {/* 7-dic-2026: con los antecedentes resueltos, qué sigue y el botón para hacerlo. */}
+      {!sinCitas && abierto && !(destino && puedeEditar) && (pestana === "resumen" || pestana === "croma") && (
+        <SiguientePaso
+          proceso={proceso}
+          puedeEditar={puedeEditar}
+          modo={modoCitas}
+          version={recarga + version + avances}
+          onCambio={() => setRecarga((n) => n + 1)}
+          onCerrado={(c) => {
+            marcarGuardado();
+            setCerradoAqui({ id: proceso.id, estadoAntes: proceso.estado, causa: c });
+            setMensaje(`Proceso cerrado con la causa «${c}».`);
+            setRecarga((n) => n + 1);
+            onCerrado();
+          }}
+        />
       )}
 
       {conPestanas && pestana === "resumen" && pendientesCroma.length > 0 && (
@@ -752,12 +847,12 @@ export function PanelSeleccion({
       {ver("resumen") && vinculo && (
         <section className={`rounded-lg border p-3 ${vinculo.tipo === "activo" ? "border-red-200 bg-red-50" : "border-amber-200 bg-amber-50"}`}>
           <h4 className="mb-1 text-sm font-semibold text-gray-900">
-            {vinculo.tipo === "activo" ? "Ya trabaja en la empresa" : "Trabajó antes en la empresa · reingreso para revisión"}
+            {vinculo.tipo === "activo" ? "Ya trabaja en la empresa" : "Trabajó antes en la empresa · es un reingreso"}
           </h4>
           <p className="text-sm text-gray-700">{resumenVinculo(vinculo)}</p>
-          {vinculo.tipo === "retirado" && abierto && (
+          {vinculo.tipo === "retirado" && abierto && ["pendiente", "antecedentes"].includes(proceso.estado) && (
             <p className="mt-1 text-xs text-gray-600">
-              No queda «Listo para citar» solo: una persona decide si sigue (citarlo) o no (cerrar, por ejemplo con «No aprobado reintegro»). Está en el filtro «Reingresos por revisar».
+              Gestivo no lo cita solo: cuando lo demás esté listo, una persona decide en «Siguiente paso» (arriba) si sigue o se cierra con «No aprobado reintegro». Está en el filtro «Reingresos por revisar».
             </p>
           )}
         </section>
@@ -818,7 +913,7 @@ export function PanelSeleccion({
       {ver("croma") && puedeEditar && (
         <RevisionManual
           procesoId={proceso.id}
-          pendientes={[...pendientesCroma, ...sinRunt, ...conHallazgo]}
+          pendientes={[...pendientesCroma, ...porConfirmar, ...sinRunt, ...conHallazgo]}
           lecturas={lecturasConsultas}
           onGuardado={() => {
             // La acción ya revalida /candidatos (Next trae la página nueva con la respuesta):
@@ -859,18 +954,16 @@ export function PanelSeleccion({
       )}
       {ver("croma") && consultas.length > 0 && (
         <section>
-          <h4 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-gray-900">
-            <Search className="h-4 w-4" /> Consultas a Croma
+          <h4 className="flex items-center gap-1.5 text-sm font-semibold text-gray-900">
+            <Search className="h-4 w-4" /> Último resultado de cada fuente
           </h4>
-          <ul className="space-y-1.5 text-sm">
-            {consultas.map((c) => (
-              <li key={c.id} className="rounded-lg border border-[#F1F5F9] px-3 py-2">
-                <div className="flex flex-wrap items-center gap-x-2 text-gray-700">
-                  <span className="text-xs text-gray-400">{fechaHora(c.created_at)}</span>
-                  <span className="font-medium">{FUENTE[c.fuente] ?? c.fuente.toUpperCase()}</span>
-                  {c.proveedor === "manual" && <span className="rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-medium text-[#4338CA]">Revisión manual</span>}
+          <p className="mb-2 text-xs text-gray-500">Lo que vale hoy: la última respuesta o, si la fuente no ha respondido, el último intento.</p>
+          {vigentes.length > 0 ? (
+            <ul className="space-y-1.5 text-sm">
+              {vigentes.map((c) => (
+                <FilaConsulta key={c.id} c={c} identidadConfirmada={identidadConfirmada}>
                   {/* 27-nov-2026: con revisión manual Gestivo ya no la consulta solo; esto la reintenta una vez. */}
-                  {c.proveedor === "manual" && puedeEditar && abierto && FUENTES_REINTENTO.includes(c.fuente) && consultas.find((y) => y.fuente === c.fuente && y.estado !== "reiniciada")?.id === c.id && (
+                  {c.proveedor === "manual" && puedeEditar && abierto && FUENTES_REINTENTO.includes(c.fuente) && (
                     <button
                       type="button"
                       disabled={reintentando === c.fuente}
@@ -890,36 +983,29 @@ export function PanelSeleccion({
                       {reintentando === c.fuente ? "Consultando…" : "Reintentar en Croma"}
                     </button>
                   )}
-                  {c.proveedor === "simulado" && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">Simulado (chat de prueba)</span>}
-                  {(c.estado === "error" || c.estado === "pendiente") && (
-                    <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-medium text-red-700">{c.estado === "error" ? "Error en Croma" : "En curso"}</span>
-                  )}
-                  <span className="text-xs text-gray-500">{resumirConsulta(c)}</span>
-                  {c.pdf_url && (
-                    <a href={c.pdf_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-[#4F46E5]">
-                      Ver el certificado (PDF) <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
-                </div>
-                {interpretarConsulta(c.fuente, c.resultado).length > 0 && (
-                  <dl className="mt-1 grid gap-x-3 gap-y-0.5 text-xs sm:grid-cols-[auto_1fr]">
-                    {interpretarConsulta(c.fuente, c.resultado).map((x, i) => (
-                      <div key={i} className="contents">
-                        <dt className="text-gray-500">{x.etiqueta}</dt>
-                        <dd className={x.alerta ? "font-medium text-red-700" : "text-gray-800"}>{x.valor}</dd>
-                      </div>
+                </FilaConsulta>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-gray-500">Ninguna consulta vigente: las que hay son de antes de reiniciar el chat de prueba.</p>
+          )}
+          {anterioresConsultas.length > 0 && (
+            <div className="mt-2">
+              <button type="button" onClick={() => setVerAnteriores((v) => !v)} aria-expanded={verAnteriores} className="text-xs font-medium text-[#4F46E5] hover:underline">
+                {verAnteriores ? "Ocultar los anteriores" : `Ver ${anterioresConsultas.length === 1 ? "1 resultado anterior" : `${anterioresConsultas.length} resultados anteriores`}`}
+              </button>
+              {verAnteriores && (
+                <>
+                  <p className="mt-1 text-xs text-gray-500">Intentos y respuestas que ya fueron reemplazados. Quedan como registro: no cuentan para el proceso.</p>
+                  <ul className="mt-1.5 space-y-1.5 text-sm">
+                    {anterioresConsultas.map((c) => (
+                      <FilaConsulta key={c.id} c={c} identidadConfirmada={identidadConfirmada} anterior />
                     ))}
-                  </dl>
-                )}
-                {c.resultado != null && (
-                  <details className="mt-1">
-                    <summary className="cursor-pointer text-xs text-[#4F46E5]">Ver la respuesta completa de {c.proveedor === "croma" ? "Croma" : c.proveedor}</summary>
-                    <pre className="mt-1 max-h-64 overflow-auto rounded bg-gray-50 p-2 text-[11px] leading-snug text-gray-700">{JSON.stringify(c.resultado, null, 2)}</pre>
-                  </details>
-                )}
-              </li>
-            ))}
-          </ul>
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
         </section>
       )}
 

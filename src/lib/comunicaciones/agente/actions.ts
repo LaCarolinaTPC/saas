@@ -25,7 +25,7 @@ import {
 } from "./motor";
 import { generarRespuesta } from "./proveedores";
 import { configDesdeFormulario, type AgenteFormulario } from "./formulario";
-import { responderConAgente } from "./responder";
+import { retomarChat } from "../retomar-servidor";
 import { SISTEMA_EXTRACCION, interpretarExtraccion, transcribir, type DatosPrefiltro } from "@/lib/seleccion/extraccion";
 import { contextoSeleccion } from "@/lib/seleccion/servidor";
 
@@ -238,9 +238,10 @@ export async function probarAgente(f: AgenteFormulario, mensajes: MensajeHistori
 
 /**
  * Pausa el agente en una conversación (un humano toma el control) o lo
- * reactiva. Reactivar también quita la marca "requiere humano" y, si el
- * cliente quedó esperando respuesta, la IA contesta de una vez leyendo la
- * conversación reciente (lo del cliente y lo que escribió el equipo).
+ * reactiva. Reactivar también quita la marca "requiere humano" y la IA actúa de
+ * una vez, sin esperar a que el contacto escriba (7-dic-2026): contesta o retoma
+ * la conversación y, con la ventana de 24 h cerrada, le envía el mensaje de
+ * reactivación (reglas en ../retomar.ts). Sobre un chat ya activo hace lo mismo.
  */
 export async function alternarAgenteConversacion(
   conversacionId: string,
@@ -251,6 +252,8 @@ export async function alternarAgenteConversacion(
     return { ok: false, error: "Sin permiso para el módulo Comunicaciones." };
   }
   const db = createAdminClient();
+  // Por qué estaba pausada: si la propia IA pasó el chat, al volver retoma aunque acabe de despedirse.
+  const { data: previa } = await db.from("wa_conversaciones").select("agente_motivo_pausa").eq("id", conversacionId).maybeSingle();
   const { error } = await db
     .from("wa_conversaciones")
     .update(
@@ -266,26 +269,7 @@ export async function alternarAgenteConversacion(
   const config = await getAgenteConfig();
   if (!config.activo) return { ok: true, aviso: "El agente está apagado: responderá cuando lo enciendas." };
 
-  const { data: ultimo } = await db
-    .from("wa_mensajes")
-    .select("id, direccion, timestamp")
-    .eq("conversacion_id", conversacionId)
-    .order("timestamp", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (!ultimo || ultimo.direccion !== "entrante") {
-    return { ok: true, aviso: "La IA retoma el chat: no hay nada pendiente del contacto, responderá cuando escriba." };
-  }
-  if (Date.now() - new Date(ultimo.timestamp).getTime() > 24 * 60 * 60 * 1000) {
-    return {
-      ok: true,
-      aviso: "La IA retoma el chat, pero la ventana de 24 h está cerrada: responderá cuando el contacto vuelva a escribir.",
-    };
-  }
-  after(() =>
-    responderConAgente(conversacionId, ultimo.id, { esperar: false }).catch((e) =>
-      console.error("agente whatsapp (reactivar):", e)
-    )
-  );
-  return { ok: true, aviso: "La IA está respondiendo el último mensaje del contacto…" };
+  const { aviso, tarea } = await retomarChat(conversacionId, (previa?.agente_motivo_pausa as string | null) ?? null);
+  if (tarea) after(() => tarea().catch((e) => console.error("agente whatsapp (reactivar):", e)));
+  return { ok: true, aviso };
 }

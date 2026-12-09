@@ -99,12 +99,18 @@ export interface AvisoPrueba {
   clave?: string;
   /** Documentos que le llegarían por WhatsApp (orden de exámenes, carta del banco). */
   adjuntos?: string[];
+  /**
+   * Viene de la revisión periódica (el evento que dejó el mensaje en el proceso), no de la acción
+   * que lo envió: si esa acción ya lo mostró en el chat, no se repite.
+   */
+  deRevision?: boolean;
 }
 export function avisarPrueba(detalle: AvisoPrueba = {}) {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<AvisoPrueba>(EVENTO_PRUEBA, { detail: detalle }));
 }
 
 export const ETIQUETA_MENSAJE: Record<string, string> = {
+  consulta_cita: "Pregunta antes de citar",
   citacion: "Citación",
   cita_reprogramada: "Cita reprogramada",
   cita_movida_empresa: "Cita movida por la empresa",
@@ -138,14 +144,35 @@ export interface DatosCitar {
   excepciones: ExcepcionProfesor[];
   /** Horas configuradas, para proponer la hora al cambiar el día. */
   ajustes: AjustesAgenda;
+  /**
+   * Se le puede preguntar primero si puede venir (4-dic-2026): todavía no está
+   * citado. `preguntada`: la pregunta que espera su respuesta, si la hay.
+   */
+  puedePreguntar?: boolean;
+  preguntada?: { fecha: string; hora: string; otraFecha: boolean; envio?: string | null; acepto?: boolean } | null;
+  /** Lo que falta para citarlo por primera vez (las fases en orden, 4-dic-2026). */
+  faltan?: string[];
+  /** Solo falta aprobar el reingreso (7-dic-2026): cuándo trabajó y por qué salió. */
+  reingreso?: string | null;
 }
 
 export interface AccionesCitar {
   datos(procesoId: string): Promise<DatosCitar>;
-  vista(procesoId: string, cuando: { fecha: string; hora: string }, reprogramar: boolean, por?: "aspirante" | "empresa"): Promise<VistaCitacion | null>;
-  /** `textoPropio`: el mensaje ajustado para este aspirante (solo sale así con la ventana de 24 h abierta). */
-  citar(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null): Promise<ResultadoAgenda>;
+  /** `preguntar`: el mensaje que le pregunta si puede venir, en vez de la citación. */
+  vista(procesoId: string, cuando: { fecha: string; hora: string }, reprogramar: boolean, por?: "aspirante" | "empresa", preguntar?: boolean): Promise<VistaCitacion | null>;
+  /**
+   * `textoPropio`: el mensaje ajustado para este aspirante (solo sale así con la ventana de 24 h abierta).
+   * `preguntar`: solo le pregunta si puede venir; la cita se guarda cuando diga que sí.
+   * `aprobarReingreso`: quien cita aprueba el reingreso (queda en el historial).
+   */
+  citar(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar?: boolean, aprobarReingreso?: boolean): Promise<ResultadoAgenda>;
   reprogramar(citaId: string, cuando: { fecha: string; hora: string }, por: "aspirante" | "empresa", textoPropio?: string | null): Promise<ResultadoAgenda>;
+}
+
+/** Lo que pasó al citar desde el diálogo, en palabras. */
+export function textoCitado(r: ResultadoAgenda, reprogramada: boolean): string {
+  if (r.preguntada) return `Se le preguntó si puede venir; la cita se guarda cuando diga que sí. ${textoEnvio(r.envio)}`;
+  return `${reprogramada ? "Cita reprogramada." : "Citado."} ${textoEnvio(r.envio)}`;
 }
 
 /** Cómo quedó el envío, en palabras. */

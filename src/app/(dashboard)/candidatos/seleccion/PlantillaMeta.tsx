@@ -147,6 +147,8 @@ export function PlantillaMeta({
   const aprobada = m.plantilla_estado === "APPROVED" && m.plantilla_texto_aprobado;
   // ¿El texto guardado difiere de la plantilla aprobada? Entonces hay que enviar una versión nueva.
   const difiere = !!aprobada && aFormatoMeta(m.texto, m.plantilla_variables) !== saltosDeLinea(m.plantilla_texto_aprobado ?? "");
+  // Nunca se envió (o Meta no la tiene o la rechazó): se puede enviar a aprobación por primera vez (4-dic-2026).
+  const sinEnviar = !aprobada && !m.plantilla_propuesta_nombre && (!m.plantilla_estado || m.plantilla_estado === "NO_EXISTE" || m.plantilla_estado === "REJECTED");
   const propuestaVariables = m.plantilla_propuesta_variables ?? (m.plantilla_propuesta_texto ? variablesDe(m.plantilla_propuesta_texto) : []);
 
   return (
@@ -165,7 +167,7 @@ export function PlantillaMeta({
           <TextoWhatsApp texto={m.plantilla_texto_aprobado!} variables={m.plantilla_variables} valores={valores} />
         </BurbujaWhatsApp>
       ) : (
-        <BurbujaWhatsApp botones={m.plantilla_botones ?? []} etiqueta="Así se envió a Meta">
+        <BurbujaWhatsApp botones={m.plantilla_botones ?? []} etiqueta={sinEnviar ? "Así se enviaría a Meta" : "Así se envió a Meta"}>
           <TextoWhatsApp texto={m.texto} valores={valores} />
         </BurbujaWhatsApp>
       )}
@@ -187,9 +189,28 @@ export function PlantillaMeta({
       {m.plantilla_categoria === "MARKETING" && aprobada && (
         <p className="flex w-full items-start gap-1.5 rounded-lg bg-white/70 px-2 py-1.5 text-[11px] text-violet-800">
           <Megaphone className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          Meta la clasificó como Marketing: cuesta más y puede limitar su entrega. Para volver a Utilidad, quite el contenido promocional (por
-          ejemplo, los beneficios) y envíe una versión nueva.
+          {m.clave.startsWith("reactivacion")
+            ? "Meta la clasificó como Marketing: invita a retomar el proceso, así que es Marketing por naturaleza (cuesta más y puede limitar su entrega)."
+            : "Meta la clasificó como Marketing: cuesta más y puede limitar su entrega. Para volver a Utilidad, quite el contenido promocional (por ejemplo, los beneficios, emojis de ánimo o exclamaciones) y envíe una versión nueva: se pide como Utilidad."}
         </p>
+      )}
+      {sinEnviar && (
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg bg-white/70 px-2 py-1.5 text-[11px] text-amber-800">
+          <span className="flex items-start gap-1.5">
+            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            {m.plantilla_estado === "REJECTED" ? "Meta la rechazó: ajuste el texto y envíela de nuevo." : "Todavía no está en Meta: fuera de las 24 horas no sale."}
+          </span>
+          {puedeEnviar && (
+            <button
+              type="button"
+              disabled={enviando}
+              onClick={onEnviar}
+              className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 font-medium text-white hover:bg-primary/90 disabled:opacity-50"
+            >
+              <Send className="h-3 w-3" /> Enviar a aprobación de Meta
+            </button>
+          )}
+        </div>
       )}
       {difiere && !m.plantilla_propuesta_nombre && (
         <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg bg-white/70 px-2 py-1.5 text-[11px] text-amber-800">

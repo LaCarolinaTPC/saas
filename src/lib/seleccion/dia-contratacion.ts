@@ -57,3 +57,39 @@ export function validarPsicoExterna(
   const entidad = String(d.entidad ?? "").trim().slice(0, 120) || null;
   return { ok: true, valor: { resultado: resultado as ResultadoPsicoExterna, fecha, puntaje, entidad } };
 }
+
+/**
+ * Qué se pide para contratar (5-dic-2026, GH): cada una de las tres cosas del
+ * día de contratación se exige, queda opcional o no se pide. Ajustes
+ * `contratar_psicotecnica`, `contratar_entrevista` y `contratar_induccion`.
+ */
+export type ModoPedir = "exigir" | "opcional" | "no_pedir";
+export const MODOS_PEDIR: Record<ModoPedir, string> = {
+  exigir: "Exigir para contratar",
+  opcional: "Opcional (no frena)",
+  no_pedir: "No pedir",
+};
+export interface PedirDiaContratacion {
+  psicotecnica: ModoPedir;
+  entrevista: ModoPedir;
+  induccion: ModoPedir;
+}
+
+const esModo = (v: unknown): v is ModoPedir => v === "exigir" || v === "opcional" || v === "no_pedir";
+
+/**
+ * Lee los tres modos. `valor(clave)` devuelve el ajuste o undefined. Sin la
+ * migración 20261205194122 vale lo de antes: la psicotécnica según el sí/no
+ * `contratar_exige_psicotecnica`, y la entrevista y la inducción opcionales.
+ */
+export function pedirDiaContratacion(valor: (clave: string) => unknown): PedirDiaContratacion {
+  const modo = (clave: string, respaldo: ModoPedir): ModoPedir => {
+    const v = valor(clave);
+    return esModo(v) ? v : respaldo;
+  };
+  return {
+    psicotecnica: modo("contratar_psicotecnica", valor("contratar_exige_psicotecnica") === true ? "exigir" : "opcional"),
+    entrevista: modo("contratar_entrevista", "opcional"),
+    induccion: modo("contratar_induccion", "opcional"),
+  };
+}

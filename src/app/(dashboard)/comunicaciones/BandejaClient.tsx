@@ -24,7 +24,7 @@ import { usePermisos } from "@/components/permisos/permisos-provider";
 import PlantillaModal from "./PlantillaModal";
 import { CitarDialog } from "@/components/seleccion/citar-dialog";
 import { CITAR_REAL } from "@/components/seleccion/acciones-reales";
-import { textoEnvio } from "@/components/seleccion/profesor-tipos";
+import { textoCitado } from "@/components/seleccion/profesor-tipos";
 import FichaContacto from "./FichaContacto";
 import type { FichaContacto as Ficha } from "@/lib/comunicaciones/ficha";
 import { createClient } from "@/lib/supabase/client";
@@ -299,6 +299,7 @@ export default function BandejaClient({
   const [archivo, setArchivo] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [alternando, setAlternando] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [modal, setModal] = useState<"plantilla" | "nuevo" | "candidato" | "citar" | null>(null);
   // Panel derecho con los datos del contacto; la preferencia se recuerda en el navegador.
@@ -319,6 +320,8 @@ export default function BandejaClient({
 
   const conv = activa ? conversaciones.find((c) => c.id === activa) ?? null : null;
   const puedeEscribir = conv ? ventanaAbierta(conv.ultimoEntranteAt) : false;
+  /** Lo último del chat lo escribió el contacto y ya pasaron las 24 h: la IA no lo contesta sola (7-dic-2026). */
+  const quedoSinRespuesta = !!conv?.ultimoEntranteAt && !puedeEscribir && !conv.cerrada && Date.parse(conv.ultimoMensajeAt) <= Date.parse(conv.ultimoEntranteAt);
 
   // Tiempo real: la base avisa por Supabase Realtime (canal privado
   // 'comunicaciones', migración 20261105220000) cada vez que entra un mensaje,
@@ -539,12 +542,19 @@ export default function BandejaClient({
     startTransition(() => router.refresh());
   }
 
-  /** Toma el control (pausa el agente en este chat) o se lo devuelve al agente. */
+  /**
+   * Pausa el agente en este chat o lo reactiva. Es la única forma de pausarlo a mano: escribir no
+   * lo pausa. Al reactivarlo actúa de una vez (contesta o envía el mensaje de reactivación); con
+   * el chat ya activo, `activar` sirve para pedirle que escriba ahora.
+   */
   async function onAlternarAgente(activar: boolean) {
-    if (!activa) return;
+    if (!activa || alternando) return;
     setError(null);
     setAviso(null);
-    const r = await alternarAgenteConversacion(activa, activar);
+    setAlternando(true);
+    const r = await alternarAgenteConversacion(activa, activar)
+      .catch(() => ({ ok: false, error: "No se pudo cambiar el agente. Vuelva a intentarlo.", aviso: undefined }))
+      .finally(() => setAlternando(false));
     if (!r.ok) setError(r.error ?? "No se pudo cambiar el agente.");
     else if (r.aviso) setAviso(r.aviso);
     startTransition(() => router.refresh());
@@ -957,23 +967,28 @@ export default function BandejaClient({
                             ? "bg-amber-50 text-amber-700 hover:bg-amber-100"
                             : "border border-border bg-white text-text-secondary hover:bg-slate-50"
                         }`}
-                        title="El agente de IA no responde en esta conversación. Clic para que vuelva a responder."
+                        disabled={alternando}
+                        title={`El agente de IA no responde en esta conversación. Clic para que la retome: ${puedeEscribir ? "lee el chat y escribe enseguida" : "le envía el mensaje de reactivación, porque la ventana de 24 h está cerrada"}.`}
                         aria-label="Reactivar el agente de IA en esta conversación"
                       >
                         <Bot className="h-3.5 w-3.5" />
-                        <span className="hidden @2xl:inline">
-                          {conv.requiereHumano ? "Pidió humano · Reactivar IA" : "IA pausada · Reactivar"}
+                        <span>
+                          <span className="hidden @2xl:inline">{conv.requiereHumano ? "Pidió humano · " : "IA pausada · "}</span>
+                          Reactivar IA
                         </span>
                       </button>
                     ) : (
                       <button
                         onClick={() => onAlternarAgente(false)}
                         className={`${BOTON_HILO} bg-emerald-50 text-emerald-700 hover:bg-emerald-100`}
-                        title="El agente de IA responde esta conversación. Clic para tomar el control (también se pausa si escribes)."
-                        aria-label="Tomar el control: pausar el agente de IA en esta conversación"
+                        title="El agente de IA responde esta conversación y sigue respondiendo aunque alguien del equipo escriba. Clic para pausarlo en este chat."
+                        aria-label="Pausar el agente de IA en esta conversación"
                       >
                         <Hand className="h-3.5 w-3.5" />
-                        <span className="hidden @2xl:inline">IA activa · Tomar control</span>
+                        <span>
+                          <span className="hidden @2xl:inline">IA activa · </span>
+                          Pausar IA
+                        </span>
                       </button>
                     ))}
                   {!puedeEscribir && (
@@ -1157,6 +1172,41 @@ export default function BandejaClient({
                     <Bot className="h-3.5 w-3.5 shrink-0" /> {aviso}
                   </p>
                 )}
+                {/* 5-dic-2026: escribir ya no pausa a la IA; aquí se ve si responde en este chat y se pausa o reactiva. */}
+                {agenteActivo && (
+                  <p
+                    className={`mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-3 py-1.5 text-xs ${
+                      conv.agentePausado ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"
+                    }`}
+                  >
+                    <Bot className="h-3.5 w-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1 basis-48">
+                      {conv.agentePausado
+                        ? `La IA está pausada en este chat. Al reactivarla ${puedeEscribir ? "lee la conversación y escribe enseguida." : "le envía el mensaje de reactivación (la ventana de 24 h está cerrada)."}`
+                        : quedoSinRespuesta
+                          ? "El contacto escribió y quedó sin respuesta. La ventana de 24 h está cerrada: la IA puede enviarle el mensaje de reactivación."
+                          : "La IA sigue respondiendo en este chat aunque usted escriba."}
+                    </span>
+                    {!conv.agentePausado && quedoSinRespuesta && (
+                      <button
+                        type="button"
+                        onClick={() => onAlternarAgente(true)}
+                        disabled={alternando}
+                        className="shrink-0 cursor-pointer rounded-md bg-emerald-700 px-2 py-0.5 font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                      >
+                        {alternando ? "Enviando…" : "Que la IA le escriba ahora"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onAlternarAgente(conv.agentePausado)}
+                      disabled={alternando}
+                      className="shrink-0 cursor-pointer rounded-md border border-current px-2 py-0.5 font-semibold hover:bg-white/60 disabled:opacity-60"
+                    >
+                      {conv.agentePausado ? "Reactivar la IA" : "Pausar la IA en este chat"}
+                    </button>
+                  </p>
+                )}
                 {archivo && (
                   <div className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-white px-2.5 py-1.5 text-xs text-text-secondary">
                     <Paperclip className="h-3.5 w-3.5 shrink-0 text-text-muted" />
@@ -1283,7 +1333,7 @@ export default function BandejaClient({
           onClose={() => setModal(null)}
           onHecho={(r, reprogramada) => {
             setModal(null);
-            toast.success(`${reprogramada ? "Cita reprogramada" : "Citado"}. ${textoEnvio(r.envio)}`);
+            toast.success(textoCitado(r, reprogramada));
             router.refresh();
           }}
         />

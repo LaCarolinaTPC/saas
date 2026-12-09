@@ -52,7 +52,7 @@ import {
 import { estadoInfo } from "@/lib/contratacion/constants";
 import { CitarDialog } from "./citar-dialog";
 import { CITAR_PRUEBA } from "./acciones-prueba";
-import { ETIQUETA_MENSAJE, EVENTO_PRUEBA, avisarPrueba, textoEnvio, type AvisoPrueba } from "./profesor-tipos";
+import { ETIQUETA_MENSAJE, EVENTO_PRUEBA, avisarPrueba, textoCitado, type AvisoPrueba } from "./profesor-tipos";
 import { FichaPrueba } from "./ficha-prueba";
 import { ahoraPruebaIso } from "./reloj-prueba";
 import { leerFicha } from "@/lib/lectura-ficha";
@@ -167,6 +167,11 @@ const MEDIOS: { tipo: "image" | "document" | "audio" | "sticker" | "video"; text
 const FRASE_INICIAL = "Hola, vi el anuncio de conductor";
 
 /** Como en WhatsApp: *texto* se ve en negrita. */
+/** Para comparar dos mensajes sin que un espacio o un salto de línea de más los haga distintos. */
+function sinEspacios(texto: string): string {
+  return texto.replace(/\s+/g, " ").trim();
+}
+
 function conNegritas(texto: string): ReactNode[] {
   return texto.split(/(\*[^*\n]+\*)/g).map((parte, i) =>
     /^\*[^*\n]+\*$/.test(parte) ? <strong key={i}>{parte.slice(1, -1)}</strong> : parte
@@ -252,6 +257,7 @@ export function ChatPrueba({
   onResumen,
   profesor,
   laboratorios,
+  reconocimiento,
   idChat,
 }: {
   formulario?: AgenteFormulario;
@@ -267,14 +273,16 @@ export function ChatPrueba({
   profesor?: ReactNode;
   /** La conversación con los laboratorios (pestaña «Laboratorios» del panel lateral). */
   laboratorios?: ReactNode;
+  /** El reconocimiento de ruta, como lo ve su encargado (pestaña «Reconocimiento» del panel lateral). */
+  reconocimiento?: ReactNode;
   /** Identificador del chat: con él se guarda en la base (y en el navegador) para retomarlo desde cualquier equipo. */
   idChat?: number;
 }) {
-  const [lado, setLadoVisible] = useState<"candidato" | "profesor" | "laboratorios" | "pruebas">("candidato");
+  const [lado, setLadoVisible] = useState<"candidato" | "profesor" | "laboratorios" | "reconocimiento" | "pruebas">("candidato");
   // El profesor y los laboratorios se montan la primera vez que se abre su pestaña (27-nov-2026):
   // montados ocultos cargaban sus datos al abrir la página y hacían fila delante de la ficha.
   const [lados, setLados] = useState<Set<string>>(() => new Set(["candidato"]));
-  const setLado = (l: "candidato" | "profesor" | "laboratorios" | "pruebas") => {
+  const setLado = (l: "candidato" | "profesor" | "laboratorios" | "reconocimiento" | "pruebas") => {
     setLadoVisible(l);
     setLados((s) => (s.has(l) ? s : new Set(s).add(l)));
   };
@@ -392,6 +400,7 @@ export function ChatPrueba({
 
   // Avisos de la agenda y del profesor de prueba (misma página): el mensaje que
   // le llegaría al aspirante entra al chat, y la ficha se vuelve a leer.
+  const recientesRef = useRef<{ texto: string; at: number; deRevision: boolean }[]>([]);
   useEffect(() => {
     const alAviso = (e: Event) => {
       const d = (e as CustomEvent<AvisoPrueba>).detail;
@@ -403,7 +412,26 @@ export function ChatPrueba({
       if (texto && (d.procesoId || d.idChat !== undefined || activoRef.current)) {
         const meta = `${d.etiqueta ?? "Mensaje de Gestivo"} · en el flujo real sale por WhatsApp`;
         const botones = d.clave ? botonesRef.current[d.clave] : undefined;
-        setChat((c) => [
+        // El mismo mensaje puede llegar por dos caminos: lo anuncia la acción que lo envió (el chat,
+        // el profesor, el laboratorio) y, además, queda como evento del proceso que recoge la revisión
+        // periódica. Si en los últimos minutos ya entró por el otro camino, no se repite
+        // (5-dic-2026: la pregunta antes de citar y la cita de exámenes salían dos veces).
+        const igual = sinEspacios(texto);
+        const ahora = Date.now();
+        const deRevision = d.deRevision === true;
+        recientesRef.current = recientesRef.current.filter((r) => ahora - r.at < 5 * 60_000);
+        const repetido = recientesRef.current.findIndex((r) => r.texto === igual && r.deRevision !== deRevision);
+        if (repetido >= 0) {
+          recientesRef.current.splice(repetido, 1);
+          return;
+        }
+        recientesRef.current.push({ texto: igual, at: ahora, deRevision });
+        setChat((c) => {
+          // Por si la página se recargó entre un camino y el otro: si es el último que se le envió
+          // y el aspirante no ha escrito después, tampoco se repite.
+          const ultimo = [...c].reverse().find((m) => m.mediaTipo == null);
+          if (deRevision && ultimo?.direccion === "saliente" && sinEspacios(ultimo.contenido ?? "") === igual) return c;
+          return [
           ...c,
           { id: ++idRef.current, direccion: "saliente", contenido: texto, mediaTipo: null, meta, at: Date.now(), botones },
           // La orden de exámenes y la carta del banco llegan como documentos aparte.
@@ -416,7 +444,8 @@ export function ChatPrueba({
             at: Date.now(),
             descarga: d.procesoId ? { procesoId: d.procesoId, nombre } : undefined,
           })),
-        ]);
+          ];
+        });
       }
       const id = procesoIdRef.current;
       if (!id) return;
@@ -615,7 +644,12 @@ export function ChatPrueba({
           if (!c || citasAnunciadasRef.current.has(c.citaId)) return;
           citasAnunciadasRef.current.add(c.citaId);
           if (chatRef.current.some((m) => m.direccion === "saliente" && m.contenido === c.texto)) return;
-          avisarPrueba({ texto: c.texto, procesoId: idCitable, etiqueta: "Citación automática (quedó «Listo para citar»)", clave: "citacion" });
+          avisarPrueba({
+            texto: c.texto,
+            procesoId: idCitable,
+            etiqueta: c.clave === "consulta_cita" ? "Pregunta automática antes de citar (quedó «Listo para citar»)" : "Citación automática (quedó «Listo para citar»)",
+            clave: c.clave,
+          });
         })
         .catch(() => undefined);
     };
@@ -684,7 +718,11 @@ export function ChatPrueba({
     const meta = r.modelo ? `${r.modelo} · ${(r.ms / 1000).toFixed(1)} s` : "Sin consultar al modelo";
     const respuesta = r.texto ? nuevo({ direccion: "saliente", contenido: r.texto, mediaTipo: null, meta }) : null;
     if (respuesta) setChat((c) => [...c, respuesta]);
-    if (r.reprogramada) {
+    if (r.reprogramada && r.citacion?.length) {
+      // 4-dic-2026: aceptó la fecha preguntada con el asistente; la citación sale después de su respuesta.
+      setNotaCita("Gestivo: dijo que puede venir: la cita quedó guardada («Programada», falta que confirme) y le salió la citación.");
+      for (const m of r.citacion) avisarPrueba({ texto: m.texto, procesoId: procesoPrueba?.id, etiqueta: "Citación (dijo que puede venir)", clave: m.clave });
+    } else if (r.reprogramada) {
       setNotaCita("Gestivo: el asistente movió la cita al día que eligió el aspirante.");
       avisarPrueba();
     }
@@ -913,7 +951,25 @@ export function ChatPrueba({
     // Como el webhook: con una cita en pie (prueba de manejo o salida de reconocimiento de ruta),
     // «Sí, voy» la confirma y «Necesito otra fecha» la marca. Con una cita propuesta (todavía
     // «Pendiente» o «Antecedentes», 1-dic-2026), «Sí, voy» la guarda.
-    if (procesoPrueba && ["pendiente", "antecedentes", "citado", "prueba_manejo", "reconocimiento_ruta"].includes(procesoPrueba.estado) && contenido && !media) {
+    // 4-dic-2026: si dice que sí a la pregunta antes de citar, le sale la citación y el asistente no responde.
+    if (procesoPrueba && ["pendiente", "antecedentes"].includes(procesoPrueba.estado) && contenido && !media) {
+      const procesoId = procesoPrueba.id;
+      setProbando(true);
+      void respuestaCitaPrueba(procesoId, contenido)
+        .catch(() => ({ nota: null, atendida: false, mensajes: [] }))
+        .then((r) => {
+          setProbando(false);
+          setNotaCita(r.nota);
+          if (r.atendida && r.mensajes?.length) {
+            for (const m of r.mensajes) avisarPrueba({ texto: m.texto, procesoId, etiqueta: "Citación (dijo que puede venir)", clave: m.clave });
+            return;
+          }
+          if (r.nota) avisarPrueba();
+          void responder(conversacion);
+        });
+      return;
+    }
+    if (procesoPrueba && ["citado", "prueba_manejo", "reconocimiento_ruta"].includes(procesoPrueba.estado) && contenido && !media) {
       void respuestaCitaPrueba(procesoPrueba.id, contenido)
         .then((r) => {
           setNotaCita(r.nota);
@@ -1324,6 +1380,7 @@ export function ChatPrueba({
               { id: "candidato", texto: procesoPrueba ? "Candidato" : "Así se vería" },
               ...(profesor ? [{ id: "profesor", texto: "Profesor" } as const] : []),
               ...(laboratorios ? [{ id: "laboratorios", texto: "Laboratorios" } as const] : []),
+              ...(reconocimiento ? [{ id: "reconocimiento", texto: "Reconocimiento" } as const] : []),
               { id: "pruebas", texto: "Simular" },
             ] as const
           ).map((t) => (
@@ -1410,6 +1467,7 @@ export function ChatPrueba({
           )}
           {profesor && lados.has("profesor") && <div className={lado === "profesor" ? "" : "hidden"}>{profesor}</div>}
           {laboratorios && lados.has("laboratorios") && <div className={lado === "laboratorios" ? "" : "hidden"}>{laboratorios}</div>}
+          {reconocimiento && lados.has("reconocimiento") && <div className={lado === "reconocimiento" ? "" : "hidden"}>{reconocimiento}</div>}
           {lado === "pruebas" && (
             <>
           {/* Silencio y hora simulada */}
@@ -1553,7 +1611,7 @@ export function ChatPrueba({
           onClose={() => setCitando(false)}
           onHecho={(r, reprogramada) => {
             setCitando(false);
-            setNotaCita(`${reprogramada ? "Cita reprogramada." : "Citado."} ${textoEnvio(r.envio)}`);
+            setNotaCita(textoCitado(r, reprogramada));
             avisarPrueba({
               texto: r.texto,
               procesoId: procesoPrueba.id,

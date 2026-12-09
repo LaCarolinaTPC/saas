@@ -33,7 +33,7 @@ import {
 import { enviarMensajeDirecto, enviarMensajeSeleccion, prepararMensaje, type ResultadoEnvio, textoPropioValido } from "./envio";
 import { primerNombre } from "./mensajes";
 import { NOTA_TRASLADO_POR_SU_CUENTA, notaCitacion, reglasDesdeAjustes, seTrasladaPorSuCuenta } from "./preseleccion";
-import { evaluarAntecedentesProceso, inicioVigenteProceso, leerAjustes, leerMensaje, valorAjuste, valoresFijos } from "./servidor";
+import { faltaParaCitar, inicioVigenteProceso, leerAjustes, leerMensaje, valorAjuste, valoresFijos } from "./servidor";
 import type { ResumenRunt } from "@/lib/verificacion/proveedores";
 import type { CitaAsistente } from "@/lib/comunicaciones/agente/motor";
 
@@ -54,10 +54,24 @@ export interface ResultadoAgenda {
   proponeCierre?: boolean;
   /** Mensaje del catálogo con el que se avisó (el chat de prueba muestra los botones de su plantilla). */
   clave?: ClaveCita;
+  /**
+   * Aceptó la fecha preguntada, pero la citación todavía no salió: la envía quien
+   * llamó, después de su propia respuesta (el asistente). La cita no está guardada.
+   */
+  citacionPendiente?: boolean;
+  /** Solo se le preguntó si puede venir: la cita todavía no está guardada (4-dic-2026). */
+  preguntada?: boolean;
+  /** No se citó porque falta una fase anterior (4-dic-2026): qué falta, en palabras. */
+  faltan?: string[];
+}
+
+/** El error de citar sin la fase anterior lista. */
+export function errorFaltaParaCitar(faltan: string[]): string {
+  return `Todavía no se puede citar a la prueba de manejo. Falta: ${faltan.join(" ")}`;
 }
 
 /** Mensajes con los que se cita o se mueve una cita. */
-export type ClaveCita = "citacion" | "cita_reprogramada" | "cita_movida_empresa" | "reconocimiento_reprogramado";
+export type ClaveCita = "consulta_cita" | "citacion" | "cita_reprogramada" | "cita_movida_empresa" | "reconocimiento_reprogramado";
 
 /**
  * Al mover una cita: si la pidió el aspirante se le responde «cita_reprogramada»
@@ -103,6 +117,11 @@ const COLUMNAS_PROCESO = "id, nombre, cedula, celular, estado, origen, licencia_
 function notaDeCitacion(p: ProcesoAgenda, ajustes: { clave: string; valor: unknown }[]): string | null {
   const traslado = seTrasladaPorSuCuenta(p.ciudad_residencia, p.dispuesto_traslado, reglasDesdeAjustes(ajustes)) ? NOTA_TRASLADO_POR_SU_CUENTA : null;
   return [notaCitacion(p.licencia_runt, p.licencia_restricciones), traslado].filter(Boolean).join(" ") || null;
+}
+
+/** Solo la nota del traslado: la pregunta antes de citar no habla de los lentes (eso va en la citación). */
+function notaDeTraslado(p: ProcesoAgenda, ajustes: { clave: string; valor: unknown }[]): string | null {
+  return seTrasladaPorSuCuenta(p.ciudad_residencia, p.dispuesto_traslado, reglasDesdeAjustes(ajustes)) ? NOTA_TRASLADO_POR_SU_CUENTA : null;
 }
 
 /** ¿Vive fuera y se traslada? (para el asistente). */
@@ -238,7 +257,8 @@ export async function vistaCitacion(procesoId: string, cuando: { fecha: string; 
   const { m } = await mensajeDeCita(clave);
   if (!p || !m) return null;
   const valores = await valoresDeCita(p, cuando.fecha, cuando.hora);
-  const { texto, aprobada, parametros } = prepararMensaje(m, valores, clave === "citacion" ? notaDeCitacion(p, await leerAjustes()) : null);
+  const nota = clave === "citacion" ? notaDeCitacion(p, await leerAjustes()) : clave === "consulta_cita" ? notaDeTraslado(p, await leerAjustes()) : null;
+  const { texto, aprobada, parametros } = prepararMensaje(m, valores, nota);
   const sinDireccion = !valores.direccion?.trim() ? "Falta la dirección de la sede (Candidatos › Selección › Datos de los mensajes): el mensaje sale sin ella." : null;
   if (p.origen === "chat_prueba") return { texto, canal: "prueba", aviso: sinDireccion };
   const conv = await conversacionDeProceso(p);
@@ -392,10 +412,11 @@ export async function reprogramarPorAsistente(procesoId: string, fecha: string, 
     // (si no ha pasado) o en el siguiente día disponible, el único que se le ofrece.
     const prop = await propuestaPendiente(procesoId);
     if (!prop) return { ok: false, error: "No tiene una cita que mover." };
-    if (fecha === prop.fecha && !propuestaVencida(prop)) return confirmarPropuesta(procesoId, prop, actor);
+    // La citación (si se le preguntó con «consulta_cita») sale después de la respuesta del asistente.
+    if (fecha === prop.fecha && !propuestaVencida(prop)) return confirmarPropuesta(procesoId, prop, actor, { sinAviso: true });
     const dia = await siguienteDiaParaMover({ tipo: "prueba_manejo", fecha: prop.fecha });
     if (!dia || dia.fecha !== fecha) return { ok: false, error: "Solo se puede citar en la fecha propuesta o en el siguiente día disponible." };
-    return confirmarPropuesta(procesoId, dia, actor);
+    return confirmarPropuesta(procesoId, { ...dia, clave: prop.clave }, actor, { sinAviso: true });
   }
   // Ya está en ese día (por ejemplo, «Sí, voy» guardó la propuesta mientras el asistente respondía con la marca).
   if (citaVigente(cita) && cita.fecha === fecha) return { ok: true, citaId: cita.id };
@@ -419,6 +440,7 @@ export async function citaParaAsistente(procesoId: string | null | undefined): P
       tipo: "prueba_manejo",
       propuesta: true,
       propuestaVencida: propuestaVencida(prop),
+      citacionAparte: prop.clave === "consulta_cita",
       fechaIso: prop.fecha,
       noAsistio: false,
       opciones: siguiente ? [{ fecha: siguiente.fecha, texto: fechaEnTexto(siguiente.fecha), hora: horaEnTexto(siguiente.hora) }] : [],
@@ -590,6 +612,8 @@ const sumarDiasTexto = (fecha: string, dias: number) => {
  * Cita al aspirante a la prueba de manejo: crea la cita, pasa el proceso a
  * «Citado», llena la fecha de citación y envía la citación de una vez (la
  * persona que cita ya vio el mensaje). Si ya tiene una cita en pie, la reprograma.
+ * Desde el 4-dic-2026 una persona cita así solo si ya lo acordó con el
+ * aspirante; si no, se le pregunta primero (proponerCita).
  */
 export async function citarProceso(
   procesoId: string,
@@ -597,7 +621,7 @@ export async function citarProceso(
   actor: ActorProceso,
   /**
    * `textoPropio`: el mensaje ajustado en el diálogo. `automatica`: la cita Gestivo solo, sin que nadie vea el mensaje.
-   * `confirmada`: el aspirante aceptó la cita propuesta (queda confirmada y no se le reenvía la citación).
+   * `confirmada`: el aspirante aceptó una propuesta que ya era la citación completa (queda confirmada y no se le reenvía).
    */
   opciones: { textoPropio?: string | null; automatica?: boolean; confirmada?: boolean } = {}
 ): Promise<ResultadoAgenda> {
@@ -613,10 +637,9 @@ export async function citarProceso(
   if (!["pendiente", "antecedentes", "citado"].includes(p.estado)) return { ok: false, error: "Este aspirante ya pasó por la prueba de manejo: no se cita de nuevo desde aquí." };
 
   const ajustes = await leerAjustes();
-  if (valorAjuste<unknown>(ajustes, "citar_exige_antecedentes", false) === true) {
-    const ev = await evaluarAntecedentesProceso(procesoId);
-    if (!ev?.permite) return { ok: false, error: "Para citar hay que tener los antecedentes resueltos (ajuste de Selección): limpios, tolerados por las reglas o aprobados por una persona." };
-  }
+  // Las fases en orden (4-dic-2026): no se cita hasta que lo anterior esté listo.
+  const faltan = await faltaParaCitar(procesoId);
+  if (faltan.length) return { ok: false, error: errorFaltaParaCitar(faltan), faltan };
 
   const citaId = await crearCita(procesoId, "prueba_manejo", cuando, actor);
   if (!citaId) return { ok: false, error: "No se pudo crear la cita (¿falta aplicar la migración de la entrega 2?)." };
@@ -624,7 +647,9 @@ export async function citarProceso(
   if (opciones.confirmada) await db.from("seleccion_citas").update({ estado: "confirmada", confirmada_at: new Date().toISOString() }).eq("id", citaId);
   await cambiarEstadoProceso(procesoId, "citado", {
     actor,
-    detalle: { motivo: opciones.confirmada ? "Confirmó la cita propuesta a la prueba de manejo." : "Citado a la prueba de manejo." },
+    detalle: {
+      motivo: opciones.confirmada ? "Confirmó la cita propuesta a la prueba de manejo." : "Citado a la prueba de manejo.",
+    },
   });
   await db.from("procesos_contratacion").update({ fecha_citacion: cuando.fecha }).eq("id", procesoId);
   if (opciones.confirmada) {
@@ -639,7 +664,49 @@ export async function citarProceso(
     respetarRevisar: opciones.automatica === true,
   });
   await registrarEvento(procesoId, { tipo: "cita", detalle: { accion: "citado", fecha: cuando.fecha, hora: hhmm(cuando.hora), envio } }, actor);
-  return { ok: true, citaId, texto, envio };
+  return { ok: true, citaId, texto, envio, clave: "citacion" };
+}
+
+/**
+ * El aspirante dijo que sí a la pregunta antes de citar (doble confirmación,
+ * 5-dic-2026): todavía NO se guarda la cita ni cambia la etapa. Le sale la
+ * citación completa (lugar, qué traer), que le pide confirmar que viene, y esa
+ * citación queda como la propuesta en espera: la cita se guarda cuando la
+ * confirme (confirmarPropuesta). Con `sinAviso`, la citación la envía quien
+ * llamó después de su propia respuesta (enviarCitacionPendiente).
+ */
+async function aceptarPregunta(procesoId: string, cuando: { fecha: string; hora: string }, actor: ActorProceso, opciones: { sinAviso?: boolean } = {}): Promise<ResultadoAgenda> {
+  const mal = validarCuando(cuando);
+  if (mal) return { ok: false, error: mal };
+  const p = await leerProceso(procesoId);
+  if (!p) return { ok: false, error: "El proceso no existe." };
+  if (!["pendiente", "antecedentes"].includes(p.estado)) return { ok: false, error: "Solo se propone cita a quien todavía no está citado." };
+  const dia = { fecha: cuando.fecha, hora: hhmm(cuando.hora) };
+  if (opciones.sinAviso) {
+    await registrarEvento(procesoId, { tipo: "cita", detalle: { accion: "propuesta", tipo: "prueba_manejo", clave: "citacion", acepto: true, ...dia, envio: null } }, actor);
+    return { ok: true, citacionPendiente: true, clave: "citacion", preguntada: true };
+  }
+  // Directa aunque la citación esté en «revisar antes de enviar»: la fecha ya la aceptó
+  // el aspirante y el resto del mensaje es fijo (lugar, qué traer).
+  const { envio, texto } = await avisar(p, "citacion", dia, { directo: true, nota: notaDeCitacion(p, await leerAjustes()), firma: actor.userEmail });
+  await registrarEvento(procesoId, { tipo: "cita", detalle: { accion: "propuesta", tipo: "prueba_manejo", clave: "citacion", acepto: true, ...dia, envio } }, actor);
+  return { ok: true, texto, envio, clave: "citacion", preguntada: true };
+}
+
+/**
+ * La citación de quien aceptó la fecha con el asistente (4-dic-2026): sale
+ * después de la respuesta del asistente, no antes. Desde el 5-dic-2026 la cita
+ * todavía no está guardada: la citación es la propuesta que espera su
+ * confirmación. No hace nada si no hay una fecha aceptada en espera.
+ */
+export async function enviarCitacionPendiente(procesoId: string, actor: ActorProceso = ACTOR_SISTEMA): Promise<{ envio: EnvioAgenda; texto: string } | null> {
+  const p = await leerProceso(procesoId);
+  const prop = p ? await propuestaPendiente(procesoId) : null;
+  if (!p || !prop || !prop.acepto) return null;
+  const cuando = { fecha: prop.fecha, hora: hhmm(prop.hora) };
+  const r = await avisar(p, "citacion", cuando, { directo: true, nota: notaDeCitacion(p, await leerAjustes()), firma: actor.userEmail });
+  await registrarEvento(procesoId, { tipo: "cita", detalle: { accion: "citacion_enviada", ...cuando, envio: r.envio } }, actor);
+  return r;
 }
 
 /**
@@ -659,6 +726,15 @@ export interface PropuestaCita {
   otraFecha: boolean;
   /** El cron ya dejó el chat para que una persona lo llame. */
   avisada: boolean;
+  /**
+   * Con qué se le preguntó: «consulta_cita» (solo la pregunta, 4-dic-2026: al
+   * aceptar sale la citación) o «citacion» (la citación completa, como antes).
+   */
+  clave: "consulta_cita" | "citacion";
+  /** Cómo salió el mensaje: «enviado», «borrador» (en la bandeja de Comunicaciones), «sin_conversacion»… */
+  envio: string | null;
+  /** Ya dijo que sí a la pregunta y se le envió la citación: falta que la confirme (5-dic-2026). */
+  acepto: boolean;
 }
 
 const ACCIONES_PROPUESTA = ["propuesta", "propuesta_otra_fecha", "propuesta_sin_respuesta", "citado"];
@@ -687,7 +763,7 @@ export async function propuestaPendiente(procesoId: string): Promise<PropuestaCi
     if (d.accion === "propuesta_sin_respuesta") avisada = true;
     if (d.accion === "propuesta" && typeof d.fecha === "string" && typeof d.hora === "string") {
       const despues = (await citasDeProceso(procesoId)).some((c) => c.tipo === "prueba_manejo" && c.created_at > e.created_at);
-      return despues ? null : { fecha: d.fecha, hora: hhmm(d.hora), at: e.created_at, otraFecha, avisada };
+      return despues ? null : { fecha: d.fecha, hora: hhmm(d.hora), at: e.created_at, otraFecha, avisada, clave: d.clave === "consulta_cita" ? "consulta_cita" : "citacion", envio: typeof d.envio === "string" ? d.envio : null, acepto: d.acepto === true };
     }
   }
   return null;
@@ -699,8 +775,45 @@ export function propuestaVencida(prop: Pick<PropuestaCita, "fecha" | "hora">, ah
   return prop.fecha < h || (prop.fecha === h && hhmm(prop.hora) <= horaBogota(ahora));
 }
 
-/** Envía la citación como propuesta: no crea la cita ni cambia el estado del proceso. */
-export async function proponerCita(procesoId: string, cuando: { fecha: string; hora: string }, actor: ActorProceso): Promise<ResultadoAgenda> {
+/**
+ * Con qué mensaje se le pregunta si puede venir: «consulta_cita» si existe y
+ * puede salir (ventana de 24 h abierta o plantilla aprobada en Meta); si no,
+ * la citación completa, como antes del 4-dic-2026.
+ */
+async function claveParaPreguntar(p: ProcesoAgenda): Promise<"consulta_cita" | "citacion"> {
+  const m = await leerMensaje("consulta_cita");
+  if (!m) return "citacion";
+  if (p.origen === "chat_prueba") return "consulta_cita";
+  const conv = await conversacionDeProceso(p);
+  if (!conv || ventanaAbierta(conv.ultimoEntranteAt, new Date())) return "consulta_cita";
+  return m.plantilla_nombre && m.plantilla_estado === "APPROVED" ? "consulta_cita" : "citacion";
+}
+
+/** Lo que saldría al preguntarle si puede venir (el diálogo de Citar). */
+export async function vistaPregunta(procesoId: string, cuando: { fecha: string; hora: string }): Promise<VistaCitacion | null> {
+  const p = await leerProceso(procesoId);
+  if (!p) return null;
+  const clave = await claveParaPreguntar(p);
+  const v = await vistaCitacion(procesoId, cuando, clave);
+  if (!v || clave === "consulta_cita") return v;
+  const porque = (await leerMensaje("consulta_cita"))
+    ? "La plantilla de la pregunta todavía no está aprobada en Meta"
+    : "Falta la migración del mensaje «Pregunta antes de citar»";
+  return { ...v, aviso: [`${porque}: se le pregunta con la citación completa. La cita igual se guarda solo cuando diga que sí.`, v.aviso].filter(Boolean).join(" ") };
+}
+
+/**
+ * Le pregunta si puede venir en esa fecha y hora (4-dic-2026; antes, la
+ * citación completa): no crea la cita ni cambia el estado del proceso. Si dice
+ * que sí, sale la citación, y la cita se guarda cuando la confirme (responderPropuesta).
+ * `automatica`: la envía Gestivo solo (respeta «revisar antes de enviar»).
+ */
+export async function proponerCita(
+  procesoId: string,
+  cuando: { fecha: string; hora: string },
+  actor: ActorProceso,
+  opciones: { automatica?: boolean; textoPropio?: string | null } = {}
+): Promise<ResultadoAgenda> {
   const mal = validarCuando(cuando);
   if (mal) return { ok: false, error: mal };
   const p = await leerProceso(procesoId);
@@ -708,45 +821,84 @@ export async function proponerCita(procesoId: string, cuando: { fecha: string; h
   if (!["pendiente", "antecedentes"].includes(p.estado)) return { ok: false, error: "Solo se propone cita a quien todavía no está citado." };
   if (await citaVigenteDeProceso(procesoId)) return { ok: false, error: "Ya tiene una cita en pie." };
   const ajustes = await leerAjustes();
-  if (valorAjuste<unknown>(ajustes, "citar_exige_antecedentes", false) === true) {
-    const ev = await evaluarAntecedentesProceso(procesoId);
-    if (!ev?.permite) return { ok: false, error: "Para citar hay que tener los antecedentes resueltos (ajuste de Selección)." };
-  }
-  // Nadie vio el mensaje: si la citación está en «revisar antes de enviar», queda como borrador.
-  const { envio, texto } = await avisar(p, "citacion", cuando, { directo: true, nota: notaDeCitacion(p, ajustes), firma: actor.userEmail, respetarRevisar: true });
-  await registrarEvento(procesoId, { tipo: "cita", detalle: { accion: "propuesta", tipo: "prueba_manejo", fecha: cuando.fecha, hora: hhmm(cuando.hora), envio } }, actor);
-  return { ok: true, texto, envio, clave: "citacion" };
+  const faltan = await faltaParaCitar(procesoId);
+  if (faltan.length) return { ok: false, error: errorFaltaParaCitar(faltan), faltan };
+  const clave = await claveParaPreguntar(p);
+  const automatica = opciones.automatica !== false;
+  // Si nadie vio el mensaje y está en «revisar antes de enviar», queda como borrador.
+  const { envio, texto } = await avisar(p, clave, cuando, {
+    directo: true,
+    nota: clave === "consulta_cita" ? notaDeTraslado(p, ajustes) : notaDeCitacion(p, ajustes),
+    firma: actor.userEmail,
+    respetarRevisar: automatica,
+    textoPropio: automatica ? null : opciones.textoPropio,
+  });
+  await registrarEvento(procesoId, { tipo: "cita", detalle: { accion: "propuesta", tipo: "prueba_manejo", clave, fecha: cuando.fecha, hora: hhmm(cuando.hora), envio } }, actor);
+  return { ok: true, texto, envio, clave, preguntada: true };
 }
 
-/** El aspirante aceptó: se guarda la cita (ya confirmada) y el proceso pasa a «Citado». */
-export async function confirmarPropuesta(procesoId: string, cuando: { fecha: string; hora: string }, actor: ActorProceso): Promise<ResultadoAgenda> {
+/** Lo que muestra el diálogo de Citar sobre la pregunta: si se puede preguntar y la que espera respuesta. */
+export async function preguntaDeProceso(procesoId: string): Promise<{ puedePreguntar: boolean; pendiente: PropuestaCita | null }> {
+  const p = await leerProceso(procesoId);
+  const puede = !!p && ["pendiente", "antecedentes"].includes(p.estado) && !(await citaVigenteDeProceso(procesoId));
+  return { puedePreguntar: puede, pendiente: puede ? await propuestaPendiente(procesoId) : null };
+}
+
+/**
+ * El aspirante dijo que sí a lo último que se le envió. Si era la pregunta
+ * («consulta_cita»), sale la citación (o, con `sinAviso`, la envía quien llamó)
+ * y la cita todavía no se guarda. Si era la citación completa, se guarda la
+ * cita ya confirmada y el proceso pasa a «Citado» (doble confirmación, 5-dic-2026).
+ */
+export async function confirmarPropuesta(
+  procesoId: string,
+  cuando: { fecha: string; hora: string; clave?: PropuestaCita["clave"] },
+  actor: ActorProceso,
+  opciones: { sinAviso?: boolean } = {}
+): Promise<ResultadoAgenda> {
   if (propuestaVencida(cuando)) return { ok: false, error: "La fecha propuesta ya pasó." };
-  return citarProceso(procesoId, cuando, actor, { confirmada: true });
+  const dia = { fecha: cuando.fecha, hora: cuando.hora };
+  if (cuando.clave !== "consulta_cita") return citarProceso(procesoId, dia, actor, { confirmada: true });
+  return aceptarPregunta(procesoId, dia, actor, opciones);
 }
 
-export type RespuestaPropuesta = "confirmada" | "vencida" | "otra_fecha" | "no_interesa" | null;
+/** «aceptada»: dijo que sí a la pregunta y le salió la citación (sin cita todavía). «confirmada»: confirmó la citación y la cita quedó guardada. */
+export type RespuestaPropuesta = "aceptada" | "confirmada" | "vencida" | "otra_fecha" | "no_interesa" | null;
 
 /**
  * Lo que hace la respuesta del aspirante con la propuesta (webhook y chat de
- * prueba): «Sí, voy» guarda la cita confirmada; si la fecha ya pasó o pide otra,
+ * prueba): el «sí» a la pregunta envía la citación; el «Sí, voy» a la citación
+ * guarda la cita confirmada; si la fecha ya pasó o pide otra,
  * queda marcado y el asistente le ofrece el siguiente día disponible.
  */
 export async function responderPropuesta(procesoId: string, respuesta: "confirma" | "pide_otra_fecha" | "no_interesa" | null, actor: ActorProceso): Promise<RespuestaPropuesta> {
-  if (!respuesta) return null;
+  return (await responderPropuestaConCitacion(procesoId, respuesta, actor)).hecho;
+}
+
+/**
+ * Lo mismo, con la citación que salió al aceptar (4-dic-2026): si salió, ella
+ * es la respuesta y el asistente no contesta encima.
+ */
+export async function responderPropuestaConCitacion(
+  procesoId: string,
+  respuesta: "confirma" | "pide_otra_fecha" | "no_interesa" | null,
+  actor: ActorProceso
+): Promise<{ hecho: RespuestaPropuesta; citacion: { envio?: EnvioAgenda; texto?: string } | null }> {
+  if (!respuesta) return { hecho: null, citacion: null };
   const prop = await propuestaPendiente(procesoId);
-  if (!prop) return null;
-  if (respuesta === "no_interesa") return "no_interesa";
+  if (!prop) return { hecho: null, citacion: null };
+  if (respuesta === "no_interesa") return { hecho: "no_interesa", citacion: null };
   // Ya dijo que no podía: un «sí» ahora responde al día que le ofreció el asistente
   // (lo guarda el asistente con su marca), no a la fecha propuesta.
-  if (respuesta === "confirma" && prop.otraFecha) return null;
+  if (respuesta === "confirma" && prop.otraFecha) return { hecho: null, citacion: null };
   if (respuesta === "confirma") {
     const r = await confirmarPropuesta(procesoId, prop, actor);
-    if (r.ok) return "confirmada";
+    if (r.ok) return prop.clave === "consulta_cita" ? { hecho: "aceptada", citacion: { envio: r.envio, texto: r.texto } } : { hecho: "confirmada", citacion: null };
   }
   if (!prop.otraFecha) {
     await registrarEvento(procesoId, { tipo: "cita", detalle: { accion: "propuesta_otra_fecha", fecha: prop.fecha, hora: prop.hora } }, actor);
   }
-  return propuestaVencida(prop) ? "vencida" : "otra_fecha";
+  return { hecho: propuestaVencida(prop) ? "vencida" : "otra_fecha", citacion: null };
 }
 
 /**

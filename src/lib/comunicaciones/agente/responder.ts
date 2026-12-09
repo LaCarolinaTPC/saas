@@ -3,7 +3,7 @@
  * webhook de WhatsApp con after(), ya respondido el 200 a Meta, así que nada
  * de esto bloquea ni hace reintentar el webhook.
  */
-import { examenDeConversacion, citaDeConversacion, reprogramarPorAsistente } from "@/lib/seleccion/agenda-servidor";
+import { examenDeConversacion, citaDeConversacion, enviarCitacionPendiente, reprogramarPorAsistente } from "@/lib/seleccion/agenda-servidor";
 import { ACTOR_AGENTE } from "@/lib/contratacion/servidor";
 import { trasladoSinResponder } from "@/lib/seleccion/preseleccion";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -12,6 +12,7 @@ import { registrarSaliente } from "../registro";
 import { getAgenteConClaves, mensajesALeer, modeloSolicitado, type AgenteConfig } from "./config";
 import {
   MOTIVO_TRANSFERENCIA,
+  notaRetomar,
   notaRevision,
   construirHistorial,
   construirSistema,
@@ -336,12 +337,15 @@ export async function avisarResultadoRevision(procesoId: string): Promise<void> 
  * conversación no la tiene un humano. Espera unos segundos y solo sigue si
  * ese mensaje sigue siendo el último: así una ráfaga de mensajes recibe una
  * sola respuesta (la del último) y no se pisa con alguien que contestó a mano.
- * Sin espera cuando lo pide una persona (al devolverle el chat a la IA).
+ * Sin espera cuando lo pide una persona (al devolverle el chat a la IA). Con
+ * `retomar`, además, `mensajeId` puede ser un mensaje nuestro: la IA sigue la
+ * conversación por su cuenta y no vuelve a pasar el chat por una frase («hablar
+ * con un asesor») que el equipo ya vio.
  */
 export async function responderConAgente(
   conversacionId: string,
   mensajeId: string,
-  opciones: { esperar?: boolean } = {}
+  opciones: { esperar?: boolean; retomar?: boolean } = {}
 ): Promise<void> {
   const { config, claves } = await getAgenteConClaves();
   if (!config.activo) return;
@@ -404,7 +408,8 @@ export async function responderConAgente(
 
   const historial = await historialConLecturas(conversacionId, mensajesALeer(config));
 
-  if (pideHumano(textoReciente(historial), parsearFrases(config.frasesTransferencia))) {
+  const contactoEspera = historial[historial.length - 1]?.direccion === "entrante";
+  if (!opciones.retomar && pideHumano(textoReciente(historial), parsearFrases(config.frasesTransferencia))) {
     await transferir(conversacionId, contacto.telefono, "solicitud", config.mensajeTransferencia);
     await registrarEjecucion({ conversacionId, config, resultado: "transferido", error: "La persona pidió hablar con alguien." });
     return;
@@ -412,6 +417,12 @@ export async function responderConAgente(
 
   const turnos = construirHistorial(historial);
   if (turnos.length === 0) return;
+  if (opciones.retomar) {
+    const nota = notaRetomar(contactoEspera);
+    const fin = turnos[turnos.length - 1];
+    if (fin.role === "user") fin.content += `\n\n${nota}`;
+    else turnos.push({ role: "user", content: nota });
+  }
 
   // Archivos de toda la conversación (no solo de la memoria del agente), para
   // que sepa qué documentos ya llegaron aunque el chat sea largo.
@@ -528,11 +539,14 @@ export async function responderConAgente(
     const base = { conversacionId, config, modeloUsado: r.modeloUsado, tokensEntrada: r.tokensEntrada, tokensSalida: r.tokensSalida, costoUsd: r.costoUsd, duracionMs };
 
     // Entrega 2: la persona eligió otro día y el asistente movió la cita con la marca.
+    // 4-dic-2026: si con la marca aceptó la fecha preguntada, la citación sale después de esta respuesta.
+    let citacionDe: string | null = null;
     if (decision.reprogramar && cita && !motivo) {
       const { data: conv } = await createAdminClient().from("wa_conversaciones").select("proceso_id").eq("id", conversacionId).maybeSingle();
-      const movida = conv?.proceso_id
+      const movida: { ok: boolean; citacionPendiente?: boolean } = conv?.proceso_id
         ? await reprogramarPorAsistente(conv.proceso_id as string, decision.reprogramar, ACTOR_AGENTE).catch(() => ({ ok: false as const }))
         : { ok: false as const };
+      if (movida.ok && movida.citacionPendiente) citacionDe = conv!.proceso_id as string;
       if (!movida.ok) {
         // No se pudo mover (el día ya no sirve o cambió algo): no se le confirma una fecha falsa.
         texto = "Déjame confirmar ese día con Gestión Humana y te escribimos enseguida para dejar lista tu nueva cita.";
@@ -540,6 +554,13 @@ export async function responderConAgente(
       }
     }
 
+    if (motivo && opciones.retomar && !contactoEspera) {
+      // Nadie preguntó nada: no se le manda otra despedida, solo queda para una persona.
+      await pausarAgente(conversacionId, "agente", true);
+      await registrarEjecucion({ ...base, resultado: "transferido", error: motivo === "marca" ? undefined : MOTIVO_TRANSFERENCIA[motivo] });
+      await terminar();
+      return;
+    }
     if (motivo) {
       // El modelo ya escribió su propia despedida; si no, va la configurada.
       await transferir(conversacionId, contacto.telefono, "agente", texto || config.mensajeTransferencia);
@@ -548,15 +569,35 @@ export async function responderConAgente(
       return;
     }
 
-    // Si alguien contestó a mano mientras el modelo pensaba, el agente se calla.
+    // Si lo pausaron o alguien contestó a mano mientras el modelo pensaba, el agente se calla en
+    // este mensaje. Desde el 5-dic-2026 escribir no lo pausa, así que la respuesta a mano se busca
+    // en el historial (firmada con el correo de la persona); el siguiente mensaje sí lo atiende.
     const despues = await estado();
-    if (!despues || despues.agente_pausado) {
+    const { data: este } = await db.from("wa_mensajes").select("timestamp").eq("id", mensajeId).maybeSingle();
+    const { count: aMano } = este?.timestamp
+      ? await db
+          .from("wa_mensajes")
+          .select("id", { count: "exact", head: true })
+          .eq("conversacion_id", conversacionId)
+          .eq("direccion", "saliente")
+          .eq("generado_por_ia", false)
+          .like("enviado_por", "%@%")
+          .gt("timestamp", este.timestamp as string)
+      : { count: 0 };
+    // Al retomar por su cuenta: si la persona escribió mientras tanto, la contesta el webhook.
+    let yaEscribio = false;
+    if (opciones.retomar) {
+      const { data: fin } = await db.from("wa_mensajes").select("id").eq("conversacion_id", conversacionId).order("timestamp", { ascending: false }).limit(1).maybeSingle();
+      yaEscribio = fin?.id !== mensajeId;
+    }
+    if (!despues || despues.agente_pausado || aMano || yaEscribio) {
       await terminar();
       return;
     }
 
     const ok = await enviarComoAgente(conversacionId, contacto.telefono, texto, decision.botones);
     marcarEnviada(ok ? texto : null);
+    if (citacionDe) await enviarCitacionPendiente(citacionDe, ACTOR_AGENTE).catch((e) => console.error("agente whatsapp (citación):", e));
     await registrarEjecucion({ ...base, resultado: ok ? "respondido" : "error", error: ok ? undefined : "WhatsApp rechazó el envío." });
     await terminar();
   } catch (e) {

@@ -2,14 +2,15 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, CircleAlert, CircleCheck, CircleX, HandCoins, Plus, Search, X } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { CircleAlert, CircleCheck, CircleX, Plus, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Paginador, usePaginacion } from "@/components/shared/paginacion";
 import { formatDateBogota } from "@/lib/utils";
 import { PROCESO_ESTADOS } from "@/lib/contratacion/constants";
-import { ESTADOS_REFERIDO, esRegistroTardio, estadoReferido, resumenValidacion } from "@/lib/padrino/reglas";
+import { totalesEsquema, LETRAS_ESQUEMA } from "@/lib/padrino/politica";
+import { ESTADOS_REFERIDO, SEMAFORO_LABEL, esRegistroTardio, estadoReferido, resumenValidacion } from "@/lib/padrino/reglas";
 import type { ParametrosPolitica } from "@/lib/padrino/politica";
 import {
   buscarPadrinos, buscarProcesos, prerregistrarReferido, registrarReferido, type PadrinoOpcion, type ProcesoOpcion,
@@ -23,6 +24,8 @@ import { colores } from "@/lib/tema-color";
 
 
 type Fila = ReferidoFila & { proceso: ProcesoResumen | null };
+
+const COP = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 
 export function EstadoBadge({ estado }: { estado: string }) {
   const e = estadoReferido(estado);
@@ -38,13 +41,14 @@ export function SemaforoResumen({ validacion }: { validacion: Fila["validacion"]
   return (
     <span className="inline-flex items-center gap-2 text-xs tabular-nums">
       <span className="inline-flex items-center gap-0.5 text-emerald-600" title="Cumple"><CircleCheck className="h-3.5 w-3.5" />{r.cumple}</span>
-      <span className="inline-flex items-center gap-0.5 text-amber-600" title="Requiere revisión"><CircleAlert className="h-3.5 w-3.5" />{r.revisar}</span>
+      <span className="inline-flex items-center gap-0.5 text-amber-600" title={SEMAFORO_LABEL.revisar}><CircleAlert className="h-3.5 w-3.5" />{r.revisar}</span>
       <span className="inline-flex items-center gap-0.5 text-red-600" title="No cumple"><CircleX className="h-3.5 w-3.5" />{r.noCumple}</span>
     </span>
   );
 }
 
 export function PlanPadrinoClient({
+  seccion,
   filas,
   error,
   filtros,
@@ -60,9 +64,12 @@ export function PlanPadrinoClient({
   procesoInicial,
   pendientes = [],
 }: {
+  /** «politica»: esquemas, versiones, borrador e histórico, sin la lista. */
+  seccion: "referidos" | "politica";
+  /** Los referidos de todos los estados: el estado se filtra aquí, para que los conteos no cambien al filtrar. */
   filas: Fila[];
   error: string | null;
-  filtros: { estado: string; q: string; anulados: boolean };
+  filtros: { q: string; anulados: boolean };
   puedeRegistrar: boolean;
   politica: { version: string; vigenteDesde: string | null; parametros: ParametrosPolitica } | null;
   /** Versión en borrador: se muestra aparte y no rige hasta publicarla. */
@@ -86,90 +93,110 @@ export function PlanPadrinoClient({
   // Proceso con el que se abre el registro: el del enlace o el apadrinado elegido en la lista.
   const [procesoElegido, setProcesoElegido] = useState<ProcesoOpcion | null>(procesoInicial);
   const [q, setQ] = useState(filtros.q);
-  const pag = usePaginacion(filas, { reiniciar: `${filtros.estado}|${filtros.q}|${filtros.anulados}` });
+  const estado = useSearchParams().get("estado") ?? "todos";
+  const visibles = estado === "todos" ? filas : filas.filter((f) => f.estado === estado);
+  const pag = usePaginacion(visibles, { reiniciar: `${estado}|${filtros.q}|${filtros.anulados}` });
   const ancla = useRef<HTMLDivElement>(null);
 
-  function aplicar(cambio: Partial<typeof filtros>) {
-    const f = { ...filtros, ...cambio };
+  function direccion(f: typeof filtros & { estado: string }) {
     const p = new URLSearchParams();
     if (f.estado !== "todos") p.set("estado", f.estado);
     if (f.q) p.set("q", f.q);
     if (f.anulados) p.set("anulados", "1");
-    router.push(`${pathname}${p.size ? `?${p}` : ""}`);
+    return `${pathname}${p.size ? `?${p}` : ""}`;
   }
+  const aplicar = (cambio: Partial<typeof filtros>) => router.push(direccion({ ...filtros, estado, ...cambio }));
+  // El estado se filtra sin volver al servidor: solo cambia la dirección.
+  const elegirEstado = (e: string) => window.history.pushState(null, "", direccion({ ...filtros, estado: e }));
 
   const conteo = new Map<string, number>();
-  for (const f of filas) if (!f.anulado_at) conteo.set(f.estado, (conteo.get(f.estado) ?? 0) + 1);
+  for (const f of filas) conteo.set(f.estado, (conteo.get(f.estado) ?? 0) + 1);
+
+  if (seccion === "politica") {
+    return (
+      <div className="space-y-5 px-4 py-5 sm:px-6">
+        {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
+        {politica && (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <TarjetasEsquemas parametros={politica.parametros} />
+            <p className="text-xs text-gray-400 sm:col-span-2 lg:col-span-3">
+              Política {politica.version}
+              {politica.vigenteDesde ? `, vigente desde ${formatDateBogota(politica.vigenteDesde)}` : ""}. Montos brutos; el mes de permanencia se cuenta como mes calendario desde la fecha de ingreso.
+            </p>
+          </div>
+        )}
+
+        {borrador && (
+          <PoliticaBorrador
+            borrador={borrador}
+            vigente={politica ? { version: politica.version, vigenteDesde: politica.vigenteDesde, parametros: politica.parametros } : null}
+            referidos={filas.filter((f) => !f.anulado_at)}
+            hoy={hoy}
+            puedeSimular={puedeSimular}
+            puedePublicar={puedePublicar}
+            catalogos={catalogos}
+          />
+        )}
+        {versiones.length > 0 && <VersionesPolitica versiones={versiones} hoy={hoy} puedeCrear={puedePublicar} />}
+        {historico && <HistoricoPagos resumen={historico} />}
+      </div>
+    );
+  }
 
   return (
-    <div className="mx-auto max-w-[1400px] space-y-5 px-4 py-5 sm:px-6">
-      {politica && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <TarjetasEsquemas parametros={politica.parametros} />
-          <p className="text-xs text-gray-400 sm:col-span-2 lg:col-span-3">
-            Política {politica.version}
-            {politica.vigenteDesde ? `, vigente desde ${formatDateBogota(politica.vigenteDesde)}` : ""}. Montos brutos; el mes de permanencia se cuenta como mes calendario desde la fecha de ingreso.
-          </p>
-        </div>
-      )}
-
-      {borrador && (
-        <PoliticaBorrador
-          borrador={borrador}
-          vigente={politica ? { version: politica.version, vigenteDesde: politica.vigenteDesde, parametros: politica.parametros } : null}
-          referidos={filas.filter((f) => !f.anulado_at)}
-          hoy={hoy}
-          puedeSimular={puedeSimular}
-          puedePublicar={puedePublicar}
-          catalogos={catalogos}
-        />
-      )}
-      {versiones.length > 0 && <VersionesPolitica versiones={versiones} hoy={hoy} puedeCrear={puedePublicar} />}
-      {historico && <HistoricoPagos resumen={historico} />}
-
-      <div className="flex flex-wrap items-end gap-3">
+    <div className="space-y-4 px-4 py-5 sm:px-6">
+      <div className="flex flex-wrap items-center gap-3">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             aplicar({ q: q.trim() });
           }}
-          className="relative"
+          className="relative w-full sm:w-96"
         >
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cédula o nombre del referido o del padrino" className={`${inputCls} w-full pl-8 sm:w-96`} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cédula o nombre del referido o del padrino" className={`${inputCls} w-full pl-8 pr-8`} />
+          {(q || filtros.q) && (
+            <button
+              type="button"
+              onClick={() => {
+                setQ("");
+                if (filtros.q) aplicar({ q: "" });
+              }}
+              aria-label="Borrar la búsqueda"
+              className="absolute right-2 top-2.5 text-gray-400 hover:text-gray-600"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </form>
-        <select value={filtros.estado} onChange={(e) => aplicar({ estado: e.target.value })} className={inputCls}>
-          <option value="todos">Todos los estados</option>
-          {ESTADOS_REFERIDO.map((e) => (
-            <option key={e.value} value={e.value}>
-              {e.label}
-              {conteo.get(e.value) ? ` (${conteo.get(e.value)})` : ""}
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Filtrar por estado">
+          {[{ value: "todos", label: "Todos", n: filas.length }, ...ESTADOS_REFERIDO.map((e) => ({ value: e.value as string, label: e.label as string, n: conteo.get(e.value) ?? 0 }))]
+            .filter((e) => e.value === "todos" || e.n > 0 || e.value === estado)
+            .map((e) => (
+              <button
+                key={e.value}
+                type="button"
+                onClick={() => elegirEstado(e.value)}
+                aria-pressed={estado === e.value}
+                className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-medium ${
+                  estado === e.value ? "border-[#4F46E5] bg-[#EEF2FF] text-[#4338CA]" : "border-[#E2E8F0] bg-white text-gray-600 hover:border-[#4F46E5] hover:text-[#4F46E5]"
+                }`}
+              >
+                {e.label} <span className="tabular-nums opacity-70">{e.n}</span>
+              </button>
+            ))}
+        </div>
         <label className="flex h-9 items-center gap-2 text-xs text-gray-600">
           <input type="checkbox" checked={filtros.anulados} onChange={(e) => aplicar({ anulados: e.target.checked })} className="h-4 w-4 accent-[#4F46E5]" />
           Incluir anulados
         </label>
-        <Link
-          href="/candidatos/plan-padrino/tablero"
-          className="ml-auto inline-flex h-9 items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm font-medium text-gray-700 hover:border-[#4F46E5] hover:text-[#4F46E5]"
-        >
-          <BarChart3 className="h-4 w-4" /> Tablero
-        </Link>
-        <Link
-          href="/candidatos/plan-padrino/hitos"
-          className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm font-medium text-gray-700 hover:border-[#4F46E5] hover:text-[#4F46E5]"
-        >
-          <HandCoins className="h-4 w-4" /> Hitos y pagos
-        </Link>
         {puedeRegistrar && (
           <Button
             onClick={() => {
               setProcesoElegido(null);
               setRegistrando(true);
             }}
-            className="bg-[#4F46E5] text-white hover:bg-[#4338CA]"
+            className="ml-auto bg-[#4F46E5] text-white hover:bg-[#4338CA]"
           >
             <Plus className="h-4 w-4" /> Registrar referido
           </Button>
@@ -178,90 +205,87 @@ export function PlanPadrinoClient({
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
 
-      {pendientes.length > 0 && (
-        <section className="overflow-hidden rounded-xl border border-[#FBCFE8] bg-white">
-          <div className="border-b border-[#FCE7F3] bg-[#FDF2F8] px-4 py-3">
-            <h2 className="text-sm font-semibold text-[#9D174D]">Apadrinados sin padrino ({pendientes.length})</h2>
-            <p className="mt-0.5 text-xs text-[#9D174D]/80">
-              Candidatos que dijeron venir recomendados por alguien de la empresa. Asígneles el padrino para registrarlos en el plan: como fecha de registro cuenta el día en que lo dijeron.
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[#F1F5F9] text-left text-xs font-medium uppercase tracking-wider text-gray-500">
-                  <th className="px-4 py-2">Candidato</th>
-                  <th className="px-4 py-2">Dijo que lo recomendó</th>
-                  <th className="px-4 py-2">Lo dijo el</th>
-                  <th className="px-4 py-2">Proceso</th>
-                  <th className="px-4 py-2" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F1F5F9]">
+      <div className={`grid items-start gap-5 ${pendientes.length ? "min-[1800px]:grid-cols-[minmax(0,1fr)_360px]" : ""}`}>
+          {pendientes.length > 0 && (
+            <section className="overflow-hidden rounded-xl border border-[#FBCFE8] bg-white min-[1800px]:order-last">
+              <div className="border-b border-[#FCE7F3] bg-[#FDF2F8] px-4 py-3">
+                <h2 className="text-sm font-semibold text-[#9D174D]">Apadrinados sin padrino ({pendientes.length})</h2>
+                <p className="mt-0.5 text-xs text-[#9D174D]/80">
+                  Dijeron venir recomendados por alguien de la empresa. Asígneles el padrino: como fecha de registro cuenta el día en que lo dijeron.
+                </p>
+              </div>
+              <ul className="max-h-72 divide-y divide-[#F1F5F9] overflow-y-auto min-[1800px]:max-h-[calc(100vh-14rem)]">
                 {pendientes.map((p) => (
-                  <tr key={p.procesoId} className="hover:bg-[#F8FAFC]">
-                    <td className="px-4 py-2">
-                      <div className="font-medium text-gray-900">{p.nombre || "—"}</div>
-                      <div className="text-xs text-gray-400">{p.cedula}</div>
-                    </td>
-                    <td className="px-4 py-2 text-gray-700">{p.recomendadoPor ?? <span className="text-gray-400">No dijo el nombre</span>}</td>
-                    <td className="whitespace-nowrap px-4 py-2 text-gray-600">{p.recomendadoEl ? formatDateBogota(p.recomendadoEl) : "—"}</td>
-                    <td className="whitespace-nowrap px-4 py-2 text-xs text-gray-600">{PROCESO_ESTADOS.find((e) => e.value === p.estado)?.label ?? p.estado}</td>
-                    <td className="px-4 py-2 text-right">
-                      {puedeRegistrar && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setProcesoElegido({ id: p.procesoId, cedula: p.cedula, nombre: p.nombre, estado: p.estado, fecha_creacion: p.fechaCreacion, vacante: null });
-                            setRegistrando(true);
-                          }}
-                          className="inline-flex h-8 items-center rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs font-medium text-gray-700 hover:border-[#4F46E5] hover:text-[#4F46E5]"
-                        >
-                          Asignar padrino
-                        </button>
-                      )}
-                    </td>
-                  </tr>
+                  <li key={p.procesoId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-medium text-gray-900">{p.nombre || "—"}</p>
+                      <p className="text-xs text-gray-500">
+                        {p.cedula} · {PROCESO_ESTADOS.find((e) => e.value === p.estado)?.label ?? p.estado}
+                      </p>
+                      <p className="text-xs text-gray-600">
+                        {p.recomendadoPor ? <>Lo recomendó <span className="font-medium">{p.recomendadoPor}</span></> : "No dijo quién lo recomendó"}
+                        {p.recomendadoEl ? ` · ${formatDateBogota(p.recomendadoEl)}` : ""}
+                      </p>
+                    </div>
+                    {puedeRegistrar && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProcesoElegido({ id: p.procesoId, cedula: p.cedula, nombre: p.nombre, estado: p.estado, fecha_creacion: p.fechaCreacion, vacante: null });
+                          setRegistrando(true);
+                        }}
+                        className="inline-flex h-8 items-center rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs font-medium text-gray-700 hover:border-[#4F46E5] hover:text-[#4F46E5]"
+                      >
+                        Asignar padrino
+                      </button>
+                    )}
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-
-      <section ref={ancla} className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white">
+              </ul>
+            </section>
+          )}
+        <div className="min-w-0 space-y-2">
+      <section ref={ancla} className="min-w-0 overflow-hidden rounded-xl border border-[#E2E8F0] bg-white">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-[#F1F5F9] text-left text-xs font-medium uppercase tracking-wider text-gray-500">
-                <th className="px-4 py-3">Referido</th>
-                <th className="px-4 py-3">Padrino</th>
-                <th className="px-4 py-3">Proceso</th>
-                <th className="px-4 py-3">Esquema</th>
-                <th className="px-4 py-3">Requisitos</th>
-                <th className="px-4 py-3">Estado</th>
-                <th className="px-4 py-3">Ingreso</th>
-                <th className="px-4 py-3">Registro</th>
+                <th className="px-3 py-3">Referido</th>
+                <th className="px-3 py-3">Padrino</th>
+                <th className="px-3 py-3">Proceso</th>
+                <th className="px-3 py-3">Esquema</th>
+                <th className="px-3 py-3">Requisitos</th>
+                <th className="px-3 py-3">Estado</th>
+                <th className="px-3 py-3">Ingreso</th>
+                <th className="px-3 py-3">Registro</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F1F5F9]">
               {pag.filas.map((f) => {
                 const proc = PROCESO_ESTADOS.find((e) => e.value === f.proceso?.estado);
                 return (
-                  <tr key={f.id} className={`hover:bg-[#F8FAFC] ${f.anulado_at ? "opacity-60" : ""}`}>
-                    <td className="px-4 py-3">
+                  <tr
+                    key={f.id}
+                    // Toda la fila abre la ficha (salvo si se está seleccionando texto); el nombre sigue siendo el enlace.
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest("a, button") || window.getSelection()?.toString()) return;
+                      router.push(`/candidatos/plan-padrino/${f.id}`);
+                    }}
+                    className={`cursor-pointer hover:bg-[#F8FAFC] ${f.anulado_at ? "opacity-60" : ""}`}
+                  >
+                    <td className="px-3 py-3">
                       <Link href={`/candidatos/plan-padrino/${f.id}`} className="font-medium text-gray-900 hover:text-[#4F46E5]">
                         {f.nombre_referido ?? "—"}
                       </Link>
                       <div className="text-xs text-gray-400">{f.cedula_referido}</div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3">
                       <div className="text-gray-700">{f.nombre_padrino ?? "—"}</div>
                       <div className="text-xs text-gray-400">
                         {f.cedula_padrino} · {f.padrino_tipo === "conductor" ? "Conductor" : "Empleado"}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-xs text-gray-600">
+                    <td className="px-3 py-3 text-xs text-gray-600">
                       {proc ? (
                         <span className="inline-flex rounded-full px-2 py-0.5 font-medium" style={colores({ backgroundColor: proc.bg, color: proc.color })}>
                           {proc.label}
@@ -276,19 +300,19 @@ export function PlanPadrinoClient({
                       {f.proceso?.vacante && <div className="mt-0.5 text-gray-400">{f.proceso.vacante}</div>}
                       {esRegistroTardio(f.validacion) && <div className="mt-0.5 text-[11px] text-red-600">Registro tardío</div>}
                     </td>
-                    <td className="px-4 py-3 text-gray-700">
+                    <td className="px-3 py-3 text-gray-700">
                       {f.esquema}
                       {f.tipo_ingreso === "reintegro" && <span className="ml-1 text-[11px] text-gray-400">reintegro</span>}
                       {f.sin_bonificacion_motivo && <div className="text-[11px] text-red-600" title={f.sin_bonificacion_motivo}>Sin bonificación</div>}
                       {f.certificado_ruta && !f.certificado_validado_at && <div className="text-[11px] text-amber-600">Certificado por validar</div>}
                     </td>
-                    <td className="px-4 py-3"><SemaforoResumen validacion={f.validacion} /></td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3"><SemaforoResumen validacion={f.validacion} /></td>
+                    <td className="px-3 py-3">
                       <EstadoBadge estado={f.estado} />
                       {f.anulado_at && <div className="mt-0.5 text-[11px] text-red-600">Anulado</div>}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-xs text-gray-600">{f.fecha_ingreso ? formatDateBogota(f.fecha_ingreso) : "—"}</td>
-                    <td className="px-4 py-3 text-xs text-gray-500">
+                    <td className="whitespace-nowrap px-3 py-3 text-xs text-gray-600">{f.fecha_ingreso ? formatDateBogota(f.fecha_ingreso) : "—"}</td>
+                    <td className="px-3 py-3 text-xs text-gray-500">
                       <div className="whitespace-nowrap">{formatDateBogota(f.created_at)}</div>
                       <div className="truncate" title={f.created_by_email ?? ""}>{f.created_by_email ?? ""}</div>
                     </td>
@@ -298,14 +322,23 @@ export function PlanPadrinoClient({
             </tbody>
           </table>
         </div>
-        {filas.length === 0 ? (
+        {visibles.length === 0 ? (
           <p className="py-12 text-center text-sm text-gray-400">
-            {filtros.q || filtros.estado !== "todos" ? "Ningún referido con estos filtros." : "Todavía no hay referidos registrados."}
+            {filtros.q || estado !== "todos" ? "Ningún referido con estos filtros." : "Todavía no hay referidos registrados."}
           </p>
         ) : (
           <Paginador p={pag} unidad="referidos" ancla={ancla} />
         )}
       </section>
+          {politica && (
+            <p className="text-xs text-gray-500">
+              Política {politica.version}: {LETRAS_ESQUEMA.filter((k) => politica.parametros.esquemas[k]).map((k) => `${k} ${politica.parametros.esquemas[k]!.nombre.toLowerCase()} ${COP.format(totalesEsquema(politica.parametros.esquemas[k]).total)}`).join(" · ")}.
+              {borrador && ` Hay un borrador (${borrador.version}) que aún no rige.`}{" "}
+              <Link href="/candidatos/plan-padrino?seccion=politica" className="font-medium text-[#4F46E5] hover:underline">Ver la política</Link>
+            </p>
+          )}
+        </div>
+      </div>
 
       {registrando && (
         <RegistroDialog

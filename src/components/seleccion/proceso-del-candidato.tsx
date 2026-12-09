@@ -51,7 +51,7 @@ export function ProcesoDelCandidato({ proceso, otros, puedeEditar }: { proceso: 
           )}
           {est && (
             <span className="rounded-full px-2.5 py-0.5 text-xs font-medium" style={colores({ backgroundColor: est.bg, color: est.color })}>
-              {est.label}
+              Etapa: {est.label}
               {proceso.estado === "cierre" && proceso.causa_no_contrato ? ` · ${proceso.causa_no_contrato}` : ""}
             </span>
           )}

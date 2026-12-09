@@ -14,6 +14,18 @@
 import { NAV_TREE } from "@/lib/constants";
 import { MODULOS, accionesDe, claveFuncion, claveModulo, type ModuloDef } from "./catalogo";
 import { destinoDeRuta, permisosEfectivos, type PermisosEfectivos } from "./motor";
+import { coincideTexto } from "@/lib/tabla/filtros";
+
+/**
+ * ¿Lo buscado está en alguno de los campos? Cada palabra por separado y sin
+ * tildes: «ausentismo editar» encuentra «Ausentismo · Crear y editar».
+ * El filtro va PRIMERO (el 5-dic-2026 las búsquedas de esta pantalla lo pasaban
+ * al revés y no encontraban nada).
+ */
+export function coincideBusqueda(filtro: string, ...campos: (string | null | undefined)[]): boolean {
+  const palabras = filtro.trim().split(/\s+/).filter(Boolean);
+  return palabras.every((p) => coincideTexto(p, ...campos));
+}
 
 export interface AccionNodo {
   clave: string;
@@ -27,6 +39,8 @@ export interface FuncionNodo {
   sensible: boolean;
   soloSuper: boolean;
   acciones: AccionNodo[];
+  /** Opciones del menú que abre esta función (con su nombre en el menú). */
+  pantallas: string[];
 }
 
 export interface ModuloNodo {
@@ -34,6 +48,8 @@ export interface ModuloNodo {
   etiqueta: string;
   acciones: AccionNodo[];
   funciones: FuncionNodo[];
+  /** Opciones del menú que abre el permiso del módulo, sin función propia. */
+  pantallas: string[];
 }
 
 export interface GrupoNodo {
@@ -56,8 +72,33 @@ function grupoDeModulo(): Map<string, { clave: string; etiqueta: string }> {
   return m;
 }
 
+/**
+ * Opciones del menú que abre cada módulo («operativo») o función
+ * («candidatos/seleccion_config»), con el nombre que tienen en el menú: así se
+ * encuentra un permiso buscando la pantalla («Novedades», «SIMIT», «Selección:
+ * mensajes…») aunque el permiso se llame distinto.
+ */
+function pantallasDelMenu(): Map<string, string[]> {
+  const m = new Map<string, string[]>();
+  for (const e of NAV_TREE) {
+    for (const h of e.kind === "link" ? [{ href: e.href, label: e.label }] : e.items) {
+      const d = destinoDeRuta(h.href);
+      if (!d) continue;
+      const k = d.funcion ? `${d.modulo}/${d.funcion}` : d.modulo;
+      m.set(k, [...(m.get(k) ?? []), h.label]);
+    }
+  }
+  return m;
+}
+
+/** Todo el texto por el que se puede encontrar un módulo: su nombre, sus acciones, sus funciones y sus pantallas. */
+export function textoDeModulo(m: ModuloNodo): string[] {
+  return [m.etiqueta, ...m.pantallas, ...m.acciones.map((a) => a.etiqueta), ...m.funciones.flatMap((f) => [f.etiqueta, ...f.pantallas])];
+}
+
 export function arbolDePermisos(modulos: ModuloDef[] = MODULOS): GrupoNodo[] {
   const grupos = grupoDeModulo();
+  const pantallas = pantallasDelMenu();
   const salida = new Map<string, GrupoNodo>();
   for (const m of modulos) {
     const g = m.soloDatos
@@ -68,11 +109,13 @@ export function arbolDePermisos(modulos: ModuloDef[] = MODULOS): GrupoNodo[] {
       clave: m.clave,
       etiqueta: m.etiqueta,
       acciones: accionesDe(m).map((a) => ({ clave: claveModulo(m.clave, a.clave), etiqueta: a.etiqueta, nivel: a.nivel })),
+      pantallas: pantallas.get(m.clave) ?? [],
       funciones: (m.funciones ?? []).map((f) => ({
         clave: f.clave,
         etiqueta: f.etiqueta,
         sensible: !!f.sensible,
         soloSuper: !!f.soloSuper,
+        pantallas: pantallas.get(`${m.clave}/${f.clave}`) ?? [],
         acciones: accionesDe(f).map((a) => ({ clave: claveFuncion(m.clave, f.clave, a.clave), etiqueta: a.etiqueta, nivel: a.nivel })),
       })),
     });

@@ -59,11 +59,14 @@ export interface DatosContratar {
   carpeta: readonly { item: string; estado: EstadoCarpeta }[];
   /** Visto bueno de la directora. */
   aprobada: boolean;
-  /** Con `contratar_exige_psicotecnica`: el último concepto de la prueba psicotécnica. */
+  /** Con `contratar_psicotecnica` en «exigir»: el último concepto de la prueba psicotécnica. */
   exigePsicotecnica: boolean;
   psicotecnica: "apto" | "no_apto" | null;
   /** De dónde salió (entrega 4): «Apto (IPS …, 2026-11-20)». */
   psicotecnicaDetalle?: string;
+  /** Con `contratar_entrevista` / `contratar_induccion` en «exigir» (5-dic-2026): si ya está registrada. Sin el dato no se exige. */
+  entrevista?: { hecha: boolean };
+  induccion?: { hecha: boolean };
   /**
    * Antecedentes resueltos (23-nov-2026): sin esto, un hallazgo en revisión o
    * que descarta, sin decidir, no frenaba la contratación. Sin el dato no se exige.
@@ -72,7 +75,7 @@ export interface DatosContratar {
 }
 
 export interface Condicion {
-  id: "antecedentes" | "examenes" | "rutas" | "carpeta" | "psicotecnica" | "aprobacion";
+  id: "antecedentes" | "examenes" | "rutas" | "carpeta" | "psicotecnica" | "entrevista" | "induccion" | "aprobacion";
   nombre: string;
   cumple: boolean;
   /** Lo que falta o el estado, en una frase. */
@@ -122,6 +125,12 @@ export function condicionesContratar(d: DatosContratar): { ok: boolean; condicio
           cumple: d.psicotecnica === "apto",
           detalle: d.psicotecnicaDetalle ?? (d.psicotecnica === "apto" ? "Apto" : d.psicotecnica === "no_apto" ? "No apto" : "Sin resultado registrado"),
         }]
+      : []),
+    ...(d.entrevista
+      ? [{ id: "entrevista" as const, nombre: "Entrevista registrada", cumple: d.entrevista.hecha, detalle: d.entrevista.hecha ? "Registrada" : "Sin registrar" }]
+      : []),
+    ...(d.induccion
+      ? [{ id: "induccion" as const, nombre: "Inducción registrada", cumple: d.induccion.hecha, detalle: d.induccion.hecha ? "Registrada" : "Sin registrar" }]
       : []),
     { id: "aprobacion", nombre: "Visto bueno de la directora", cumple: d.aprobada, detalle: d.aprobada ? "Aprobada" : "Pendiente" },
   ];

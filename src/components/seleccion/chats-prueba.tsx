@@ -67,6 +67,7 @@ export function ChatsPrueba({
   descripcion,
   profesor,
   laboratorios,
+  reconocimiento,
 }: {
   formulario?: AgenteFormulario;
   descripcion?: string;
@@ -74,6 +75,8 @@ export function ChatsPrueba({
   profesor?: ReactNode;
   /** La conversación con los laboratorios: también en el panel lateral. */
   laboratorios?: ReactNode;
+  /** El reconocimiento de ruta de prueba: también en el panel lateral. */
+  reconocimiento?: ReactNode;
 }) {
   const [chats, setChats] = useState<ChatAbierto[]>([]);
   const [activo, setActivo] = useState<number | null>(null);
@@ -418,6 +421,7 @@ export function ChatsPrueba({
                 onResumen={(r) => alResumen(c.id, r)}
                 profesor={c.id === activo ? profesor : undefined}
                 laboratorios={c.id === activo ? laboratorios : undefined}
+                reconocimiento={c.id === activo ? reconocimiento : undefined}
               />
             </div>
           ))}
@@ -675,7 +679,7 @@ function PendientesExternos({ items }: { items: () => ItemCronPrueba[] }) {
       if (!vivo || !r || "error" in r) return;
       for (const p of r.pendientes) {
         if (p.texto || p.adjuntos?.length) {
-          avisarPrueba({ procesoId: p.procesoId, texto: p.texto, clave: p.clave, adjuntos: p.adjuntos, etiqueta: `${(p.clave && ETIQUETA_MENSAJE[p.clave]) || "Mensaje de Gestivo"} (por la respuesta real)` });
+          avisarPrueba({ procesoId: p.procesoId, texto: p.texto, clave: p.clave, adjuntos: p.adjuntos, deRevision: true, etiqueta: `${(p.clave && ETIQUETA_MENSAJE[p.clave]) || "Mensaje de Gestivo"} (por la respuesta real)` });
         } else if (p.nota) {
           avisarPrueba({ procesoId: p.procesoId, nota: p.nota });
         }

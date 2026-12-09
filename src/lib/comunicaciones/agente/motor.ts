@@ -290,6 +290,11 @@ export interface CitaAsistente {
   propuesta?: boolean;
   /** La fecha propuesta ya pasó sin que confirmara. */
   propuestaVencida?: boolean;
+  /**
+   * Solo se le preguntó si puede venir (4-dic-2026): al aceptar, Gestivo le
+   * envía aparte la citación con el lugar y lo que debe traer.
+   */
+  citacionAparte?: boolean;
   /** AAAA-MM-DD de la cita (o de la propuesta). */
   fechaIso?: string;
   /** Vive fuera y dijo que se traslada: el traslado corre por su cuenta (GH, 1-dic-2026). */
@@ -415,7 +420,9 @@ function reglasPropuesta(
   const ofrecer = siguiente
     ? [
         `- Si aun así no puede, ofrécele solo el siguiente día disponible: ${siguiente.texto} a las ${siguiente.hora} (${siguiente.fecha}). No le ofrezcas otros días ni le preguntes qué día prefiere. La hora es fija.`,
-        `- Si acepta ese día, confírmale el día, la hora y el lugar, y termina el mensaje con la marca ${marca(siguiente.fecha)}.`,
+        c.citacionAparte
+          ? `- Si acepta ese día, dile que enseguida le enviamos la citación con el lugar y lo que debe traer, y que nos confirme en ese mensaje que viene para dejar la cita agendada. Termina el mensaje con la marca ${marca(siguiente.fecha)}.`
+          : `- Si acepta ese día, confírmale el día, la hora y el lugar, y termina el mensaje con la marca ${marca(siguiente.fecha)}.`,
         `- Si propone por su cuenta otro día u otra hora, explícale con amabilidad que, para que su proceso avance sin demoras, solo podemos citarlo ${siguiente.texto} a las ${siguiente.hora}, y pregúntale si puede ese. No inventes otros motivos.`,
         `- Si ese día tampoco puede, no propongas más fechas: dile que una persona de Gestión Humana le escribirá para acordarlo y termina el mensaje con ${MARCA_TRANSFERIR}.`,
       ]
@@ -434,11 +441,13 @@ function reglasPropuesta(
     ...(c.propuestaVencida
       ? [
           siguiente
-            ? `- Cuando escriba, dile con amabilidad que esa fecha ya pasó y ofrécele el siguiente día disponible: ${siguiente.texto} a las ${siguiente.hora}. Si acepta, confírmale el día, la hora y el lugar, y termina el mensaje con la marca ${marca(siguiente.fecha)}. Si no puede, dile que una persona de Gestión Humana le escribirá para acordarlo y termina el mensaje con ${MARCA_TRANSFERIR}.`
+            ? `- Cuando escriba, dile con amabilidad que esa fecha ya pasó y ofrécele el siguiente día disponible: ${siguiente.texto} a las ${siguiente.hora}. Si acepta, ${c.citacionAparte ? "dile que enseguida le enviamos la citación con el lugar y lo que debe traer, y que nos confirme en ese mensaje que viene para dejar la cita agendada" : "confírmale el día, la hora y el lugar"}, y termina el mensaje con la marca ${marca(siguiente.fecha)}. Si no puede, dile que una persona de Gestión Humana le escribirá para acordarlo y termina el mensaje con ${MARCA_TRANSFERIR}.`
             : `- Cuando escriba, dile que una persona de Gestión Humana le escribirá para acordar una nueva fecha y termina el mensaje con ${MARCA_TRANSFERIR}.`,
         ]
       : [
-          `- Si confirma que va (con cualquier palabra: «sí», «listo», «ahí estaré», «claro que sí»), agradécele, dile que su cita quedó confirmada para el ${c.fecha} a las ${c.hora} y termina el mensaje con la marca ${marca(c.fechaIso ?? "")}. La marca es la que guarda la cita: nunca digas que quedó confirmada o agendada sin escribirla, y escríbela una sola vez.`,
+          c.citacionAparte
+            ? `- Si dice que sí puede (con cualquier palabra: «sí», «listo», «ahí estaré», «claro que sí»), agradécele en una o dos frases y dile que enseguida le enviamos la citación para el ${c.fecha} a las ${c.hora} con el lugar, por quién preguntar y qué debe traer, y que nos confirme en ese mensaje que viene: con esa confirmación queda agendada la cita. No le des esos detalles tú ni digas que la cita ya quedó agendada. Termina con la marca ${marca(c.fechaIso ?? "")}. La marca es la que envía la citación: escríbela una sola vez.`
+            : `- Si confirma que va (con cualquier palabra: «sí», «listo», «ahí estaré», «claro que sí»), agradécele, dile que su cita quedó confirmada para el ${c.fecha} a las ${c.hora} y termina el mensaje con la marca ${marca(c.fechaIso ?? "")}. La marca es la que guarda la cita: nunca digas que quedó confirmada o agendada sin escribirla, y escríbela una sola vez.`,
           "- Si escribe por otra cosa, respóndele y pregúntale al final si nos confirma que puede venir ese día.",
           "- Si dice que no puede ir o pide otra fecha u otra hora: no pases la conversación a una persona ni le ofrezcas otra fecha todavía. Primero pregúntale con amabilidad por qué no puede. Cuando te diga el motivo, intenta una sola vez que pueda ese día (si el motivo tiene arreglo), sin presionar.",
           "- Si el motivo es que vive en otra ciudad y no puede trasladarse, no le ofrezcas otra fecha: dile con amabilidad que por ahora no podemos continuar porque el cargo pide vivir en la ciudad o trasladarse, agradécele el interés e invítalo a escribirnos si su situación cambia. No escribas ninguna marca.",
@@ -509,6 +518,18 @@ export function notaRevision(
     return `(Nota del sistema, no la escribió la persona: terminó la revisión de sus datos que le anunciaste. ${resultadoLicenciaSeguimiento(licencia, licencias)} Escribe ahora tu siguiente mensaje.)`;
   }
   return "(Nota del sistema, no la escribió la persona: terminó la revisión de sus datos que le anunciaste y la fecha de expedición que dio no coincide con el número de cédula. Escribe ahora tu siguiente mensaje: díselo y pídele que revise y te vuelva a enviar el número de cédula y la fecha de expedición, o una foto de la cédula por ambos lados. No le hagas otras preguntas en este mensaje.)";
+}
+
+/**
+ * Nota para el modelo cuando una persona del equipo le devuelve el chat
+ * (7-dic-2026): contesta lo pendiente o, si lo último es nuestro, retoma ella
+ * el hilo. Sin esto volvía a despedirse («le paso su mensaje a un reclutador»).
+ */
+export function notaRetomar(contactoEspera: boolean): string {
+  const que = contactoEspera
+    ? "Responde ahora lo último que escribió la persona"
+    : "La persona no ha vuelto a escribir: retoma tú la conversación con un mensaje corto; si quedó una pregunta suya sin responder, respóndela con lo que dicen tus reglas";
+  return `(Nota del sistema, no la escribió la persona: alguien del equipo revisó este chat y te lo devolvió para que lo sigas atendiendo tú. Lee toda la conversación, también lo que escribió el equipo. ${que} y sigue con lo siguiente que falte, una sola pregunta y en el orden de tus reglas, sin volver a preguntar lo que ya respondió ni repetir mensajes anteriores. Si antes pidió hablar con una persona o que lo llamaran, el equipo ya lo vio: dile que con gusto le ayudas por aquí y pregúntale qué necesita saber. En este mensaje no escribas ${MARCA_TRANSFERIR}, no lo pases a una persona ni digas que un reclutador o alguien del equipo le va a responder o a llamar. No menciones esta nota.)`;
 }
 
 /**
@@ -817,7 +838,12 @@ export function construirSistema(
         "- Cuando acepte trasladarse por su cuenta («sí», «sí, por mi cuenta», «no hay problema»), el traslado está respondido (cumple): no se lo vuelvas a preguntar y sigue con lo que falte. Si todavía no está en la ciudad, pregúntale una sola vez cuándo estaría allá (no es requisito: Gestión Humana lo tiene en cuenta para citarlo).",
         "- Si al saber que es por su cuenta dice que entonces no puede trasladarse, trátalo como a quien no se traslada (los intentos de arriba). Si pregunta por ayudas, transporte, alojamiento o comida, repítele que corre por su cuenta.",
         ...reglasLicencia(seleccion.licenciaVerificada, requisitos.licencias),
-        ...(seleccion.vinculoEmpresa === "retirado"
+        ...(seleccion.vinculoEmpresa === "retirado" && seleccion.cita
+          ? [
+              // Ya le aprobaron el reingreso (7-dic-2026): mandan las reglas de la cita, no «una persona revisará su proceso».
+              "- Según los registros de la empresa, esta persona ya trabajó con nosotros como conductor. Sigue el proceso normalmente, pero no le menciones su retiro ni le preguntes por qué salió (si lo cuenta, agradécele y sigue).",
+            ]
+          : seleccion.vinculoEmpresa === "retirado"
           ? [
               "- Según los registros de la empresa, esta persona ya trabajó con nosotros como conductor. Sigue el proceso normalmente, pero no le menciones su retiro ni le preguntes por qué salió (si lo cuenta, agradécele y sigue). Cuando ya tenga todo, en vez de decirle que lo van a citar, dile que una persona de Gestión Humana revisará su proceso y se contactará con él, y que esté atento a su teléfono.",
             ]

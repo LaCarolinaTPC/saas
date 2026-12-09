@@ -5,6 +5,7 @@ import { MODULE_HOME } from "@/lib/permissions-shared";
 import { PageHeader } from "@/components/layout/page-header";
 import { cedulaDelUsuario, hoyBogota } from "@/lib/padrino/datos";
 import { getTablero } from "@/lib/padrino/tablero-datos";
+import { NavPadrino } from "../nav-padrino";
 import { TableroClient } from "./tablero-client";
 
 export const dynamic = "force-dynamic";
@@ -29,13 +30,15 @@ export default async function TableroPage({ searchParams }: { searchParams: Prom
   );
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC]">
+    <div className="min-h-screen shrink-0 bg-[#F8FAFC]">
       <PageHeader
         titulo="Tablero del Plan Padrino"
         icono={BarChart3}
-        volver={{ href: "/candidatos/plan-padrino", label: "Plan Padrino" }}
+        volver={{ href: "/candidatos", label: "Candidatos" }}
         descripcion="Referidos, hitos y pagos; permanencia de los referidos frente a otras fuentes, y alertas antes de que venza un hito."
-      />
+      >
+        <NavPadrino activa="tablero" />
+      </PageHeader>
       <TableroClient datos={datos} error={error} filtros={filtros} hoy={hoy} />
     </div>
   );

@@ -6,7 +6,7 @@
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fechaRegistro, getPoliticaPorId, getPoliticas, hoyBogota, validar } from "./datos";
-import { bloqueantesNoCumplidos, hitosPorBeneficiario, politicaVigente, resumenDecision } from "./reglas";
+import { ESTADOS_DECISION, bloqueantesNoCumplidos, hitosPorBeneficiario, politicaVigente, resumenDecision } from "./reglas";
 import type { LetraEsquema } from "./politica";
 import { estadoReferidoPorHitos, evaluarHito, filaIncentivo, type HechosPermanencia } from "./hitos";
 
@@ -21,6 +21,46 @@ export async function bitacora(referidoId: string, accion: string, detalle: Reco
     usuario_email: actor.userEmail,
   });
   if (error) console.error("[padrino] no se pudo escribir la bitácora:", error.message);
+}
+
+/**
+ * Al abrir un referido que todavía se está decidiendo (Registrado o En
+ * validación), recalcula el tipo de ingreso y el esquema con los datos de hoy
+ * y, si cambiaron, los guarda con los requisitos al día y lo deja en la
+ * bitácora (7-dic-2026: un reintegro quedó guardado como «nuevo» y seguía así
+ * hasta que alguien pulsara «Revalidar»). Si nada cambió, no escribe. Nunca
+ * lanza: no debe impedir abrir la ficha.
+ */
+export async function ponerEsquemaAlDia(referidoId: string): Promise<void> {
+  try {
+    const admin = createAdminClient();
+    const { data: r } = await admin.from("padrino_referidos").select("*").eq("id", referidoId).maybeSingle();
+    if (!r || r.anulado_at || !ESTADOS_DECISION.includes(r.estado as string)) return;
+    const politica = await getPoliticaPorId(r.politica_id as string, admin);
+    const { validacion, esquema } = await validar((r.proceso_id as string | null) ?? null, r.cedula_padrino as string, admin, {
+      politica,
+      referidoId,
+      experienciaCertificada: r.certificado_validado_at ? Boolean(r.experiencia_certificada) : null,
+      registradoEl: fechaRegistro(r),
+      cedula: r.cedula_referido as string,
+      nombre: r.nombre_referido as string | null,
+    });
+    const antes = { esquema: r.esquema ?? null, tipo_ingreso: r.tipo_ingreso ?? null, meses_fuera: r.meses_fuera ?? null, sin_bonificacion_motivo: r.sin_bonificacion_motivo ?? null };
+    const despues = { esquema: esquema.esquema, tipo_ingreso: esquema.tipoIngreso, meses_fuera: esquema.mesesFuera, sin_bonificacion_motivo: esquema.sinBonificacion };
+    // Sin la migración de la v3 no existe tipo_ingreso: no hay con qué comparar.
+    if (!("tipo_ingreso" in r) || JSON.stringify(antes) === JSON.stringify(despues)) return;
+    const ahora = new Date().toISOString();
+    const { data: upd, error } = await admin
+      .from("padrino_referidos")
+      .update({ ...despues, validacion, validacion_at: ahora, updated_at: ahora })
+      .eq("id", referidoId)
+      .in("estado", ESTADOS_DECISION)
+      .select("id");
+    if (error || !upd?.length) return;
+    await bitacora(referidoId, "revalidacion", { automatico: true, motivo: esquema.dato, esquema_antes: antes, esquema_despues: despues, antes: r.validacion, despues: validacion, esquema: esquema.esquema, sin_bonificacion: esquema.sinBonificacion }, { userId: null, userEmail: "Sistema" });
+  } catch (e) {
+    console.error("[padrino] no se pudo poner al día el esquema:", e);
+  }
 }
 
 /** revalidatePath fuera de una petición de Next (baterías de prueba) lanza: aquí no debe impedir nada. */

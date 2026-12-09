@@ -4,6 +4,7 @@ import { canAccessSub, getCurrentPermissions, puedeAdministrarPoliticaPadrino, p
 import { MODULE_HOME } from "@/lib/permissions-shared";
 import { PageHeader } from "@/components/layout/page-header";
 import { catalogosPolitica, cedulaDelUsuario, getApadrinadosPendientes, getPoliticas, getResumenHistorico, getPoliticaVigente, getProcesoOpcion, hoyBogota, listarReferidos } from "@/lib/padrino/datos";
+import { NavPadrino } from "./nav-padrino";
 import { PlanPadrinoClient } from "./plan-padrino-client";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,9 @@ export default async function PlanPadrinoPage({
     redirect(perms.modules[0] ? (MODULE_HOME[perms.modules[0]] ?? "/login") : "/login");
   }
   const sp = await searchParams;
-  const filtros = { estado: sp.estado ?? "todos", q: sp.q ?? "", anulados: sp.anulados === "1" };
+  // La política (esquemas, versiones, borrador e histórico) va en su pestaña, no encima de la lista.
+  const enPolitica = sp.seccion === "politica";
+  const filtros = enPolitica ? { q: "", anulados: false } : { q: sp.q ?? "", anulados: sp.anulados === "1" };
   const puedeRegistrar = puedeEditarEn(perms, "candidatos.padrino_registro");
 
   const cedula = await cedulaDelUsuario(perms.userId, perms.userEmail);
@@ -31,25 +34,28 @@ export default async function PlanPadrinoPage({
     puedeRegistrar && sp.registrar ? getProcesoOpcion(sp.registrar) : Promise.resolve(null),
     getPoliticas(undefined, { borradores: true }).catch(() => []),
     // Candidatos que dijeron venir recomendados y esperan que se les asigne el padrino.
-    getApadrinadosPendientes().catch(() => []),
+    enPolitica ? Promise.resolve([]) : getApadrinadosPendientes().catch(() => []),
   ]);
   // Las listas del editor solo hacen falta a quien puede editar la política.
   const administraPolitica = puedeAdministrarPoliticaPadrino(perms);
-  const catalogos = administraPolitica ? await catalogosPolitica().catch(() => ({ areas: [], cargos: [] })) : { areas: [], cargos: [] };
+  const catalogos = enPolitica && administraPolitica ? await catalogosPolitica().catch(() => ({ areas: [], cargos: [] })) : { areas: [], cargos: [] };
   // El histórico de pagos tiene cédulas de personas: solo lo ve y lo carga quien administra la política.
-  const historico = administraPolitica ? await getResumenHistorico().catch(() => null) : null;
+  const historico = enPolitica && administraPolitica ? await getResumenHistorico().catch(() => null) : null;
   // La versión en borrador (p. ej. la v3) se muestra aparte, marcada como que aún no rige.
   const borrador = todas.filter((p) => p.estado === "borrador").at(-1) ?? null;
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC]">
+    <div className="min-h-screen shrink-0 bg-[#F8FAFC]">
       <PageHeader
         titulo="Plan Padrino"
         icono={HeartHandshake}
         volver={{ href: "/candidatos", label: "Candidatos" }}
         descripcion="Bonificación al colaborador operativo que refiere un conductor que permanece en la empresa."
-      />
+      >
+        <NavPadrino activa={enPolitica ? "politica" : "referidos"} />
+      </PageHeader>
       <PlanPadrinoClient
+        seccion={enPolitica ? "politica" : "referidos"}
         filas={lista.filas}
         error={lista.error}
         filtros={filtros}

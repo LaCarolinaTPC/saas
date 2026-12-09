@@ -127,7 +127,7 @@ export function VersionesPolitica({ versiones, hoy, puedeCrear }: { versiones: V
   }
 
   return (
-    <details className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+    <details open className="rounded-xl border border-[#E2E8F0] bg-white p-4">
       <summary className="cursor-pointer text-sm font-semibold text-gray-900">Versiones de la política ({versiones.length})</summary>
       <div className="mt-3 overflow-x-auto">
         <table className="w-full text-xs">

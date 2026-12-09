@@ -7,6 +7,8 @@
  * texto de cada mensaje se devuelve para mostrarlo en el chat de prueba.
  * Quien puede usar el chat de prueba puede probar al profesor sin tener su rol.
  */
+import { aprobarReingresoAlCitar, faltaParaCitar } from "@/lib/seleccion/servidor";
+import { reingresoPorAprobar } from "./vinculo-servidor";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentPermissions, puedeEditarEn, tienePermiso } from "@/lib/permissions";
 import { ACTOR_SISTEMA, actorUsuario, cambiarEstadoProceso } from "@/lib/contratacion/servidor";
@@ -24,12 +26,15 @@ import {
   marcarLlegada,
   marcarNoAsistio,
   pedirOtraFecha,
+  preguntaDeProceso,
+  proponerCita,
   propuestaPendiente,
   quitarDisponibilidad,
-  responderPropuesta,
+  responderPropuestaConCitacion,
   reprogramarCita,
   reprogramarCitasDelDia,
   vistaCitacion,
+  vistaPregunta,
   type ResultadoAgenda,
   type ResultadoDisponibilidad,
   type ResultadoReprogramarDia,
@@ -57,8 +62,19 @@ import {
   type ResultadoProfesor,
 } from "./profesor-servidor";
 import { atenderRespuestaExamenesPrueba } from "./respuestas-examenes-servidor";
-import type { MensajePrueba } from "./mensajes-prueba";
+import { recogerMensajesPrueba, type MensajePrueba } from "./mensajes-prueba";
 import { correrCronPrueba, type ItemCronPrueba, type ResultadoCronPrueba } from "./cron-prueba-servidor";
+import {
+  citarReconocimiento,
+  citarVariosReconocimiento,
+  finalizarReconocimiento,
+  llegadaReconocimiento,
+  noContinuaReconocimiento,
+  pantallaReconocimiento,
+  reabrirReconocimiento,
+  registrarRutas,
+  type PantallaReconocimiento,
+} from "./reconocimiento-servidor";
 import type { DatosClase, DatosConcepto, DatosDisponibilidad, DatosPrueba, DatosRuta, DatosRutasDia } from "@/components/seleccion/profesor-tipos";
 
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -92,6 +108,12 @@ export interface DatosParaCitarPrueba {
   vigente: Cita | null;
   excepciones: ExcepcionProfesor[];
   ajustes: AjustesAgenda;
+  puedePreguntar: boolean;
+  preguntada: { fecha: string; hora: string; otraFecha: boolean; envio: string | null; acepto: boolean } | null;
+  /** Lo que falta para citarlo por primera vez (fases, 4-dic-2026); vacío si se puede. */
+  faltan: string[];
+  /** Solo falta aprobar el reingreso: cuándo trabajó y por qué salió, para decidirlo al citar (7-dic-2026). */
+  reingreso: string | null;
 }
 
 export async function datosParaCitarPrueba(procesoId: string, ahora?: string | null): Promise<DatosParaCitarPrueba> {
@@ -100,30 +122,48 @@ export async function datosParaCitarPrueba(procesoId: string, ahora?: string | n
   const instante = ahora && !Number.isNaN(new Date(ahora).getTime()) ? new Date(ahora) : new Date();
   const vigente = (await citasDeProceso(procesoId)).find((c) => c.tipo === "prueba_manejo" && citaVigente(c)) ?? null;
   const propuesta = await citaPropuesta(instante, Boolean(vigente));
-  const [vista, excepciones, ajustes] = await Promise.all([
-    vistaCitacion(procesoId, propuesta, vigente ? "cita_reprogramada" : "citacion"),
+  const pregunta = await preguntaDeProceso(procesoId);
+  const [vista, excepciones, ajustes, faltan] = await Promise.all([
+    pregunta.puedePreguntar ? vistaPregunta(procesoId, propuesta) : vistaCitacion(procesoId, propuesta, vigente ? "cita_reprogramada" : "citacion"),
     leerDisponibilidad(new Date().toISOString().slice(0, 10), "2999-12-31"),
     leerAjustesAgenda(),
+    vigente ? Promise.resolve([] as string[]) : faltaParaCitar(procesoId),
   ]);
-  return { propuesta, vista, vigente, excepciones, ajustes };
+  const p = pregunta.pendiente;
+  return {
+    propuesta,
+    vista,
+    vigente,
+    excepciones,
+    ajustes,
+    puedePreguntar: pregunta.puedePreguntar,
+    preguntada: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha, envio: p.envio, acepto: p.acepto } : null,
+    faltan,
+    reingreso: await reingresoPorAprobar(procesoId, faltan),
+  };
 }
 
 export async function vistaCitacionPrueba(
   procesoId: string,
   cuando: { fecha: string; hora: string },
   reprogramar: boolean,
-  por: "aspirante" | "empresa" = "aspirante"
+  por: "aspirante" | "empresa" = "aspirante",
+  preguntar = false
 ): Promise<VistaCitacion | null> {
   await exigirPrueba(false);
   await exigirProcesoDePrueba(procesoId);
+  if (!reprogramar && preguntar) return vistaPregunta(procesoId, cuando);
   return vistaCitacion(procesoId, cuando, reprogramar ? claveReprogramacion(por) : "citacion");
 }
 
-export async function citarPrueba(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null): Promise<ResultadoAgenda> {
+export async function citarPrueba(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar = false, aprobarReingreso = false): Promise<ResultadoAgenda> {
   try {
     const actor = await exigirPrueba();
     await exigirProcesoDePrueba(procesoId);
-    return await citarProceso(procesoId, cuando, actor, { textoPropio: typeof textoPropio === "string" ? textoPropio : null });
+    const propio = typeof textoPropio === "string" ? textoPropio : null;
+    if (aprobarReingreso === true) await aprobarReingresoAlCitar(procesoId, actor);
+    if (preguntar) return await proponerCita(procesoId, cuando, actor, { automatica: false, textoPropio: propio });
+    return await citarProceso(procesoId, cuando, actor, { textoPropio: propio });
   } catch (e) {
     return mal(e);
   }
@@ -169,9 +209,11 @@ export async function citasPrueba(procesoId: string): Promise<{ citas: Cita[]; r
 
 /**
  * Lo que haría el webhook con la respuesta del aspirante a la cita («Sí, voy»,
- * «Necesito otra fecha»): confirma o marca que pide otra fecha.
+ * «Necesito otra fecha»): confirma o marca que pide otra fecha. Si dijo que sí
+ * a la pregunta antes de citar (4-dic-2026), devuelve la citación que le sale
+ * y `atendida` (el asistente no responde ese mensaje, como en el webhook).
  */
-export async function respuestaCitaPrueba(procesoId: string, texto: string): Promise<{ nota: string | null }> {
+export async function respuestaCitaPrueba(procesoId: string, texto: string): Promise<{ nota: string | null; atendida?: boolean; mensajes?: MensajePrueba[] }> {
   const actor = await exigirPrueba();
   await exigirProcesoDePrueba(procesoId);
   // La que sigue en pie más próxima: la prueba de manejo o la salida de reconocimiento de ruta.
@@ -180,8 +222,16 @@ export async function respuestaCitaPrueba(procesoId: string, texto: string): Pro
     .sort((x, y) => `${x.fecha} ${x.hora}`.localeCompare(`${y.fecha} ${y.hora}`))[0];
   if (!cita) {
     // Cita propuesta sin confirmar (1-dic-2026): lo mismo que el webhook.
-    const hecho = await responderPropuesta(procesoId, interpretarRespuestaCita(String(texto ?? "").slice(0, 500)), actor);
-    if (hecho === "confirmada") return { nota: "Gestivo: confirmó la cita propuesta: quedó guardada (confirmada) y el proceso pasó a «Citado»." };
+    const { resultado, mensajes } = await recogerMensajesPrueba(() => responderPropuestaConCitacion(procesoId, interpretarRespuestaCita(String(texto ?? "").slice(0, 500)), actor));
+    const { hecho } = resultado;
+    if (hecho === "aceptada") {
+      return {
+        nota: "Gestivo: dijo que puede venir: le salió la citación. La cita todavía no está guardada: se guarda (y pasa a «Citado») cuando confirme la citación. El asistente no responde este mensaje.",
+        atendida: mensajes.length > 0,
+        mensajes,
+      };
+    }
+    if (hecho === "confirmada") return { nota: "Gestivo: confirmó la citación: la cita quedó guardada (confirmada) y el proceso pasó a «Citado»." };
     if (hecho === "otra_fecha") return { nota: "Gestivo: no puede en la fecha propuesta (la cita sigue sin guardarse). El asistente le pregunta por qué y, si no puede, le ofrece solo el siguiente día hábil." };
     if (hecho === "vencida") return { nota: "Gestivo: la fecha propuesta ya pasó; el asistente le ofrece el siguiente día hábil." };
     if (hecho === "no_interesa") return { nota: "Gestivo: dijo que ya no le interesa; el chat pasaría a una persona para cerrar por desistimiento." };
@@ -218,19 +268,20 @@ export async function respuestaExamenesPrueba(procesoId: string, texto: string):
  * responde después, la cita se creaba pero el mensaje no llegaba al chat.
  * null si no tiene una cita automática en pie.
  */
-export async function citacionAutomaticaPrueba(procesoId: string): Promise<{ citaId: string; texto: string } | null> {
+export async function citacionAutomaticaPrueba(procesoId: string): Promise<{ citaId: string; texto: string; clave: string } | null> {
   await exigirPrueba(false);
   await exigirProcesoDePrueba(procesoId);
   // Desde el 1-dic-2026 Gestivo solo propone la cita: la citación sale sin cita guardada.
   const prop = await propuestaPendiente(procesoId);
   if (prop) {
-    const vista = await vistaCitacion(procesoId, { fecha: prop.fecha, hora: prop.hora }).catch(() => null);
-    return vista?.texto ? { citaId: `propuesta-${prop.at}`, texto: vista.texto } : null;
+    // Desde el 4-dic-2026, solo la pregunta de si puede venir (si se le preguntó así).
+    const vista = await vistaCitacion(procesoId, { fecha: prop.fecha, hora: prop.hora }, prop.clave).catch(() => null);
+    return vista?.texto ? { citaId: `propuesta-${prop.at}`, texto: vista.texto, clave: prop.clave } : null;
   }
   const cita = await citaVigenteDeProceso(procesoId);
   if (!cita || cita.creada_por !== ACTOR_SISTEMA.userEmail) return null;
   const vista = await vistaCitacion(procesoId, { fecha: cita.fecha, hora: cita.hora }).catch(() => null);
-  return vista?.texto ? { citaId: cita.id, texto: vista.texto } : null;
+  return vista?.texto ? { citaId: cita.id, texto: vista.texto, clave: "citacion" } : null;
 }
 
 /**
@@ -592,4 +643,76 @@ export async function pendientesChatPrueba(procesoIds: string[], desdeIso: strin
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo leer." };
   }
+}
+
+/* ── Reconocimiento de ruta en el chat de prueba (5-dic-2026) ─────────────────
+ * La pantalla del encargado (/reconocimiento), solo con candidatos del chat de
+ * prueba. Los mensajes que le saldrían al aspirante se devuelven en `mensajes`
+ * para mostrarlos en su chat.
+ */
+type ResultadoReconocimientoPrueba = { ok: boolean; error?: string; mensajes?: MensajePrueba[] };
+
+async function reconocimientoDePrueba(procesoId: string, accion: (actor: Awaited<ReturnType<typeof exigirPrueba>>) => Promise<{ ok: boolean; error?: string }>): Promise<ResultadoReconocimientoPrueba> {
+  try {
+    const actor = await exigirPrueba();
+    await exigirProcesoDePrueba(String(procesoId));
+    const { resultado, mensajes } = await recogerMensajesPrueba(() => accion(actor));
+    return resultado.ok ? { ok: true, mensajes } : { ok: false, error: resultado.error ?? "No se pudo completar." };
+  } catch (e) {
+    return mal(e);
+  }
+}
+
+export async function datosReconocimientoPrueba(): Promise<PantallaReconocimiento> {
+  await exigirPrueba(false);
+  const d = await pantallaReconocimiento({ incluirPrueba: true });
+  return { ...d, aspirantes: d.aspirantes.filter((a) => a.prueba) };
+}
+
+export async function rutasReconocimientoPrueba(procesoId: string, salidas: { ruta: string; resultado: "aprendida" | "repetir" }[], observacion: string): Promise<ResultadoReconocimientoPrueba> {
+  return reconocimientoDePrueba(procesoId, (actor) => registrarRutas(String(procesoId), { salidas, observacion }, actor));
+}
+
+export async function citarReconocimientoPrueba(procesoId: string, fecha: string, hora: string): Promise<ResultadoReconocimientoPrueba> {
+  return reconocimientoDePrueba(procesoId, (actor) => citarReconocimiento(String(procesoId), { fecha: String(fecha), hora: String(hora) }, actor));
+}
+
+export async function citarTodosReconocimientoPrueba(
+  procesoIds: string[],
+  fecha: string,
+  hora: string
+): Promise<ResultadoReconocimientoPrueba & { citados?: number; fallidos?: { procesoId: string; error: string }[] }> {
+  try {
+    const actor = await exigirPrueba();
+    const ids = Array.isArray(procesoIds) ? [...new Set(procesoIds.map(String))].slice(0, 100) : [];
+    if (!ids.length) return { ok: false, error: "No hay a quién citar." };
+    const { data } = await createAdminClient().from("procesos_contratacion").select("id").in("id", ids).eq("origen", "chat_prueba");
+    const deprueba = (data ?? []).map((p) => p.id as string);
+    if (!deprueba.length) return { ok: false, error: "Aquí solo se prueban candidatos guardados desde el chat de prueba." };
+    const { resultado: r, mensajes } = await recogerMensajesPrueba(() => citarVariosReconocimiento(deprueba, { fecha: String(fecha), hora: String(hora) }, actor));
+    return { ok: r.citados > 0, citados: r.citados, fallidos: r.fallidos, mensajes, error: r.citados ? undefined : (r.fallidos[0]?.error ?? "No se pudo citar a nadie.") };
+  } catch (e) {
+    return mal(e);
+  }
+}
+
+export async function llegadaReconocimientoPrueba(citaId: string, llego: boolean): Promise<ResultadoReconocimientoPrueba> {
+  try {
+    const cita = await exigirCitaDePrueba(String(citaId));
+    return await reconocimientoDePrueba(cita.proceso_id, (actor) => llegadaReconocimiento(cita.id, llego === true, actor));
+  } catch (e) {
+    return mal(e);
+  }
+}
+
+export async function finalizarReconocimientoPrueba(procesoId: string, nota: string): Promise<ResultadoReconocimientoPrueba> {
+  return reconocimientoDePrueba(procesoId, (actor) => finalizarReconocimiento(String(procesoId), nota, actor));
+}
+
+export async function reabrirReconocimientoPrueba(procesoId: string): Promise<ResultadoReconocimientoPrueba> {
+  return reconocimientoDePrueba(procesoId, (actor) => reabrirReconocimiento(String(procesoId), actor));
+}
+
+export async function noContinuaReconocimientoPrueba(procesoId: string, motivo: string, ruta: string): Promise<ResultadoReconocimientoPrueba> {
+  return reconocimientoDePrueba(procesoId, (actor) => noContinuaReconocimiento(String(procesoId), motivo, ruta || null, actor));
 }

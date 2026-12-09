@@ -200,7 +200,10 @@ try {
     revisar("no deja una hora anterior a este momento", !antes.ok && /anteriores/.test(antes.error ?? ""), antes);
     const festivo = await enviarAExamenes(fp.id, actor, { fecha: "2026-12-08", hora: "07:00", laboratorioId: rescate.id });
     revisar("no deja un festivo (8 de diciembre)", !festivo.ok && /festivo/.test(festivo.error ?? ""), festivo);
-    const noAtiende = await enviarAExamenes(fp.id, actor, { fecha: "2026-12-01", hora: "07:00", laboratorioId: labTemp });
+    // El próximo miércoles, de la otra semana (era una fecha fija y ya pasó): ese laboratorio solo atiende los domingos.
+    const miercoles = new Date(`${hoyB}T12:00:00Z`);
+    miercoles.setUTCDate(miercoles.getUTCDate() + 7 + ((3 - miercoles.getUTCDay() + 7) % 7));
+    const noAtiende = await enviarAExamenes(fp.id, actor, { fecha: miercoles.toISOString().slice(0, 10), hora: "07:00", laboratorioId: labTemp });
     revisar("no deja un laboratorio que no atiende ese día", !noAtiende.ok && /no atiende/.test(noAtiende.error ?? ""), noAtiende);
     // Hoy dentro de una hora si Rescate atiende hoy y alcanza; si no, el siguiente día que atienda a las 7:15.
     const enUnaHora = (() => { const [h, m] = ahoraB.split(":").map(Number); const t = h * 60 + m + 60; return t < 23 * 60 ? `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}` : null; })();
@@ -293,10 +296,13 @@ try {
   r = await llega(`ANDREA PAOLA DIAZ APLAZADA CC ${f4.cedula}: Sí, puede pasar a fase 2`, labTemp);
   revisar("luego la frase de apto la pasa a la fase 2", (await examen(f4.id, 1))?.resultado === "apto" && (await proceso(f4.id)).estado === "en_examenes_fase2", await examen(f4.id, 1));
 
-  titulo("4f. Otro resultado (sin la frase): no apto");
+  titulo("4f. Apto con otras palabras (sin la frase): apto");
   const f5 = await esperando("PEDRO PABLO SUAREZ OTRO", labTemp);
   r = await llega(`PEDRO PABLO SUAREZ OTRO, CC ${f5.cedula}. Resultado: apto con restricciones, usa lentes.`, labTemp);
-  revisar("cualquier otro resultado en la fase 1 cuenta como no apto", (await examen(f5.id, 1))?.resultado === "no_apto", { ex: await examen(f5.id, 1), lect: r.lecturas });
+  revisar("la IA lo entiende como apto: apto y pasa a la fase 2 (4-dic-2026)", (await examen(f5.id, 1))?.resultado === "apto" && (await proceso(f5.id)).estado === "en_examenes_fase2", { ex: await examen(f5.id, 1), lect: r.lecturas });
+  const f5b = await esperando("PEDRO PABLO SUAREZ NEGADO", labTemp);
+  r = await llega(`PEDRO PABLO SUAREZ NEGADO, CC ${f5b.cedula}. Resultado: positivo en marihuana.`, labTemp);
+  revisar("otro resultado en la fase 1 cuenta como no apto", (await examen(f5b.id, 1))?.resultado === "no_apto", { ex: await examen(f5b.id, 1), lect: r.lecturas });
 
   titulo("4g. «En proceso»: no decide, queda para una persona");
   const f6 = await esperando("MARIA JOSE LOPEZ PROCESO", labTemp);

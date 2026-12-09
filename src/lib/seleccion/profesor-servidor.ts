@@ -86,7 +86,7 @@ const ESTADOS_PRUEBA = ["citado", "prueba_manejo", "antecedentes", "pendiente"];
  * «aprobó» y después no cambió de etapa; «escuela»: sigue en escuela y la
  * última clase es «listo».
  */
-async function pendienteDeExamenes(procesoId: string, estado: string): Promise<"prueba" | "escuela" | null> {
+export async function pendienteDeExamenes(procesoId: string, estado: string): Promise<"prueba" | "escuela" | null> {
   const db = createAdminClient();
   if (estado === "en_escuela") {
     const { data } = await db.from("seleccion_clases_escuela").select("resultado").eq("proceso_id", procesoId).order("created_at", { ascending: false }).limit(1).maybeSingle();
@@ -158,6 +158,24 @@ async function pasarAExamenes(
   motivo: string,
   elegidos?: { fecha: string; hora: string; laboratorioId: string; laboratorio: string }
 ): Promise<Pick<ResultadoProfesor, "texto" | "envio" | "claveMensaje" | "documentos">> {
+  // El laboratorio ya respondió «apto» en la fase 1 antes de que aprobara la prueba (creado a mano,
+  // 4-dic-2026): el apto quedó guardado sin mover la etapa (las fases en orden). Ahora que aprobó,
+  // no se le cita otra vez a la fase 1: pasa por ella y sigue a la fase 2 con su cita y su mensaje.
+  const { examenesDeProceso, registrarExamen } = await import("./examenes-servidor");
+  const fase1 = (await examenesDeProceso(procesoId).catch(() => null))?.find((e) => e.fase === 1);
+  if (fase1?.resultado === "apto") {
+    await cambiarEstadoProceso(procesoId, "en_examenes", { actor, detalle: { motivo: `${motivo} La fase 1 de exámenes ya estaba apta (el laboratorio respondió antes).` } });
+    // La fase 2 va al laboratorio del aspirante (sale en el mensaje y recibe la orden): si no
+    // tenía uno (la fase 1 se registró a mano), el que eligió el profesor o el de siempre.
+    if (elegidos) {
+      const a = await asignarLaboratorio(procesoId, elegidos.laboratorioId, actor);
+      if (!a.ok) console.error("[seleccion] laboratorio elegido por el profesor:", a.error);
+    } else {
+      await asegurarLaboratorio(procesoId, actor).catch((e) => console.error("[seleccion] laboratorio del aspirante:", e));
+    }
+    const r = await registrarExamen(procesoId, { fase: 1, resultado: "apto", observacion: fase1.observacion }, actor);
+    return r.ok ? { envio: r.envio, texto: r.texto } : {};
+  }
   const a = await leerAjustesAgenda();
   let cuando: { fecha: string; hora: string };
   if (elegidos) {
@@ -320,16 +338,23 @@ export interface PlanExamenes {
   laboratorioFechaElegida: string | null;
   /** …y ahora, en Bogotá, para no dejar elegir antes. */
   ahora: { fecha: string; hora: string };
+  /**
+   * El laboratorio ya respondió «apto» en la fase 1 (antes de la prueba, 4-dic-2026): al
+   * confirmar no se cita a la fase 1; sigue a la fase 2 con su cita y su mensaje.
+   */
+  fase1Apta: boolean;
 }
 
 /** Lo que haría «Listo para exámenes», sin hacerlo: día, hora y laboratorio de la fase 1. */
 export async function planExamenes(procesoId: string, ahoraSimulado?: Date): Promise<PlanExamenes> {
   const a = await leerAjustesAgenda();
   const desde = await primerDiaExamenes(procesoId, ahoraSimulado);
-  const [plan, labs, delAjuste] = await Promise.all([
+  const { examenesDeProceso } = await import("./examenes-servidor");
+  const [plan, labs, delAjuste, examenes] = await Promise.all([
     planFase1(desde).catch(() => ({ fecha: desde, laboratorio: null, motivo: "" })),
     leerLaboratorios().catch(() => []),
     laboratorioFechaProfesor().catch(() => null),
+    examenesDeProceso(procesoId).catch(() => null),
   ]);
   const lab = await laboratorioQueLeToca(procesoId, plan.fecha).catch(() => null);
   const elegido = lab?.laboratorio ?? plan.laboratorio ?? null;
@@ -345,6 +370,7 @@ export async function planExamenes(procesoId: string, ahoraSimulado?: Date): Pro
       .map((l) => ({ id: l.id, nombre: l.nombre, direccion: l.direccion, dias: l.dias_atencion?.length ? l.dias_atencion : [1, 2, 3, 4, 5, 6], cerrado: l.fechas_sin_atencion ?? [] })),
     laboratorioFechaElegida: delAjuste?.id ?? elegido?.id ?? null,
     ahora: { fecha: fechaBogota(ahora.toISOString()), hora: horaBogota(ahora) },
+    fase1Apta: (examenes ?? []).some((e) => e.fase === 1 && e.resultado === "apto"),
   };
 }
 

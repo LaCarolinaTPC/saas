@@ -67,6 +67,12 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
         ayuda: "Días sin ningún mensaje (de la persona ni nuestro). 0 = no cerrar por inactividad. No se cierran los marcados como pendientes ni los que van a mitad de la reactivación.",
         sufijo: "días",
       },
+      chat_retomar_ia_horas: {
+        etiqueta: "La IA retoma los chats que pasó a una persona",
+        ayuda:
+          "Horas que la persona lleva esperando respuesta (volvió a escribir y nadie del equipo le contestó) antes de que la IA retome el chat sola y le conteste, como al pulsar «Reactivar IA». Máximo 23: después WhatsApp cierra la ventana y la IA ya no puede contestarle (la plantilla de reactivación no sale sola). Los chats pausados con «Pausar IA» no se tocan. 0 = no retomar.",
+        sufijo: "horas",
+      },
     },
   },
   {
@@ -104,7 +110,7 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
       },
       rnmc_respaldo_portal: {
         etiqueta: "Si Croma no responde el RNMC, consultarlo en el portal de la Policía",
-        ayuda: "Sí: si Croma falla o está en pausa, Gestivo consulta el RNMC en la página de la Policía (tarda cerca de un minuto) y sigue solo. La conducta de cada medida (artículo, relato de los hechos) se trae de Croma por el número de expediente y, si Croma no responde, del portal. Si la Policía cambia su página, esto deja de funcionar y queda «Lo revisé a mano».",
+        ayuda: "Sí: si Croma falla (caído, demorado más de un minuto o sin créditos) o está en pausa, Gestivo consulta enseguida el RNMC en la página de la Policía (tarda cerca de un minuto) y sigue solo; en pausa, nadie se cita solo. La conducta de cada medida (artículo, relato de los hechos) se trae de Croma por el número de expediente y, si Croma no responde, del portal. Si la Policía cambia su página, esto deja de funcionar y queda «Lo revisé a mano».",
       },
       runt_obligatorio: {
         etiqueta: "RUNT obligatorio",
@@ -191,11 +197,19 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
       },
       contratar_exige_condiciones: {
         etiqueta: "Exigir las condiciones para contratar",
-        ayuda: "Exámenes de las dos fases aptos, rutas aprendidas, carpeta completa y visto bueno de la directora. No: se puede contratar sin revisarlas.",
+        ayuda: "Exámenes de las dos fases aptos, rutas aprendidas, carpeta completa, visto bueno de la directora y lo que abajo esté en «Exigir». No: se puede contratar sin revisarlas.",
       },
-      contratar_exige_psicotecnica: {
-        etiqueta: "Exigir la prueba psicotécnica apta para contratar",
-        ayuda: "El resultado de la plataforma psicotécnica que Gestión Humana registra en «Día de contratación».",
+      contratar_psicotecnica: {
+        etiqueta: "Prueba psicotécnica para contratar",
+        ayuda: "Exigir: sin el resultado apto no se puede contratar ni queda «Listo para contratar». Opcional: se puede registrar en «Día de contratación», pero no frena. No pedir: no aparece en la ficha ni en «Inscribir a mano».",
+      },
+      contratar_entrevista: {
+        etiqueta: "Entrevista para contratar",
+        ayuda: "Exigir: debe estar registrada en «Día de contratación». Opcional: se puede registrar, pero no frena. No pedir: no aparece.",
+      },
+      contratar_induccion: {
+        etiqueta: "Inducción para contratar",
+        ayuda: "Exigir: debe estar registrada en «Día de contratación». Opcional: se puede registrar, pero no frena. No pedir: no aparece.",
       },
     },
   },
@@ -315,6 +329,8 @@ export const EN_OTRA_PANTALLA = new Set([
   // 27-nov-2026: a quién llega cada aviso se configura en Selección › Notificaciones.
   ...AJUSTES_DE_NOTIFICACIONES,
   "carta_banco_ruta", "carta_firmante", "carta_firmante_cargo", "laboratorio_reparto", "laboratorio_fecha_profesor", "lectura_modelo", "transcripcion_modelo",
+  // 5-dic-2026: el sí/no de la psicotécnica pasó a tres opciones (contratar_psicotecnica); queda de respaldo.
+  "contratar_exige_psicotecnica",
   // 25-nov-2026: las reglas de antecedentes tienen su pestaña (Selección › Antecedentes).
   ...SOLO_EN_ANTECEDENTES,
 ]);

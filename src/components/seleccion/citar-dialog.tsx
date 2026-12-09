@@ -4,6 +4,10 @@
  * Citar a la prueba de manejo (entrega 2, D1): propone la fecha y la hora
  * (saltando los días sin profesor), muestra el mensaje tal como saldría y, al
  * confirmar, lo envía de una vez. Si ya tiene una cita en pie, la reprograma.
+ * Desde el 4-dic-2026, a quien todavía no está citado primero se le pregunta
+ * si puede venir (la cita se guarda cuando dice que sí), salvo que la persona
+ * marque que ya acordó la fecha con él. Si trabajó antes en la empresa, aquí
+ * mismo se aprueba el reingreso (7-dic-2026).
  */
 import { useEffect, useRef, useState } from "react";
 import { CalendarClock, Loader2, X } from "lucide-react";
@@ -35,9 +39,11 @@ export function CitarDialog({
   const [fecha, setFecha] = useState("");
   const [hora, setHora] = useState("");
   const [por, setPor] = useState<"aspirante" | "empresa">("aspirante");
+  const [preguntar, setPreguntar] = useState(false);
   const [vista, setVista] = useState<VistaCitacion | null>(null);
   // N4 (25-nov-2026): el texto se puede ajustar para este aspirante. null = el del catálogo.
   const [propio, setPropio] = useState<string | null>(null);
+  const [apruebaReingreso, setApruebaReingreso] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const pedido = useRef(0);
@@ -51,6 +57,7 @@ export function CitarDialog({
         setDatos(d);
         setFecha(d.propuesta.fecha);
         setHora(d.propuesta.hora);
+        setPreguntar(d.puedePreguntar === true);
         setVista(d.vista);
       })
       .catch((e: Error) => vivo && setError(e.message));
@@ -66,10 +73,14 @@ export function CitarDialog({
   }, [onClose, enviando]);
 
   const reprogramar = Boolean(datos?.vigente);
+  // Las fases en orden (4-dic-2026): sin lo anterior listo no se cita por primera vez.
+  // Si solo falta aprobar el reingreso, lo decide aquí quien lo cita.
+  const reingreso = reprogramar ? null : (datos?.reingreso ?? null);
+  const bloqueado = !reprogramar && !reingreso && (datos?.faltan?.length ?? 0) > 0;
   // Solo cuando sale como texto: la plantilla aprobada de Meta no se puede cambiar.
   const editable = vista?.canal === "texto" || vista?.canal === "prueba";
 
-  function cambiar(f: string, h: string, quien: "aspirante" | "empresa" = por) {
+  function cambiar(f: string, h: string, quien: "aspirante" | "empresa" = por, pregunta: boolean = preguntar) {
     setFecha(f);
     setHora(h);
     setError(null);
@@ -77,7 +88,7 @@ export function CitarDialog({
     if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || !/^\d{2}:\d{2}$/.test(h)) return;
     const n = ++pedido.current;
     acciones
-      .vista(procesoId, { fecha: f, hora: h }, reprogramar, quien)
+      .vista(procesoId, { fecha: f, hora: h }, reprogramar, quien, pregunta)
       .then((v) => n === pedido.current && setVista(v))
       .catch(() => undefined);
   }
@@ -108,7 +119,7 @@ export function CitarDialog({
       setEnviando(false);
       return setError("El mensaje debe tener entre 10 y 1.500 caracteres.");
     }
-    const r = await (datos.vigente ? acciones.reprogramar(datos.vigente.id, cuando, por, texto) : acciones.citar(procesoId, cuando, texto)).catch((e: Error) => ({
+    const r = await (datos.vigente ? acciones.reprogramar(datos.vigente.id, cuando, por, texto) : acciones.citar(procesoId, cuando, texto, preguntar, Boolean(reingreso) && apruebaReingreso)).catch((e: Error) => ({
       ok: false as const,
       error: e.message,
     }));
@@ -143,8 +154,29 @@ export function CitarDialog({
             <Loader2 className="h-4 w-4 animate-spin" /> Buscando la próxima fecha…
           </p>
         ) : (
-          datos && (
+          datos &&
+          (bloqueado ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <p className="font-semibold">Todavía no se puede citar: falta terminar la fase anterior.</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {datos.faltan!.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+              </ul>
+              <p className="mt-2 text-amber-800">Complételo en la ficha o en Candidatos › Inscribir a mano, y vuelva a citar.</p>
+            </div>
+          ) : (
             <div className="space-y-4">
+              {reingreso && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  <p className="font-semibold">Es un reingreso: decida si puede seguir</p>
+                  <p className="mt-1">{reingreso}</p>
+                  <label className="mt-2 flex cursor-pointer items-start gap-2 font-medium">
+                    <input type="checkbox" checked={apruebaReingreso} onChange={(e) => setApruebaReingreso(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#4F46E5]" />
+                    Apruebo el reingreso: puede seguir en el proceso (queda en el historial con su usuario)
+                  </label>
+                </div>
+              )}
               {datos.vigente && (
                 <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
                   Ya está citado para el {fechaEnTexto(datos.vigente.fecha)} a las {horaEnTexto(datos.vigente.hora)}. Al guardar, esa cita se mueve.
@@ -176,6 +208,52 @@ export function CitarDialog({
                 </p>
               )}
               {aviso && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{aviso}</p>}
+
+              {datos.puedePreguntar && !datos.vigente && (
+                <fieldset className="text-sm">
+                  <legend className="mb-1 font-medium text-gray-700">¿Ya acordó la fecha con el aspirante?</legend>
+                  {datos.preguntada && (
+                    <p className="mb-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800">
+                      {datos.preguntada.envio && !["enviado", "prueba"].includes(datos.preguntada.envio) ? (
+                        <>
+                          Se propuso el {fechaEnTexto(datos.preguntada.fecha)} a las {horaEnTexto(datos.preguntada.hora)}, pero la pregunta no salió (quedó como borrador en
+                          Comunicaciones o no hay chat): todavía no se le ha escrito.
+                        </>
+                      ) : (
+                        <>
+                          Ya se le preguntó por el {fechaEnTexto(datos.preguntada.fecha)} a las {horaEnTexto(datos.preguntada.hora)}
+                          {datos.preguntada.otraFecha
+                            ? " y dijo que no puede."
+                            : datos.preguntada.acepto
+                              ? " y dijo que sí: ya tiene la citación. La cita se guarda cuando la confirme."
+                              : " y todavía no responde."}
+                        </>
+                      )}
+                    </p>
+                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        [true, "Todavía no", "Le pregunta si puede venir. La cita se guarda cuando diga que sí."],
+                        [false, "Sí, ya la acordamos", "Guarda la cita y le envía la citación."],
+                      ] as const
+                    ).map(([v, t, nota]) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => {
+                          setPreguntar(v);
+                          cambiar(fecha, hora, por, v);
+                        }}
+                        className={`rounded-lg border px-3 py-2 text-left ${preguntar === v ? "border-[#4F46E5] bg-[#EEF2FF] text-[#4338CA]" : "border-[#E2E8F0] text-gray-700"}`}
+                      >
+                        <span className="block font-medium">{t}</span>
+                        <span className="block text-xs opacity-80">{nota}</span>
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
 
               {datos.vigente && (
                 <fieldset className="text-sm">
@@ -237,7 +315,7 @@ export function CitarDialog({
                 )}
               </div>
             </div>
-          )
+          ))
         )}
 
         {error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
@@ -249,11 +327,20 @@ export function CitarDialog({
           <button
             type="button"
             onClick={confirmar}
-            disabled={!datos || enviando || !fecha || !hora || (excepcion ? !excepcion.disponible : false)}
+            title={reingreso && !apruebaReingreso ? "Primero marque «Apruebo el reingreso»" : undefined}
+            disabled={!datos || bloqueado || (Boolean(reingreso) && !apruebaReingreso) || enviando || !fecha || !hora || (excepcion ? !excepcion.disponible : false)}
             className="flex h-12 items-center justify-center gap-2 rounded-lg bg-[#4F46E5] px-5 text-sm font-semibold text-white hover:bg-[#4338CA] disabled:opacity-50"
           >
             {enviando && <Loader2 className="h-4 w-4 animate-spin" />}
-            {reprogramar ? "Mover la cita y avisar" : vista?.canal === "no_sale" ? "Citar (sin enviar el mensaje)" : "Citar y enviar"}
+            {reprogramar
+              ? "Mover la cita y avisar"
+              : preguntar
+                ? vista?.canal === "no_sale"
+                  ? "Dejar la pregunta como borrador"
+                  : "Preguntarle si puede"
+                : vista?.canal === "no_sale"
+                  ? "Citar (sin enviar el mensaje)"
+                  : "Citar y enviar"}
           </button>
         </div>
       </div>

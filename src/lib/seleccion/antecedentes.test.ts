@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  AJUSTE_DE_REGLA, PALABRAS_SUGERIDAS, REGLAS_POR_DEFECTO, REGLAS_TODO_A_REVISION, contienePalabra, evaluarAntecedentes, hallazgoDe, permiteSeguir, reglasDeAjustes,
+  AJUSTE_DE_REGLA, PALABRAS_SUGERIDAS, REGLAS_POR_DEFECTO, REGLAS_TODO_A_REVISION, contienePalabra, evaluarAntecedentes, hallazgoDe, motivoIdentidadConfirmada, permiteSeguir, reglasDeAjustes,
   type ReglasAntecedentes,
 } from "./antecedentes";
 
@@ -207,4 +207,25 @@ test("palabras al comienzo de una palabra: «riña» no es «orinando» (caso de
   };
   const ev = evaluarAntecedentes(con("rnmc", { found: true, full_name: "ANA PEREZ", has_pending_measures: true, pending_measures: [medida] }), { reglas });
   assert.doesNotMatch(ev.fuentes.find((f) => f.fuente === "rnmc")!.motivo ?? "", /riña/);
+});
+
+test("identidad confirmada sin el RUNT: Procuraduría o Policía de Croma con el nombre, o la licencia verificada a mano (4-dic-2026)", () => {
+  const base = { nombre: "EDER MARTELO GALVAN", runtConfirmado: false, runt: null, licenciaVerificada: false, certificados: [] };
+  const procuraduria = { fuente: "procuraduria", proveedor: "croma", resultado: { found: true, full_name: "EDER DARIO MARTELO GALVAN", has_records: false } };
+  assert.equal(motivoIdentidadConfirmada(base), null);
+  assert.equal(motivoIdentidadConfirmada({ ...base, runtConfirmado: true }), "runt");
+  // El caso de soporte: la Procuraduría trae su nombre para la cédula.
+  assert.equal(motivoIdentidadConfirmada({ ...base, certificados: [procuraduria] }), "procuraduria");
+  assert.equal(motivoIdentidadConfirmada({ ...base, certificados: [{ ...procuraduria, fuente: "policia" }] }), "policia");
+  // Otro nombre, una sola palabra en común o sin nombre: no confirma.
+  assert.equal(motivoIdentidadConfirmada({ ...base, certificados: [{ ...procuraduria, resultado: { full_name: "CARLOS PEREZ GALVAN" } }] }), null);
+  assert.equal(motivoIdentidadConfirmada({ ...base, certificados: [{ ...procuraduria, resultado: { full_name: null } }] }), null);
+  // Una revisión a mano trae el nombre que escribió la persona: no cuenta.
+  assert.equal(motivoIdentidadConfirmada({ ...base, certificados: [{ ...procuraduria, proveedor: "manual" }] }), null);
+  // La casilla «licencia verificada en el RUNT», si el RUNT guardado no la contradice.
+  assert.equal(motivoIdentidadConfirmada({ ...base, licenciaVerificada: true }), "licencia_a_mano");
+  assert.equal(motivoIdentidadConfirmada({ ...base, licenciaVerificada: true, runt: { registrado: true, nombre: "EDER MARTELO GALVAN" } }), "licencia_a_mano");
+  assert.equal(motivoIdentidadConfirmada({ ...base, licenciaVerificada: true, runt: { registrado: false } }), null);
+  assert.equal(motivoIdentidadConfirmada({ ...base, licenciaVerificada: true, runt: { registrado: true, nombreNoCoincide: true } }), null);
+  assert.equal(motivoIdentidadConfirmada({ ...base, licenciaVerificada: true, runt: { registrado: true, nombre: "OTRA PERSONA DISTINTA" } }), null);
 });

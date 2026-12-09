@@ -84,6 +84,24 @@ async function listaAjuste(clave: string): Promise<string[]> {
   return (Array.isArray(v) ? v.map(String) : String(v ?? "").split(/[,;\s]+/)).map((x) => x.trim().toLowerCase()).filter((x) => x.includes("@"));
 }
 
+/**
+ * ¿Falla algo que no estaba en el último aviso? (7-dic-2026.) La IA puede llevar días con las notas
+ * de voz caídas: si en ese episodio cae también el chat, se avisa de una vez y no en el próximo
+ * recordatorio. `guardado`: lo que quedó en `ultimo_error`, que empieza con los usos que fallaban. Pura.
+ */
+export function usosNuevosIa(s: Pick<EstadoServicio, "id" | "partes">, guardado: string | null): string[] {
+  if (s.id !== "ia") return [];
+  const antes = new Set(/^\[([^\]]*)\]/.exec(guardado ?? "")?.[1].split(",") ?? []);
+  return (s.partes ?? []).filter((p) => p.nivel === "fallando" && !antes.has(p.id)).map((p) => p.id);
+}
+
+/** Lo que se guarda del episodio: el último error y, en la IA, adelante los usos que fallan. */
+export function errorDeEpisodio(s: Pick<EstadoServicio, "id" | "partes" | "ultimoError">): string | null {
+  const texto = s.ultimoError?.texto ?? null;
+  if (s.id !== "ia") return texto;
+  return `[${(s.partes ?? []).filter((p) => p.nivel === "fallando").map((p) => p.id).join(",")}] ${texto ?? ""}`.trim();
+}
+
 /** Los destinatarios de la alerta (ajuste editable). */
 export async function destinatariosAlerta(): Promise<string[]> {
   return listaAjuste("alerta_servicios_correos");
@@ -115,29 +133,30 @@ export async function alertarServicios(ahora = new Date()): Promise<{ avisos: nu
   const { createAdminClient } = await import("@/lib/supabase/admin");
   const { leerEstadoServicios, olvidarEstadoServicios } = await import("./estado-servicios");
   const db = createAdminClient();
-  const { data: abiertas, error } = await db.from("alertas_servicios").select("id, servicio, inicio_at, ultimo_aviso_at, avisos").is("fin_at", null);
+  const { data: abiertas, error } = await db.from("alertas_servicios").select("id, servicio, inicio_at, ultimo_aviso_at, avisos, ultimo_error").is("fin_at", null);
   // Sin la tabla no se sabe qué ya se avisó: mejor no enviar que enviar cada 15 minutos.
   if (error) return { ...r, omitida: "falta la migración 20261124191635" };
   olvidarEstadoServicios();
   const estados = await leerEstadoServicios();
-  const abierta = new Map(((abiertas ?? []) as { id: string; servicio: IdServicio; inicio_at: string; ultimo_aviso_at: string; avisos: number }[]).map((a) => [a.servicio, a]));
+  const abierta = new Map(((abiertas ?? []) as { id: string; servicio: IdServicio; inicio_at: string; ultimo_aviso_at: string; avisos: number; ultimo_error: string | null }[]).map((a) => [a.servicio, a]));
   for (const s of estados) {
     const a = abierta.get(s.id);
     if (s.nivel === "fallando") {
       if (!a) {
         const { error: eIns } = await db
           .from("alertas_servicios")
-          .insert({ servicio: s.id, ultimo_error: s.ultimoError?.texto ?? null, destinatarios: para, inicio_at: ahora.toISOString(), ultimo_aviso_at: ahora.toISOString() });
+          .insert({ servicio: s.id, ultimo_error: errorDeEpisodio(s), destinatarios: para, inicio_at: ahora.toISOString(), ultimo_aviso_at: ahora.toISOString() });
         if (eIns) continue; // Otra revisión ya lo abrió (índice único).
         if ((await enviar("falla", s, para)).ok) r.avisos++;
-      } else if (ahora.getTime() - new Date(a.ultimo_aviso_at).getTime() >= HORAS_RECORDATORIO * 3_600_000) {
+      } else if (usosNuevosIa(s, a.ultimo_error).length || ahora.getTime() - new Date(a.ultimo_aviso_at).getTime() >= HORAS_RECORDATORIO * 3_600_000) {
+        const nuevo = usosNuevosIa(s, a.ultimo_error).length > 0;
         const { data: tomada } = await db
           .from("alertas_servicios")
-          .update({ ultimo_aviso_at: ahora.toISOString(), avisos: a.avisos + 1, ultimo_error: s.ultimoError?.texto ?? null })
+          .update({ ultimo_aviso_at: ahora.toISOString(), avisos: a.avisos + 1, ultimo_error: errorDeEpisodio(s) })
           .eq("id", a.id)
           .eq("ultimo_aviso_at", a.ultimo_aviso_at)
           .select("id");
-        if (tomada?.length && (await enviar("recordatorio", s, para)).ok) r.avisos++;
+        if (tomada?.length && (await enviar(nuevo ? "falla" : "recordatorio", s, para)).ok) r.avisos++;
       }
     } else if (a && s.nivel === "ok") {
       const { data: tomada } = await db.from("alertas_servicios").update({ fin_at: ahora.toISOString() }).eq("id", a.id).is("fin_at", null).select("id");

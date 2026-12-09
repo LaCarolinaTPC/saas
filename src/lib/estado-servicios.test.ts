@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { esErrorDeDato, evaluarCroma, evaluarEventos, interpretarPaginaEstado } from "./estado-servicios";
+import { esErrorDeDato, evaluarCroma, evaluarEventos, evaluarIa, fallaDefinitivaIa, interpretarPaginaEstado } from "./estado-servicios";
 
 const ahora = new Date("2026-11-24T15:00:00Z");
 const hace = (min: number) => new Date(ahora.getTime() - min * 60_000).toISOString();
@@ -31,6 +31,60 @@ test("estado de servicios: la mitad de los intentos de la última hora fallaron"
   assert.equal(r.nivel, "fallando");
   assert.equal(r.errores24h, 5);
   assert.equal(r.total24h, 9);
+});
+
+const SIN_SALDO = "OpenRouter no transcribió (402): Insufficient credits. Add more using https://openrouter.ai/settings/credits";
+const ia = (fuente: string, proveedor: string, ok: boolean, min: number, error: string | null = null) => ({ fuente, proveedor, modelo: proveedor === "anthropic" ? "claude-haiku-5-5" : "gpt4o_mini", ok, at: hace(min), error });
+
+test("IA por uso: las notas de voz sin saldo se avisan aunque el chat responda bien", () => {
+  // El caso real del 30-nov al 7-dic-2026.
+  const chat = [1, 2, 3, 4].map((m) => ia("chat", "anthropic", true, m));
+  const r = evaluarIa([...chat, ia("voz", "openrouter", false, 30, SIN_SALDO), ia("documentos", "anthropic", true, 50)], chat, ahora);
+  assert.equal(r.resumen.nivel, "fallando");
+  assert.equal(r.resumen.nombre, "IA: Notas de voz (OpenRouter)");
+  assert.match(r.resumen.consejo ?? "", /OpenRouter no tiene saldo: hay que recargarlo en openrouter\.ai/);
+  assert.match(r.resumen.consejo ?? "", /pide que se los escriban/);
+  assert.deepEqual(r.partes.map((p) => [p.id, p.nivel]), [["voz", "fallando"], ["chat", "ok"], ["documentos", "ok"]]);
+});
+
+test("IA por uso: sin saldo, el aviso no caduca a las 3 horas; se quita cuando vuelve a responder", () => {
+  assert.equal(evaluarIa([ia("voz", "openrouter", false, 20 * 60, SIN_SALDO)], [], ahora).resumen.nivel, "fallando");
+  assert.equal(evaluarIa([ia("voz", "openrouter", false, 8 * 24 * 60, SIN_SALDO)], [], ahora).resumen.nivel, "sin_datos");
+  assert.equal(evaluarIa([ia("voz", "openrouter", true, 5), ia("voz", "openrouter", false, 30, SIN_SALDO)], [{ ok: true, at: hace(5) }], ahora).resumen.nivel, "ok");
+});
+
+test("IA por uso: Haiku caído en el chat, y un error suelto no avisa", () => {
+  const caido = "Anthropic o el modelo «claude-haiku-5-5» no está disponible en este momento. Intenta de nuevo en unos minutos (HTTP 529).";
+  const r = evaluarIa([5, 10, 15].map((m) => ia("chat", "anthropic", false, m, caido)), [5, 10, 15].map((m) => ({ ok: false, at: hace(m), error: caido })), ahora);
+  assert.equal(r.resumen.nombre, "IA: Chat con los aspirantes (Claude · claude-haiku-5-5)");
+  assert.match(r.resumen.consejo ?? "", /puede ser pasajero/);
+  assert.match(r.resumen.consejo ?? "", /Requieren humano/);
+  assert.equal(evaluarIa([ia("chat", "anthropic", false, 5, caido), ia("chat", "anthropic", true, 8)], [{ ok: true, at: hace(1) }], ahora).resumen.nivel, "ok");
+});
+
+test("IA por uso: sin la tabla de llamadas sigue valiendo lo del asistente", () => {
+  const r = evaluarIa([], [5, 10, 15].map((m) => ({ ok: false, at: hace(m), error: "x" })), ahora);
+  assert.equal(r.resumen.nivel, "fallando");
+  assert.equal(r.resumen.nombre, "Asistente de IA");
+});
+
+test("IA: qué es falta de saldo o de clave y qué es pasajero", () => {
+  assert.equal(fallaDefinitivaIa("Anthropic no tiene saldo. Hay que recargar créditos en x (HTTP 400)."), "saldo");
+  assert.equal(fallaDefinitivaIa("La API key de OpenRouter llegó a su límite de gasto. Súbelo en openrouter.ai"), "saldo");
+  assert.equal(fallaDefinitivaIa("La API key de Anthropic no es válida o fue revocada. Revísala (HTTP 401)."), "clave");
+  assert.equal(fallaDefinitivaIa("Anthropic tardó demasiado en responder."), null);
+});
+
+test("alerta de IA: si en el mismo episodio empieza a fallar otro uso, se avisa de una vez", async () => {
+  const { errorDeEpisodio, usosNuevosIa } = await import("./alerta-servicios");
+  const voz = evaluarIa([ia("voz", "openrouter", false, 30, SIN_SALDO)], [], ahora);
+  const s1 = { id: "ia" as const, ...voz.resumen, partes: voz.partes };
+  const guardado = errorDeEpisodio(s1);
+  assert.match(guardado ?? "", /^\[voz\] OpenRouter/);
+  assert.deepEqual(usosNuevosIa(s1, guardado), []);
+  const dos = evaluarIa([ia("voz", "openrouter", false, 30, SIN_SALDO), ...[1, 2, 3].map((m) => ia("chat", "anthropic", false, m, "timeout"))], [], ahora);
+  assert.deepEqual(usosNuevosIa({ id: "ia", partes: dos.partes }, guardado), ["chat"]);
+  assert.deepEqual(usosNuevosIa({ id: "croma", partes: dos.partes }, null), []);
 });
 
 test("alerta por correo: en pruebas lo dice en el asunto y al comienzo; en producción no", async () => {

@@ -3,15 +3,17 @@
 /**
  * Acciones de Operativo › Novedades (30-nov-2026): crear una novedad con su
  * primer detalle, agregar detalles (cada uno con su hora), corregir la
- * novedad, quitar un detalle y anular la novedad. Exigen el módulo Operativo
- * con edición.
+ * novedad, quitar un detalle y anular la novedad; y buscarlas en la web para
+ * verificarlas (4-dic-2026). Exigen el módulo Operativo con edición.
  */
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
 import { hoyBogota } from "@/lib/operativo/constants";
 import { separarRutas, validarDetalle, validarNovedad, type DatosDetalle, type DatosNovedad } from "@/lib/operativo/novedades-reglas";
-import { MIGRACIONES_NOVEDADES, getRutasGema } from "@/lib/operativo/novedades";
+import { MIGRACIONES_NOVEDADES, MIGRACION_VERIFICACION, faltaVerificacion, getNovedades, getRutasGema } from "@/lib/operativo/novedades";
+import { MAX_POR_CLIC, esVerificable } from "@/lib/operativo/novedades-verificacion";
+import { buscarNovedadEnWeb } from "@/lib/operativo/novedades-verificacion-servidor";
 
 const RUTA = "/operativo/novedades";
 type Resultado = { ok: true } | { ok: false; error: string };
@@ -96,15 +98,19 @@ export async function editarNovedad(novedadId: string, input: DatosNovedad): Pro
     const db = createAdminClient();
     // Las de GEMA, más las que la novedad ya tenía: corregir otra cosa no obliga a quitar
     // una ruta que GEMA dejó de usar.
-    const { data: actual } = await db.from("operativo_novedades").select("rutas").eq("id", novedadId).maybeSingle();
+    const { data: actual } = await db.from("operativo_novedades").select("rutas, fecha, categoria, lugar, ciudad").eq("id", novedadId).maybeSingle();
     const n = validarNovedad(input, hoy, [...(await getRutasGema(hoy)), ...separarRutas(actual?.rutas as string | null)]);
     if (!n.ok) throw new Error(n.error);
-    const { data, error } = await db
-      .from("operativo_novedades")
-      .update({ ...n.valor, updated_at: new Date().toISOString(), actualizado_por_email: perms.userEmail })
-      .eq("id", novedadId)
-      .is("anulada_at", null)
-      .select("id");
+    const actualizar = (cambios: Record<string, unknown>) =>
+      db.from("operativo_novedades").update(cambios).eq("id", novedadId).is("anulada_at", null).select("id");
+    const cambios = { ...n.valor, updated_at: new Date().toISOString(), actualizado_por_email: perms.userEmail };
+    // Si cambió lo que se buscó en la web (fecha, tipo, lugar o ciudad), la verificación ya no
+    // corresponde: se borra y se puede volver a buscar. Las rutas no salen en noticias.
+    const cambioLoBuscado =
+      !!actual && (actual.fecha !== n.valor.fecha || actual.categoria !== n.valor.categoria || (actual.lugar ?? null) !== n.valor.lugar || (actual.ciudad ?? null) !== n.valor.ciudad);
+    const sinVerificar = { verificacion_estado: null, verificacion_fuentes: [], verificacion_resumen: null, verificada_at: null, verificada_por_email: null };
+    let { data, error } = await actualizar(cambioLoBuscado ? { ...cambios, ...sinVerificar } : cambios);
+    if (error && faltaVerificacion(error.message)) ({ data, error } = await actualizar(cambios));
     if (error) throw new Error(error.message);
     if (!data?.length) throw new Error("La novedad no existe o está anulada.");
     revalidatePath(RUTA);
@@ -152,5 +158,64 @@ export async function anularNovedad(novedadId: string, motivo: string): Promise<
     return { ok: true };
   } catch (e) {
     return fallo(e);
+  }
+}
+
+export type ResultadoVerificar =
+  | { ok: true; revisadas: number; verificadas: number; noEncontradas: number; errores: string[]; quedan: number }
+  | { ok: false; error: string };
+
+/**
+ * Busca en la web las novedades (4-dic-2026) y las marca verificadas con su fuente, o «no
+ * encontrada». Con `id`, solo esa (aunque ya estuviera verificada). Sin él, las del periodo que
+ * se pueden verificar y todavía no lo están (las «no encontradas» se vuelven a buscar: las
+ * noticias a veces salen después), de a MAX_POR_CLIC por clic, las más recientes primero.
+ */
+export async function verificarNovedades(p: { id?: string; desde: string; hasta: string }): Promise<ResultadoVerificar> {
+  try {
+    const perms = await exigirEdicion();
+    const { novedades, error, sinVerificacion } = await getNovedades(p.desde, p.hasta);
+    if (error) throw new Error(error);
+    if (sinVerificacion) throw new Error(MIGRACION_VERIFICACION);
+    const candidatas = p.id
+      ? novedades.filter((n) => n.id === p.id)
+      : novedades.filter((n) => esVerificable(n.categoria) && n.verificacion?.estado !== "verificada");
+    if (p.id && !candidatas.length) throw new Error("La novedad no existe, está anulada o no está en el periodo.");
+    if (p.id && !esVerificable(candidatas[0].categoria)) throw new Error("Esta novedad es interna (flota, personal o fallas): no sale en noticias.");
+    const lote = candidatas.slice(0, MAX_POR_CLIC);
+    const db = createAdminClient();
+    let verificadas = 0;
+    let noEncontradas = 0;
+    const errores: string[] = [];
+    // De a tres a la vez: cada búsqueda tarda unos segundos.
+    for (let i = 0; i < lote.length; i += 3) {
+      await Promise.all(
+        lote.slice(i, i + 3).map(async (n) => {
+          try {
+            const r = await buscarNovedadEnWeb(n);
+            const { error: e } = await db
+              .from("operativo_novedades")
+              .update({
+                verificacion_estado: r.estado,
+                verificacion_fuentes: r.fuentes,
+                verificacion_resumen: r.resumen,
+                verificada_at: new Date().toISOString(),
+                verificada_por_email: perms.userEmail,
+              })
+              .eq("id", n.id);
+            if (e) throw new Error(e.message);
+            if (r.estado === "verificada") verificadas++;
+            else noEncontradas++;
+          } catch (e) {
+            errores.push(`${n.fecha} ${n.lugar ?? ""}: ${e instanceof Error ? e.message : String(e)}`.trim());
+          }
+        })
+      );
+    }
+    revalidatePath(RUTA);
+    return { ok: true, revisadas: lote.length, verificadas, noEncontradas, errores, quedan: candidatas.length - lote.length };
+  } catch (e) {
+    const f = fallo(e);
+    return { ok: false, error: f.ok ? "No se pudo verificar." : f.error };
   }
 }

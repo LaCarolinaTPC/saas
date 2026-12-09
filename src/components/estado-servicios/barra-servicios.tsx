@@ -4,7 +4,8 @@
  * Barra de estado de los servicios externos (26-nov-2026): siempre a la vista
  * en Candidatos, Comunicaciones y el chat de prueba. En verde cuando todo
  * responde; cuando algo falla, en rojo con qué hacer mientras tanto (por
- * ejemplo, revisar el RNMC a mano). Croma va por fuente. Se calcula con las
+ * ejemplo, revisar el RNMC a mano). Croma va por fuente y la IA por uso (chat,
+ * notas de voz, documentos). Se calcula con las
  * respuestas ya recibidas y se actualiza sola cada 2 minutos.
  */
 import { useCallback, useEffect, useState } from "react";
@@ -84,7 +85,7 @@ export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoSe
               {e.ultimoError ? `, el último ${haceCuanto(e.ultimoError.at)}` : ""}
               {e.ultimoOkAt ? ` (respondió bien por última vez ${haceCuanto(e.ultimoOkAt)})` : ""}.
             </p>
-            {e.ultimoError && <p className="truncate text-xs opacity-80" title={e.ultimoError.texto}>{e.ultimoError.texto}</p>}
+            {e.ultimoError && <p className="truncate text-xs opacity-80" title={e.ultimoError.texto}>Último error: {e.ultimoError.texto}</p>}
             {e.consejo && (
               <p className="mt-0.5 text-xs">
                 <span className="font-semibold">Qué hacer: </span>
@@ -130,7 +131,7 @@ export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoSe
             <span key={s.id} className="flex items-center gap-1 text-text-secondary" title={`${s.nombre}: ${ETIQUETA_NIVEL[s.nivel]} · ${cuenta(s)}`}>
               <Punto nivel={s.nivel} />
               {CORTO[s.id] ?? s.id}
-              {s.id === "croma" && s.partes?.some((p) => p.nivel === "fallando") && (
+              {s.partes?.some((p) => p.nivel === "fallando") && (
                 <span className="text-red-700">({s.partes.filter((p) => p.nivel === "fallando").map((p) => p.nombre.split(" (")[0]).join(", ")})</span>
               )}
             </span>
@@ -151,7 +152,7 @@ export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoSe
               <li key={s.id}>
                 <div className="flex flex-wrap items-center gap-2">
                   <Punto nivel={s.nivel} />
-                  <span className="font-medium text-text-primary">{s.id === "croma" ? "Croma" : s.nombre}</span>
+                  <span className="font-medium text-text-primary">{s.id === "croma" ? "Croma" : s.id === "ia" ? "IA" : s.nombre}</span>
                   <span className={TONO_NIVEL[s.nivel].texto}>{ETIQUETA_NIVEL[s.nivel]}</span>
                   <span className="ml-auto text-text-tertiary">
                     {cuenta(s)}
@@ -201,7 +202,7 @@ export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoSe
             ))}
             <li className="pt-1 text-[11px] text-text-muted">
               Se calcula con las respuestas recibidas (no consulta a los servicios). «Fallando»: 3 errores seguidos en las últimas 3 horas, o la mitad de los intentos de la
-              última hora.{" "}
+              última hora. Si la IA se queda sin saldo o sin clave, el aviso sigue hasta que vuelva a responder.{" "}
               <Link href="/candidatos/seleccion?pestana=tiempos" className="underline">
                 Configurar alertas
               </Link>

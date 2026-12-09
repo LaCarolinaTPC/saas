@@ -7,7 +7,7 @@
 //  2. Todos los antecedentes caídos: revisados a mano los cuatro → sigue.
 //  3. RUNT y SIMIT caídos: licencia y SIMIT a mano → licencia verificada, SIMIT en $0, sigue.
 //  4. RNMC revisado a mano CON hallazgo: no sigue solo; queda para revisión de una persona.
-//  5. Lo que «Lo revisé a mano» rechaza (hallazgo sin nota, RUNT sin categoría o vencido).
+//  5. Lo que «Lo revisé a mano» rechaza (hallazgo sin nota, RUNT sin categoría); el RUNT vencido queda «No se acepta».
 //  6. Después de la revisión manual, Croma no se vuelve a consultar para esa fuente.
 //  7. La revisión manual no pausa al asistente de la conversación.
 //  8. Barra de estado: lo simulado no cuenta; y el RNMC caído de verdad aparece con su solución.
@@ -227,12 +227,18 @@ try {
   revisar("un hallazgo sin decir qué se encontró", !sinNota.ok && /qué encontraste/i.test(sinNota.error ?? ""), sinNota);
   const sinCat = await manual(cinco.id, "runt", { hallazgo: false, licencia: { categoria: "" } });
   revisar("la licencia sin categoría", !sinCat.ok && /categoría/i.test(sinCat.error ?? ""), sinCat);
-  const vencida = await manual(cinco.id, "runt", { hallazgo: false, licencia: { categoria: "C2", vence: "2020-01-01" } });
-  revisar("una licencia vencida", !vencida.ok && /vencida/i.test(vencida.error ?? ""), vencida);
   const noPdf = await manual(cinco.id, "rnmc", { hallazgo: false, pdf: { base64: "aG9sYQ==", nombre: "x.pdf" } });
   revisar("un archivo que no es PDF", !noPdf.ok && /PDF/.test(noPdf.error ?? ""), noPdf);
   e = await estado(cinco.id);
   revisar("los rechazos no dejan consultas manuales", !e.consultas.some((c) => c.proveedor === "manual"), e.consultas);
+  // Desde el 4-dic-2026 la licencia vencida (o con poca vigencia) se guarda y la evalúan las mismas
+  // reglas del RUNT del asistente (vencida: pendiente de si la renueva), no un error al guardar.
+  const vencida = await manual(cinco.id, "runt", { hallazgo: false, licencia: { categoria: "C2", vence: "2020-01-01" } });
+  revisar("una licencia vencida se guarda…", vencida.ok, vencida);
+  const { data: pre5 } = await db.from("procesos_contratacion").select("preseleccion").eq("id", cinco.id).single();
+  const lic5 = (pre5?.preseleccion as { licencia?: { color?: string; motivo?: string } } | null)?.licencia;
+  // Vencida: como con el asistente, queda pendiente de si la va a renovar (no pasa en verde).
+  revisar("…y la preselección no la acepta todavía (vencida: falta saber si la renueva)", lic5?.color !== "verde" && /vencida/i.test(lic5?.motivo ?? ""), lic5);
 
   // ── 6 ────────────────────────────────────────────────────────────────────
   titulo("6. Después de la revisión manual, Croma no vuelve a consultar esa fuente");

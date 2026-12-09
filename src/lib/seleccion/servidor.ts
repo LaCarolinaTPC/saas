@@ -6,7 +6,7 @@
 import { cromaPausado, siCromaActivo } from "@/lib/verificacion/pausa";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CAUSA_ANTECEDENTES, type ResultadoPreseleccionGuardado } from "@/lib/contratacion/constants";
-import { ACTOR_SISTEMA, cambiarEstadoProceso, registrarEvento } from "@/lib/contratacion/servidor";
+import { ACTOR_SISTEMA, cambiarEstadoProceso, registrarEvento, type ActorProceso } from "@/lib/contratacion/servidor";
 import {
   REGLAS_POR_DEFECTO,
   cartaLaboralPendiente,
@@ -38,10 +38,11 @@ import type { FechaRechazada, LicenciaVerificada, RespuestaConfigurada } from "@
 import { fechaExpedicionRechazada, verificacionEnCurso } from "@/lib/verificacion/servidor";
 import { proveedorAntecedentes } from "@/lib/verificacion/proveedores";
 import {
-  CAMPO_SIN_RESPUESTA, FUENTES_ANTECEDENTES, evaluarAntecedentes, permiteSeguir, reglasDeAjustes,
-  type ConsultaGuardada, type EvaluacionAntecedentes, type FuenteAntecedentes, type ReglasAntecedentes, type VeredictoAntecedentes,
+  CAMPO_SIN_RESPUESTA, FUENTES_ANTECEDENTES, evaluarAntecedentes, motivoIdentidadConfirmada, permiteSeguir, reglasDeAjustes,
+  type ConsultaGuardada, type MotivoIdentidad, type EvaluacionAntecedentes, type FuenteAntecedentes, type ReglasAntecedentes, type VeredictoAntecedentes,
 } from "./antecedentes";
-import { PREFILTRO_VACIO, prefiltroCompleto, type DatosPrefiltro } from "./extraccion";
+import { PREFILTRO_VACIO, type DatosPrefiltro } from "./extraccion";
+import { faltasParaCitar, soloFaltaReingreso } from "./fases";
 import { enviarTexto } from "@/lib/comunicaciones/whatsapp";
 import { registrarSaliente } from "@/lib/comunicaciones/registro";
 import { ventanaAbierta } from "@/lib/comunicaciones/seguimiento";
@@ -409,6 +410,35 @@ export async function identidadConfirmadaRunt(procesoId: string): Promise<boolea
   return runtConsultadoPara(r, (data?.cedula as string | null) ?? null);
 }
 
+/**
+ * ¿Está confirmado que la cédula es de esa persona, por el RUNT o por otra vía? Con esto un RNMC
+ * sin nombre vale (4-dic-2026; reglas en motivoIdentidadConfirmada). null si no.
+ */
+export async function motivoIdentidad(procesoId: string): Promise<MotivoIdentidad | null> {
+  const db = createAdminClient();
+  const { data: p } = await db.from("procesos_contratacion").select("cedula, nombre, licencia_runt, licencia_verificada_runt").eq("id", procesoId).maybeSingle();
+  if (!p) return null;
+  const cedula = String(p.cedula ?? "").replace(/\D/g, "");
+  const runt = (p.licencia_runt as ResumenRunt | null) ?? null;
+  const runtConfirmado = !!runt && runt.registrado !== false && !!runt.identidadVerificada && !runt.nombreNoCoincide && runtConsultadoPara(runt, cedula);
+  const { data: certificados } = runtConfirmado || !cedula
+    ? { data: [] }
+    : await db
+        .from("verificaciones_externas")
+        .select("fuente, proveedor, resultado")
+        .eq("proceso_id", procesoId)
+        .eq("cedula", cedula)
+        .eq("estado", "ok")
+        .in("fuente", ["procuraduria", "policia"]);
+  return motivoIdentidadConfirmada({
+    nombre: (p.nombre as string | null) ?? null,
+    runtConfirmado,
+    runt,
+    licenciaVerificada: p.licencia_verificada_runt === true,
+    certificados: (certificados ?? []) as { fuente: string; proveedor: string | null; resultado: unknown }[],
+  });
+}
+
 /** La evaluación de las reglas más lo que decidió una persona sobre el hallazgo. */
 export type EvaluacionProceso = EvaluacionAntecedentes & {
   decision: "aprobado" | "rechazado" | null;
@@ -438,7 +468,7 @@ export async function evaluarAntecedentesProceso(procesoId: string): Promise<Eva
   if (error) return null;
   const db = createAdminClient();
   const [identidadConfirmada, opcionales, reglas, guardado] = await Promise.all([
-    identidadConfirmadaRunt(procesoId),
+    motivoIdentidad(procesoId).then((m) => m !== null, () => false),
     fuentesOpcionales(),
     reglasAntecedentes(),
     // Sin la migración de la entrega 3 estas columnas no existen: la consulta falla y no hay decisión.
@@ -561,7 +591,25 @@ function prefiltroDelProceso(p: {
  * Gestión Humana sin pausar al agente. Sin Croma, como antes (sin antecedentes).
  * `datos` sirve cuando el proceso no tiene conversación (chat de prueba).
  */
-export async function marcarListoParaCitar(procesoId: string, datos?: DatosPrefiltro | null): Promise<boolean> {
+/**
+ * Lo que falta para citarlo a la prueba de manejo (4-dic-2026: las citas
+ * respetan las fases, también para quien se inscribe a mano). Las reglas en
+ * ./fases (faltasParaCitar); aquí se leen los datos. Vacío: se puede citar.
+ */
+export async function faltaParaCitar(
+  procesoId: string,
+  datos?: DatosPrefiltro | null,
+  /** Puesto en «Citado» a mano sin cita: se revisa como si todavía no lo estuviera (fechas de la ficha). */
+  opciones: { citadoSinCita?: boolean } = {}
+): Promise<string[]> {
+  return (await revisarParaCitar(procesoId, datos, opciones)).faltan;
+}
+
+async function revisarParaCitar(
+  procesoId: string,
+  datos?: DatosPrefiltro | null,
+  opciones: { citadoSinCita?: boolean } = {}
+): Promise<{ faltan: string[]; ev: EvaluacionProceso | null; pausado: boolean; conv: { id: string } | null; p: Record<string, unknown> | null }> {
   const db = createAdminClient();
   const { data: p } = await db
     .from("procesos_contratacion")
@@ -570,14 +618,7 @@ export async function marcarListoParaCitar(procesoId: string, datos?: DatosPrefi
     )
     .eq("id", procesoId)
     .maybeSingle();
-  if (!p || p.autorizacion_datos !== "si") return false;
-  // Trabajó antes en la empresa: lo revisa una persona (lista «Reingresos por revisar»).
-  if (p.reingreso) return false;
-  if ((p.preseleccion as ResultadoPreseleccionGuardado | null)?.global === "no_cumple") return false;
-  // Vive fuera y todavía no se sabe si se traslada (residencia sin verde): no se cita
-  // hasta que lo responda (GH, 1-dic-2026). Con Croma pausado esto antes pasaba de largo.
-  const residencia = (p.preseleccion as ResultadoPreseleccionGuardado | null)?.residencia;
-  if (residencia && residencia.color !== "verde") return false;
+  if (!p) return { faltan: ["El proceso no existe."], ev: null, pausado: false, conv: null, p: null };
   const { data: conv } = await db
     .from("wa_conversaciones")
     .select("id, prefiltro")
@@ -586,45 +627,125 @@ export async function marcarListoParaCitar(procesoId: string, datos?: DatosPrefi
     .limit(1)
     .maybeSingle();
   // Sin los datos del chat ni el prefiltro de una conversación (p. ej. después de «Lo revisé a
-  // mano» en un candidato del chat de prueba, 26-nov-2026), lo que ya guarda el proceso: sin
-  // esto quedaba quieto hasta el siguiente mensaje del aspirante.
-  const prefiltro = (datos ?? (conv?.prefiltro as Partial<DatosPrefiltro> | null)) ?? prefiltroDelProceso(p);
+  // mano» en un candidato del chat de prueba, 26-nov-2026, o inscrito a mano), lo que ya guarda el proceso.
+  const delChat = (datos ?? (conv?.prefiltro as Partial<DatosPrefiltro> | null)) ?? null;
+  const delProceso = prefiltroDelProceso(p);
+  // Lo que falte en el chat lo puede tener el proceso (lo escribió Gestión Humana en la ficha).
+  const prefiltro: Partial<DatosPrefiltro> = delChat ? { ...delProceso, ...Object.fromEntries(Object.entries(delChat).filter(([k, v]) => v != null && !(k === "hoja_vida" && v === false))) } : delProceso;
   // La licencia verificada en el RUNT cuenta aunque no la haya escrito: con ella el
   // asistente ya no se la pregunta (18-nov-2026), y sin esto nunca quedaría listo.
   const licenciaRunt = p.licencia_verificada_runt && p.licencia_categoria ? (p.licencia_categoria as string) : null;
-  if (!prefiltro || !prefiltroCompleto({ ...PREFILTRO_VACIO, ...prefiltro, licencia: prefiltro.licencia ?? licenciaRunt })) return false;
+  const activo = Boolean(await siCromaActivo(proveedorAntecedentes()));
+  const pausado = !activo && (await cromaPausado());
+  const estado = opciones.citadoSinCita && p.estado === "citado" ? "antecedentes" : (p.estado as string);
+  const ev = activo && estado === "antecedentes" ? await evaluarAntecedentesProceso(procesoId) : null;
+  const faltan = faltasParaCitar({
+    estado,
+    autorizacion: (p.autorizacion_datos as string | null) ?? null,
+    reingreso: Boolean(p.reingreso) && !(await reingresoAprobado(procesoId)),
+    preseleccion: (p.preseleccion as ResultadoPreseleccionGuardado | null) ?? null,
+    prefiltro: { ...PREFILTRO_VACIO, ...prefiltro, licencia: prefiltro.licencia ?? licenciaRunt },
+    croma: activo ? "activo" : pausado ? "pausado" : "sin_configurar",
+    antecedentes: ev ? { permite: ev.permite, veredicto: ev.veredicto, decision: ev.decision } : null,
+  });
+  return { faltan, ev, pausado, conv: conv ? { id: conv.id as string } : null, p };
+}
+
+/** ¿Una persona ya aprobó el reingreso en este proceso? Queda en el historial (7-dic-2026). */
+export async function reingresoAprobado(procesoId: string): Promise<boolean> {
+  const { data } = await createAdminClient()
+    .from("procesos_contratacion_eventos")
+    .select("id")
+    .eq("proceso_id", procesoId)
+    .eq("detalle->>reingreso_aprobado", "true")
+    .gte("created_at", await inicioVigenteProceso(procesoId))
+    .limit(1)
+    .maybeSingle();
+  return Boolean(data);
+}
+
+/**
+ * Una persona aprueba el reingreso al citarlo (diálogo «Citar»). Solo cuando es
+ * lo único que falta: si falta algo más no se registra nada y la cita responde
+ * qué es. No cita sola: lo hace quien llamó, con la fecha que eligió.
+ */
+export async function aprobarReingresoAlCitar(procesoId: string, actor: ActorProceso): Promise<void> {
+  if (!soloFaltaReingreso(await faltaParaCitar(procesoId))) return;
+  await registrarEvento(procesoId, { tipo: "dato", detalle: { reingreso_aprobado: true } }, actor);
+}
+
+/** ¿Quedó «Listo para citar» sin la respuesta de alguna fuente? (detalle del evento) */
+function listoIncompleto(detalle: unknown): boolean {
+  const d = (detalle ?? {}) as { faltan?: unknown; falta_rnmc?: unknown; falta_simit?: unknown };
+  return (Array.isArray(d.faltan) && d.faltan.length > 0) || d.falta_rnmc === true || d.falta_simit === true;
+}
+
+/** Cuánto se espera la primera respuesta de las fuentes opcionales antes de seguir sin ellas. */
+const ESPERA_PRIMERA_RESPUESTA_MS = 60 * 60_000;
+
+/**
+ * Acaba de entrar a «Antecedentes» y alguna fuente opcional no se ha consultado
+ * o sigue en curso (7-dic-2026): se espera hasta una hora antes de darla por no
+ * respondida. Antes quedaba «Listo para citar · Croma no respondió» a los tres
+ * minutos, sin haberla consultado. Con el tope del gasto alcanzado no se espera:
+ * no se va a consultar.
+ */
+async function esperaPrimeraRespuesta(procesoId: string, ev: EvaluacionProceso): Promise<boolean> {
+  const sinRespuesta = ev.fuentes.filter((f) => ev.faltan?.includes(f.fuente));
+  if (!sinRespuesta.some((f) => f.estado === "sin_consultar" || f.estado === "pendiente")) return false;
+  const { data } = await createAdminClient()
+    .from("procesos_contratacion_eventos")
+    .select("created_at")
+    .eq("proceso_id", procesoId)
+    .eq("estado_nuevo", "antecedentes")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!data || Date.now() - Date.parse(data.created_at as string) >= ESPERA_PRIMERA_RESPUESTA_MS) return false;
+  const { topeAlcanzado } = await import("./consumos-servidor");
+  return !(await topeAlcanzado());
+}
+
+export async function marcarListoParaCitar(procesoId: string, datos?: DatosPrefiltro | null): Promise<boolean> {
+  const db = createAdminClient();
+  const r = await revisarParaCitar(procesoId, datos);
+  const p = r.p;
+  // Solo antes de la primera cita, y con todo lo anterior listo (fases.ts).
+  if (!p || r.faltan.length || !["pendiente", "antecedentes"].includes(p.estado as string)) return false;
+  const conv = r.conv;
   let faltaRnmc = false;
   // Lo que Croma no respondió y hay que revisar a mano (fuentes opcionales, SIMIT, RUNT).
   const faltan: string[] = [];
-  if (await siCromaActivo(proveedorAntecedentes())) {
-    if (p.estado !== "antecedentes") return false;
-    const ev = await evaluarAntecedentesProceso(procesoId);
-    // Limpio, con hallazgos que las reglas toleran, o aprobado por una persona.
-    if (!ev?.permite) return false;
-    faltaRnmc = ev.faltaRnmc === true;
-    faltan.push(...(ev.faltan ?? []));
+  if (r.ev) {
+    faltaRnmc = r.ev.faltaRnmc === true;
+    faltan.push(...(r.ev.faltan ?? []));
     // Sin el RUNT el semáforo usó la licencia que dijo el aspirante: falta verificarla (o que una persona la revise).
     if (!p.licencia_runt && !p.licencia_verificada_runt) faltan.push("runt");
-  } else if (await cromaPausado()) {
+  } else if (r.pausado) {
     // Croma en pausa: no se consultó nada; queda todo para revisar a mano y no se cita solo.
     faltan.push("antecedentes");
     if (!p.licencia_runt && !p.licencia_verificada_runt) faltan.push("runt");
   }
-  const { data: ya } = await db
-    .from("procesos_contratacion_eventos")
-    .select("id")
-    .eq("proceso_id", procesoId)
-    .eq("detalle->>listo_para_citar", "true")
-    .gte("created_at", await inicioVigenteProceso(procesoId))
-    .limit(1)
-    .maybeSingle();
-  if (ya) return false;
-  if (conv) await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conv.id);
   // Con el RNMC opcional y sin su respuesta, queda la observación para que Gestión Humana lo revise a mano.
   // Pasó sin el SIMIT (opcional y Croma no respondió): queda la observación y no se cita solo.
   const pre = p.preseleccion as ResultadoPreseleccionGuardado | null;
   const faltaSimit = !!pre && pre.simit?.color !== "verde";
   if (faltaSimit) faltan.push("simit");
+  const { data: ya } = await db
+    .from("procesos_contratacion_eventos")
+    .select("detalle")
+    .eq("proceso_id", procesoId)
+    .eq("detalle->>listo_para_citar", "true")
+    .gte("created_at", await inicioVigenteProceso(procesoId))
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  // Ya estaba marcado. Si quedó sin alguna fuente (Croma caído) y ahora están todas, se marca otra
+  // vez y sigue solo (7-dic-2026): antes se quedaba esperando aunque Croma ya hubiera respondido.
+  if (ya && (faltan.length || !listoIncompleto(ya.detalle))) return false;
+  // Las fuentes opcionales todavía se están consultando por primera vez: no es que Croma no respondiera.
+  if (!ya && r.ev && (await esperaPrimeraRespuesta(procesoId, r.ev))) return false;
+  if (conv) await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conv.id);
   await registrarEvento(
     procesoId,
     {

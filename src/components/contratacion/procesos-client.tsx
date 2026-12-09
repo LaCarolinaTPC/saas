@@ -4,7 +4,24 @@ import { useAvisosProcesos } from "@/hooks/use-avisos-procesos";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
-import { ClipboardList, FileSpreadsheet, HeartHandshake, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import {
+  CalendarDays,
+  ClipboardList,
+  FileSpreadsheet,
+  Footprints,
+  HeartHandshake,
+  ListChecks,
+  Loader2,
+  Pencil,
+  Phone,
+  Plus,
+  ShieldCheck,
+  StickyNote,
+  Trash2,
+  UserRound,
+  Workflow,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   PROCESO_ESTADOS, CAUSAS_NO_CONTRATO, SIMIT_ESTADOS, ANTECEDENTES_ESTADOS,
@@ -18,6 +35,8 @@ import {
 import { createProceso, ingresoDeContratado, updateProceso, updateProcesoEstado, deleteProceso, exportarProcesos, type ProcesoInput } from "@/lib/contratacion/actions";
 import type { IngresoContratado } from "@/lib/contratacion/servidor";
 import { toast } from "sonner";
+import { confirmar } from "@/components/ui/confirmar";
+import { SinPermiso } from "@/components/permisos/sin-permiso";
 import { usePermisos } from "@/components/permisos/permisos-provider";
 import { PanelSeleccion, type Pestana } from "@/components/seleccion/panel-seleccion";
 import { ModalContratar } from "@/components/seleccion/modal-contratar";
@@ -745,7 +764,8 @@ export function ProcesoFormDialog({
     simit_valor: proceso?.simit_valor ?? 0,
     antecedentes: proceso?.antecedentes ?? "",
     licencia_categoria: proceso?.licencia_categoria ?? "",
-    medio_postulacion: proceso?.medio_postulacion ?? inicial?.medio_postulacion ?? "whatsapp",
+    // Un proceso sin medio (creado a mano o importado) no se muestra como «WhatsApp»: se ve «Sin dato».
+    medio_postulacion: proceso ? (proceso.medio_postulacion ?? null) : (inicial?.medio_postulacion ?? "whatsapp"),
     fecha_citacion: proceso?.fecha_citacion ?? "",
     fecha_examenes: proceso?.fecha_examenes ?? "",
     fecha_examenes_fase2: proceso?.fecha_examenes_fase2 ?? "",
@@ -764,6 +784,8 @@ export function ProcesoFormDialog({
   }));
   const permisos = usePermisos();
   const puedeEditar = permisos("candidatos.editar");
+  // Sin «editar» se ve todo, pero no se cambia: se dice por qué y a quién pedirlo (4-dic-2026).
+  const soloLectura = !!proceso && !puedeEditar;
   // «Viene recomendado» lo responde el candidato; solo un administrador lo corrige (21-nov-2026).
   // 1-dic-2026: las funciones del catálogo van con su acción (`.editar`); sin ella nadie lo podía corregir.
   // Sin chat (al crearlo a mano o en un proceso manual) también lo marca quien registra en el Plan Padrino.
@@ -793,16 +815,44 @@ export function ProcesoFormDialog({
     setForm((f) => ({ ...f, [key]: value }));
   }
 
-  // Cerrar con Escape
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   // Lo que mostraba el formulario al abrir: al guardar solo va lo que la persona cambió
   // (una acción del panel pudo cambiar el estado o las fechas mientras tanto).
   const [formAlAbrir] = useState(() => (estadoAlAbrir ? { ...form, estado: estadoAlAbrir } : form));
+
+  // 4-dic-2026 (ergonomía): Escape, la X o «Cerrar» con cambios sin guardar los perdía sin avisar.
+  const cambiado = JSON.stringify(form) !== JSON.stringify(formAlAbrir);
+  const cambiadoRef = useRef(cambiado);
+  useEffect(() => {
+    cambiadoRef.current = cambiado;
+  }, [cambiado]);
+  const preguntando = useRef(false);
+  const pedirCerrar = useCallback(async () => {
+    if (!cambiadoRef.current) return onClose();
+    if (preguntando.current) return;
+    preguntando.current = true;
+    const salir = await confirmar("Hay cambios en la ficha que no se han guardado. Si cierra ahora, se pierden.", {
+      titulo: "Cambios sin guardar",
+      aceptar: "Cerrar sin guardar",
+    });
+    preguntando.current = false;
+    if (salir) onClose();
+  }, [onClose]);
+
+  // Escape cierra (preguntando si hay cambios) y Ctrl+S / ⌘+S guarda. Con otra ventana abierta
+  // encima (citar, confirmar, contratar…), las teclas son de esa ventana.
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      if (e.key === "Escape") void pedirCerrar();
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        formRef.current?.requestSubmit();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pedirCerrar]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -818,9 +868,12 @@ export function ProcesoFormDialog({
           }
           const r = await updateProceso(proceso.id, form, formAlAbrir);
           if (!r.ok) return setError(r.error);
+          // Las fechas de la ficha no citan sin la fase anterior lista: decir qué falta (4-dic-2026).
+          if (r.aviso) toast.warning(r.aviso, { duration: 15000 });
         } else {
           const r = await createProceso(form);
           if (!r.ok) return setError(r.error);
+          if (r.aviso) toast.warning(r.aviso, { duration: 15000 });
           onCreado?.(r.id);
         }
         onClose();
@@ -837,6 +890,7 @@ export function ProcesoFormDialog({
       {/* 24-nov-2026: con un proceso, en pantalla ancha, dos columnas que se desplazan por separado
           (datos a la izquierda, selección a la derecha) y encabezado y botones siempre a la vista. */}
       <form
+        ref={formRef}
         onSubmit={handleSubmit}
         className={`flex w-full flex-col rounded-xl bg-white shadow-xl ${proceso ? "max-w-[1400px] lg:h-[calc(100vh-2rem)]" : "max-w-2xl"}`}
       >
@@ -846,211 +900,271 @@ export function ProcesoFormDialog({
               {titulo ?? (proceso ? proceso.nombre || "Editar proceso" : "Nuevo proceso de contratación")}
             </h3>
             {proceso && (
-              <p className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
-                <span>CC {proceso.cedula}</span>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
                 {estadoInfo(proceso.estado) && (
                   <span className="rounded-full px-2 py-0.5 font-medium" style={colores({ backgroundColor: estadoInfo(proceso.estado)!.bg, color: estadoInfo(proceso.estado)!.color })}>
                     {estadoInfo(proceso.estado)!.label}
                   </span>
                 )}
-              </p>
+                <span>CC {proceso.cedula}</span>
+                {proceso.celular && (
+                  <a href={`tel:${proceso.celular}`} className="inline-flex items-center gap-1 hover:text-[#4F46E5]" title="Llamar">
+                    <Phone className="h-3 w-3" />
+                    {proceso.celular}
+                  </a>
+                )}
+                {vacancies.find((v) => v.id === proceso.vacancy_id) && <span className="max-w-[16rem] truncate">{vacancies.find((v) => v.id === proceso.vacancy_id)!.title}</span>}
+                {proceso.origen && <span>{ORIGEN_PROCESO[proceso.origen] ?? proceso.origen}</span>}
+                {proceso.fecha_creacion && (
+                  <span title={`Creado el ${fmtDate(proceso.fecha_creacion)}`}>
+                    {diasDesde(proceso.fecha_creacion) === 0 ? "Creado hoy" : `Hace ${diasDesde(proceso.fecha_creacion)} ${diasDesde(proceso.fecha_creacion) === 1 ? "día" : "días"}`}
+                  </span>
+                )}
+                {/* El asistente paso a paso (Inscribir a mano) sirve para cualquier proceso abierto. */}
+                {proceso.estado !== "contratado" && proceso.estado !== "cierre" && (
+                  <Link
+                    href={`/candidatos/inscribir?proceso=${proceso.id}`}
+                    onClick={(e) => {
+                      if (cambiado) {
+                        e.preventDefault();
+                        toast.warning("Guarde los cambios de la ficha antes de seguir paso a paso.");
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 font-medium text-[#4F46E5] hover:underline"
+                  >
+                    <Footprints className="h-3 w-3" /> Seguir paso a paso
+                  </Link>
+                )}
+              </div>
             )}
           </div>
-          <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Cerrar">
+          <button type="button" onClick={() => void pedirCerrar()} className="text-gray-400 hover:text-gray-600" aria-label="Cerrar">
             <X className="h-5 w-5" />
           </button>
         </div>
 
+        {soloLectura && (
+          <SinPermiso className="mx-5 mt-3" paraQue="cambiar esta ficha (datos, etapa, citas, carpeta, contratación). Puede verla completa" permiso="candidatos.editar" />
+        )}
+
+        {proceso && (proceso.estado === "cierre" || proceso.estado === "contratado") && (
+          <p className="mx-5 mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-gray-600">
+            {proceso.estado === "cierre"
+              ? `Proceso cerrado${proceso.causa_no_contrato ? `: ${proceso.causa_no_contrato}` : ""}. Por eso las acciones de selección (citar, exámenes, carpeta…) no aparecen.`
+              : "Ya está contratado: la selección terminó y el alta sigue en Recursos Humanos."}
+            {proceso.estado === "cierre" && puedeEditar && " Si fue un error, reábralo: cambie «Estado del proceso» a la etapa en la que iba y guarde."}
+          </p>
+        )}
+
         <div className={proceso ? "grid min-h-0 flex-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]" : ""}>
         <div className={`p-5 ${proceso ? "min-h-0 lg:overflow-y-auto lg:border-r lg:border-[#F1F5F9]" : ""}`}>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Nombre completo *">
-            <input
-              required
-              value={form.nombre}
-              onChange={(e) => set("nombre", e.target.value)}
-              className={inputCls}
-              placeholder="Nombre del candidato"
-            />
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Cédula *">
-              <input required value={form.cedula} onChange={(e) => set("cedula", e.target.value)} className={inputCls} />
-            </Field>
-            <Field label="Celular">
-              <input value={form.celular ?? ""} onChange={(e) => set("celular", e.target.value)} className={inputCls} />
-            </Field>
-          </div>
+        <fieldset disabled={soloLectura} className="min-w-0 space-y-4">
+          <Grupo icono={UserRound} titulo="Candidato">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Nombre completo *">
+                <input
+                  required
+                  value={form.nombre}
+                  onChange={(e) => set("nombre", e.target.value)}
+                  className={inputCls}
+                  placeholder="Nombre del candidato"
+                />
+              </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Cédula *">
+                  <input required value={form.cedula} onChange={(e) => set("cedula", e.target.value)} className={inputCls} />
+                </Field>
+                {/* Obligatorio (4-dic-2026): sin él no se le pueden enviar los mensajes. En los que no lo
+                    tenían no se exige para guardar lo demás. */}
+                <Field label={!proceso || proceso.celular ? "Celular *" : "Celular"}>
+                  <input
+                    required={!proceso || !!proceso.celular}
+                    inputMode="tel"
+                    value={form.celular ?? ""}
+                    onChange={(e) => set("celular", e.target.value)}
+                    placeholder="Ej.: 3001234567"
+                    className={inputCls}
+                  />
+                </Field>
+              </div>
+            </div>
+          </Grupo>
 
-          <Field label="Vacante">
-            <select
-              value={form.vacancy_id ?? ""}
-              onChange={(e) => set("vacancy_id", e.target.value || null)}
-              className={inputCls}
-            >
-              <option value="">— Sin vacante —</option>
-              {vacancies.map((v) => (
-                <option key={v.id} value={v.id}>{v.title}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Fecha de creación">
-            <input
-              type="date"
-              value={form.fecha_creacion}
-              onChange={(e) => set("fecha_creacion", e.target.value)}
-              className={inputCls}
-            />
-          </Field>
-          <Field label="Medio de postulación">
-            <select
-              value={form.medio_postulacion ?? ""}
-              onChange={(e) => set("medio_postulacion", e.target.value)}
-              className={inputCls}
-            >
-              {MEDIOS_POSTULACION.map((m) => (
-                <option key={m.value} value={m.value}>{m.label}</option>
-              ))}
-            </select>
-          </Field>
+          <Grupo icono={Workflow} titulo="Proceso">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Estado del proceso">
+                <select value={form.estado} onChange={(e) => set("estado", e.target.value)} className={inputCls}>
+                  {PROCESO_ESTADOS.map((e) => (
+                    <option key={e.value} value={e.value}>{e.label}</option>
+                  ))}
+                </select>
+              </Field>
+              {form.estado === "cierre" ? (
+                <Field label="Causa de no contrato">
+                  <input
+                    list="causas-no-contrato"
+                    value={form.causa_no_contrato ?? ""}
+                    onChange={(e) => set("causa_no_contrato", e.target.value)}
+                    className={inputCls}
+                    placeholder="Selecciona o escribe la causa"
+                  />
+                  <datalist id="causas-no-contrato">
+                    {CAUSAS_NO_CONTRATO.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                </Field>
+              ) : (
+                <Field label="Reingreso">
+                  <label className="flex h-9 items-center gap-2 text-sm text-gray-700">
+                    <input
+                      type="checkbox"
+                      checked={form.reingreso}
+                      onChange={(e) => set("reingreso", e.target.checked)}
+                      className="h-4 w-4 rounded border-gray-300 accent-[#4F46E5]"
+                    />
+                    Es reingreso (trabajó antes en la empresa)
+                  </label>
+                </Field>
+              )}
+              <Field label="Vacante">
+                <select
+                  value={form.vacancy_id ?? ""}
+                  onChange={(e) => set("vacancy_id", e.target.value || null)}
+                  className={inputCls}
+                >
+                  <option value="">— Sin vacante —</option>
+                  {vacancies.map((v) => (
+                    <option key={v.id} value={v.id}>{v.title}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Medio de postulación">
+                <select
+                  value={form.medio_postulacion ?? ""}
+                  onChange={(e) => set("medio_postulacion", e.target.value)}
+                  className={inputCls}
+                >
+                  {!form.medio_postulacion && <option value="">Sin dato</option>}
+                  {MEDIOS_POSTULACION.map((m) => (
+                    <option key={m.value} value={m.value}>{m.label}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Fecha de creación">
+                <input
+                  type="date"
+                  value={form.fecha_creacion}
+                  onChange={(e) => set("fecha_creacion", e.target.value)}
+                  className={inputCls}
+                />
+              </Field>
+            </div>
+          </Grupo>
 
-          <Field label="Estado del proceso">
-            <select value={form.estado} onChange={(e) => set("estado", e.target.value)} className={inputCls}>
-              {PROCESO_ESTADOS.map((e) => (
-                <option key={e.value} value={e.value}>{e.label}</option>
-              ))}
-            </select>
-          </Field>
-          {form.estado === "cierre" ? (
-            <Field label="Causa de no contrato">
-              <input
-                list="causas-no-contrato"
-                value={form.causa_no_contrato ?? ""}
-                onChange={(e) => set("causa_no_contrato", e.target.value)}
-                className={inputCls}
-                placeholder="Selecciona o escribe la causa"
-              />
-              <datalist id="causas-no-contrato">
-                {CAUSAS_NO_CONTRATO.map((c) => (
-                  <option key={c} value={c} />
-                ))}
-              </datalist>
-            </Field>
-          ) : (
-            <Field label="Reingreso">
-              <label className="flex h-9 items-center gap-2 text-sm text-gray-700">
+          <Grupo icono={StickyNote} titulo="Observación">
+              <div>
+                <textarea
+                  aria-label="Observación"
+                  rows={3}
+                  value={form.observacion ?? ""}
+                  onChange={(e) => set("observacion", e.target.value)}
+                  className={`${inputCls} h-auto py-2`}
+                  placeholder="Notas del proceso: citaciones, llamadas, resultados..."
+                />
+              </div>
+          </Grupo>
+
+          <Grupo icono={ShieldCheck} titulo="Licencia, SIMIT y antecedentes">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Categoría de licencia (RUNT)">
+                <input
+                  list="licencia-categorias"
+                  value={form.licencia_categoria ?? ""}
+                  onChange={(e) => set("licencia_categoria", e.target.value)}
+                  className={inputCls}
+                  placeholder="Ej.: C2"
+                />
+                <datalist id="licencia-categorias">
+                  {LICENCIA_CATEGORIAS.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              </Field>
+              <Field label="Antecedentes policía">
+                <select
+                  value={form.antecedentes ?? ""}
+                  onChange={(e) => set("antecedentes", e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="">Sin verificar</option>
+                  {ANTECEDENTES_ESTADOS.map((a) => (
+                    <option key={a.value} value={a.value}>{a.label}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="SIMIT">
+                <select value={form.simit ?? ""} onChange={(e) => set("simit", e.target.value)} className={inputCls}>
+                  <option value="">Sin verificar</option>
+                  {SIMIT_ESTADOS.map((s) => (
+                    <option key={s.value} value={s.value}>{s.label}</option>
+                  ))}
+                </select>
+              </Field>
+              {showDeuda ? (
+                <Field label="Valor deuda SIMIT (COP)">
+                  {/* Texto con formato es-CO: el punto es separador de MILES
+                      (1.250.000). Un input number lo tomaba como decimal. */}
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={form.simit_valor ? form.simit_valor.toLocaleString("es-CO") : ""}
+                    onChange={(e) => {
+                      const digitos = e.target.value.replace(/\D/g, "");
+                      set("simit_valor", digitos ? Number(digitos) : 0);
+                    }}
+                    className={inputCls}
+                    placeholder="1.250.000"
+                  />
+                </Field>
+              ) : null}
+            </div>
+            <div className="mt-1">
+              <label className="mt-2 flex items-center gap-2 text-sm text-gray-700">
                 <input
                   type="checkbox"
-                  checked={form.reingreso}
-                  onChange={(e) => set("reingreso", e.target.checked)}
-                  className="h-4 w-4 rounded border-gray-300 accent-[#4F46E5]"
+                  checked={Boolean(proceso?.licencia_runt) || Boolean(form.licencia_verificada_runt)}
+                  disabled={Boolean(proceso?.licencia_runt)}
+                  onChange={(e) => set("licencia_verificada_runt", e.target.checked)}
+                  className="h-4 w-4 rounded border-gray-300 accent-[#4F46E5] disabled:opacity-60"
                 />
-                Es reingreso (trabajó antes en la empresa)
+                Licencia verificada en el RUNT
+                {proceso?.licencia_runt && (
+                  <span className="text-xs text-gray-500">
+                    (consultada con Croma
+                    {proceso.licencia_runt.consultadoEl ? ` el ${new Date(proceso.licencia_runt.consultadoEl).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })}` : ""}
+                    )
+                  </span>
+                )}
               </label>
-            </Field>
-          )}
+              {proceso?.licencia_runt && (proceso.licencia_runt.restricciones?.length ?? 0) > 0 && (
+                <p className="mt-2 text-sm text-gray-700">
+                  <span className="font-medium">Restricciones de la licencia (RUNT):</span> {proceso.licencia_runt.restricciones!.join(" · ")}
+                </p>
+              )}
+              {requiereLentes(proceso?.licencia_runt?.restricciones) && (
+                <p className="mt-1 text-sm font-medium text-amber-700">Debe traer los lentes a la prueba de manejo (restricción de la licencia).</p>
+              )}
+              {proceso?.renovara_licencia != null && (
+                <p className="mt-1 text-sm text-gray-700">
+                  Licencia vencida: {proceso.renovara_licencia ? "dijo que la va a renovar." : "dijo que no la va a renovar."}
+                </p>
+              )}
+            </div>
+          </Grupo>
 
-          <Field label="¿Viene recomendado? (Plan Padrino)">
-            <select
-              value={form.recomendado == null ? "" : form.recomendado ? "si" : "no"}
-              onChange={(e) => set("recomendado", e.target.value === "" ? null : e.target.value === "si")}
-              disabled={!puedeCorregirRecomendado}
-              title={puedeCorregirRecomendado ? undefined : "Lo responde el candidato en el chat. Lo corrige quien tiene «Plan Padrino · aprobación» (en un candidato creado a mano, también «Plan Padrino · registro»)."}
-              className={inputCls}
-            >
-              <option value="">Sin respuesta</option>
-              <option value="si">Sí, viene recomendado</option>
-              <option value="no">No</option>
-            </select>
-            {!puedeCorregirRecomendado && (
-              <p className="mt-1 text-[11px] text-gray-500">Lo responde el candidato en el chat; lo corrige quien tiene «Plan Padrino · aprobación».</p>
-            )}
-          </Field>
-          {cambiaRecomendado && (
-            <Field label="Motivo del cambio (queda en el historial)">
-              <input
-                type="text"
-                value={form.recomendado_motivo ?? ""}
-                onChange={(e) => set("recomendado_motivo", e.target.value)}
-                placeholder="Por ejemplo: se equivocó en el chat; lo confirmó el padrino"
-                maxLength={300}
-                required
-                className={inputCls}
-              />
-            </Field>
-          )}
-          {form.recomendado === true && (
-            <Field label="Quién lo recomendó (opcional)">
-              <input
-                type="text"
-                value={form.recomendado_por ?? ""}
-                onChange={(e) => set("recomendado_por", e.target.value)}
-                disabled={!puedeCorregirRecomendado}
-                placeholder="Si se sabe; el padrino se asigna en el Plan Padrino"
-                maxLength={120}
-                className={inputCls}
-              />
-            </Field>
-          )}
-
-          <Field label="SIMIT">
-            <select value={form.simit ?? ""} onChange={(e) => set("simit", e.target.value)} className={inputCls}>
-              <option value="">Sin verificar</option>
-              {SIMIT_ESTADOS.map((s) => (
-                <option key={s.value} value={s.value}>{s.label}</option>
-              ))}
-            </select>
-          </Field>
-          {showDeuda ? (
-            <Field label="Valor deuda SIMIT (COP)">
-              {/* Texto con formato es-CO: el punto es separador de MILES
-                  (1.250.000). Un input number lo tomaba como decimal. */}
-              <input
-                type="text"
-                inputMode="numeric"
-                value={form.simit_valor ? form.simit_valor.toLocaleString("es-CO") : ""}
-                onChange={(e) => {
-                  const digitos = e.target.value.replace(/\D/g, "");
-                  set("simit_valor", digitos ? Number(digitos) : 0);
-                }}
-                className={inputCls}
-                placeholder="1.250.000"
-              />
-            </Field>
-          ) : (
-            <div className="hidden sm:block" />
-          )}
-
-          <Field label="Antecedentes policía">
-            <select
-              value={form.antecedentes ?? ""}
-              onChange={(e) => set("antecedentes", e.target.value)}
-              className={inputCls}
-            >
-              <option value="">Sin verificar</option>
-              {ANTECEDENTES_ESTADOS.map((a) => (
-                <option key={a.value} value={a.value}>{a.label}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Categoría de licencia (RUNT)">
-            <input
-              list="licencia-categorias"
-              value={form.licencia_categoria ?? ""}
-              onChange={(e) => set("licencia_categoria", e.target.value)}
-              className={inputCls}
-              placeholder="C2"
-            />
-            <datalist id="licencia-categorias">
-              {LICENCIA_CATEGORIAS.map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
-          </Field>
-
-          <div className="sm:col-span-2 rounded-lg border border-[#F1F5F9] bg-[#F8FAFC] p-3">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Prefiltro</p>
-            <div className={`grid grid-cols-2 gap-3 ${proceso ? "xl:grid-cols-4" : "sm:grid-cols-4"}`}>
+          <Grupo icono={ListChecks} titulo="Prefiltro">
+            <div className={`grid grid-cols-2 gap-3 ${proceso ? "" : "sm:grid-cols-4"}`}>
               <Field label="Edad">
                 <input
                   type="number"
@@ -1068,7 +1182,7 @@ export function ProcesoFormDialog({
                 )}
               </Field>
               <Field label="Ciudad donde vive">
-                <input value={form.ciudad_residencia ?? ""} onChange={(e) => set("ciudad_residencia", e.target.value)} className={inputCls} placeholder="Barranquilla" />
+                <input value={form.ciudad_residencia ?? ""} onChange={(e) => set("ciudad_residencia", e.target.value)} className={inputCls} placeholder="Ej.: Barranquilla" />
               </Field>
               <Field label="¿Se traslada?">
                 <select
@@ -1092,41 +1206,59 @@ export function ProcesoFormDialog({
                 />
               </Field>
             </div>
-            <label className="mt-3 flex items-center gap-2 text-sm text-gray-700">
-              <input
-                type="checkbox"
-                checked={Boolean(proceso?.licencia_runt) || Boolean(form.licencia_verificada_runt)}
-                disabled={Boolean(proceso?.licencia_runt)}
-                onChange={(e) => set("licencia_verificada_runt", e.target.checked)}
-                className="h-4 w-4 rounded border-gray-300 accent-[#4F46E5] disabled:opacity-60"
-              />
-              Licencia verificada en el RUNT
-              {proceso?.licencia_runt && (
-                <span className="text-xs text-gray-500">
-                  (consultada con Croma
-                  {proceso.licencia_runt.consultadoEl ? ` el ${new Date(proceso.licencia_runt.consultadoEl).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })}` : ""}
-                  )
-                </span>
+          </Grupo>
+
+          <Grupo icono={HeartHandshake} titulo="Plan Padrino">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="¿Viene recomendado? (Plan Padrino)">
+                <select
+                  value={form.recomendado == null ? "" : form.recomendado ? "si" : "no"}
+                  onChange={(e) => set("recomendado", e.target.value === "" ? null : e.target.value === "si")}
+                  disabled={!puedeCorregirRecomendado}
+                  title={puedeCorregirRecomendado ? undefined : "Lo responde el candidato en el chat. Lo corrige quien tiene «Plan Padrino · aprobación» (en un candidato creado a mano, también «Plan Padrino · registro»)."}
+                  className={inputCls}
+                >
+                  <option value="">Sin respuesta</option>
+                  <option value="si">Sí, viene recomendado</option>
+                  <option value="no">No</option>
+                </select>
+                {!puedeCorregirRecomendado && (
+                  <p className="mt-1 text-[11px] text-gray-500">Lo responde el candidato en el chat; lo corrige quien tiene «Plan Padrino · aprobación».</p>
+                )}
+              </Field>
+              {cambiaRecomendado && (
+                <Field label="Motivo del cambio (queda en el historial)">
+                  <input
+                    type="text"
+                    value={form.recomendado_motivo ?? ""}
+                    onChange={(e) => set("recomendado_motivo", e.target.value)}
+                    placeholder="Por ejemplo: se equivocó en el chat; lo confirmó el padrino"
+                    maxLength={300}
+                    required
+                    className={inputCls}
+                  />
+                </Field>
               )}
-            </label>
-            {proceso?.licencia_runt && (proceso.licencia_runt.restricciones?.length ?? 0) > 0 && (
-              <p className="mt-2 text-sm text-gray-700">
-                <span className="font-medium">Restricciones de la licencia (RUNT):</span> {proceso.licencia_runt.restricciones!.join(" · ")}
-              </p>
-            )}
-            {requiereLentes(proceso?.licencia_runt?.restricciones) && (
-              <p className="mt-1 text-sm font-medium text-amber-700">Debe traer los lentes a la prueba de manejo (restricción de la licencia).</p>
-            )}
-            {proceso?.renovara_licencia != null && (
-              <p className="mt-1 text-sm text-gray-700">
-                Licencia vencida: {proceso.renovara_licencia ? "dijo que la va a renovar." : "dijo que no la va a renovar."}
-              </p>
-            )}
-          </div>
+              {form.recomendado === true && (
+                <Field label="Quién lo recomendó (opcional)">
+                  <input
+                    type="text"
+                    value={form.recomendado_por ?? ""}
+                    onChange={(e) => set("recomendado_por", e.target.value)}
+                    disabled={!puedeCorregirRecomendado}
+                    placeholder="Si se sabe; el padrino se asigna en el Plan Padrino"
+                    maxLength={120}
+                    className={inputCls}
+                  />
+                </Field>
+              )}
+            </div>
+          </Grupo>
 
           {/* Las fechas casi siempre las llena el sistema (citar, exámenes, contratar): plegadas para no alargar la ficha. */}
-          <details className="group sm:col-span-2 rounded-lg border border-[#F1F5F9] p-3" open={!proceso}>
-            <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-gray-500">
+          <details className="group rounded-xl border border-[#E2E8F0] p-4" open={!proceso}>
+            <summary className="flex cursor-pointer select-none items-center gap-2 text-sm font-semibold text-gray-900">
+              <CalendarDays className="h-4 w-4 text-[#4F46E5]" />
               Fechas del proceso
               {proceso && (
                 <span className="ml-2 font-normal normal-case tracking-normal text-gray-400">
@@ -1200,19 +1332,7 @@ export function ProcesoFormDialog({
               )}
             </div>
           </details>
-
-          <div className="sm:col-span-2">
-            <Field label="Observación">
-              <textarea
-                rows={2}
-                value={form.observacion ?? ""}
-                onChange={(e) => set("observacion", e.target.value)}
-                className={`${inputCls} h-auto py-2`}
-                placeholder="Notas del proceso: citaciones, llamadas, resultados..."
-              />
-            </Field>
-          </div>
-        </div>
+        </fieldset>
 
         </div>
 
@@ -1291,10 +1411,27 @@ export function ProcesoFormDialog({
               <Trash2 className="h-3.5 w-3.5" /> Eliminar proceso
             </button>
           )}
-          <Button type="button" variant="outline" onClick={onClose} disabled={isPending}>
-            Cancelar
+          {proceso && (
+            <span className={`mr-1 hidden items-center gap-1.5 text-xs sm:inline-flex ${cambiado ? "font-medium text-amber-700" : "text-gray-400"}`} title="Ctrl+S guarda">
+              <span className={`h-2 w-2 rounded-full ${cambiado ? "bg-amber-500" : "bg-gray-300"}`} />
+              {soloLectura ? "Solo lectura" : cambiado ? "Cambios sin guardar (Ctrl+S guarda)" : "Sin cambios por guardar · lo de la derecha se guarda solo"}
+            </span>
+          )}
+          <Button type="button" variant="outline" onClick={() => void pedirCerrar()} disabled={isPending}>
+            {proceso && !cambiado ? "Cerrar" : "Cancelar"}
           </Button>
-          <Button type="submit" disabled={isPending} className="bg-[#4F46E5] text-white hover:bg-[#4338CA]">
+          <Button
+            type="submit"
+            disabled={isPending || soloLectura || (!!proceso && !cambiado)}
+            title={
+              soloLectura
+                ? "Sin el permiso «Candidatos · Editar» no se puede guardar."
+                : proceso && !cambiado
+                  ? "No ha cambiado nada en la ficha (lo de las pestañas de la derecha se guarda solo)."
+                  : "Ctrl+S"
+            }
+            className="bg-[#4F46E5] text-white hover:bg-[#4338CA]"
+          >
             {isPending ? "Guardando..." : proceso ? "Guardar cambios" : "Crear proceso"}
           </Button>
         </div>
@@ -1305,6 +1442,27 @@ export function ProcesoFormDialog({
 
 const inputCls =
   "h-9 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm text-gray-700 outline-none focus:border-[#4F46E5] focus:ring-2 focus:ring-[#4F46E5]/20";
+
+/** Un grupo de la ficha con su título (4-dic-2026: los campos iban todos seguidos, sin agrupar). */
+function Grupo({ icono: Icono, titulo, children }: { icono: React.ComponentType<{ className?: string }>; titulo: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-xl border border-[#E2E8F0] p-4">
+      <h4 className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-900">
+        <Icono className="h-4 w-4 text-[#4F46E5]" />
+        {titulo}
+      </h4>
+      {children}
+    </section>
+  );
+}
+
+const ORIGEN_PROCESO: Record<string, string> = { whatsapp_agente: "Asistente de WhatsApp", manual: "Creado a mano", chat_prueba: "Chat de prueba" };
+
+/** Días desde una fecha AAAA-MM-DD hasta hoy (Bogotá). */
+function diasDesde(fecha: string): number {
+  const hoy = new Date(`${todayBogota()}T12:00:00Z`).getTime();
+  return Math.max(0, Math.round((hoy - new Date(`${fecha.slice(0, 10)}T12:00:00Z`).getTime()) / 86_400_000));
+}
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (

@@ -13,6 +13,9 @@ import {
 } from "@/app/(dashboard)/candidatos/entrega3-actions";
 import type { AvisoLaboratorio, CitaExamen } from "@/lib/seleccion/laboratorio-lectura";
 import type { ProcesoEnExamenes } from "@/lib/seleccion/laboratorio";
+import { PROCESO_ESTADOS } from "@/lib/contratacion/constants";
+
+const etapa = (estado: string) => PROCESO_ESTADOS.find((e) => e.value === estado)?.label ?? estado;
 
 const hoyBogota = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
 const sumarDias = (f: string, n: number) => {
@@ -63,7 +66,11 @@ function Aviso({ a, procesos, puedeEditar, onListo }: { a: AvisoLaboratorio; pro
       <p className="mt-1 text-xs text-gray-500">
         Lectura: {a.resultado === "apto" ? "apto" : a.resultado === "no_apto" ? "no apto" : a.resultado === "aplazado" ? "aplazado" : "sin resultado claro"}
         {a.fase ? ` · fase ${a.fase}` : ""}
-        {a.procesoNombre ? ` · corresponde a ${a.procesoNombre}` : " · no se pudo asociar a un aspirante"}
+        {a.procesoNombre
+          ? a.sugerido
+            ? ` · parece ser de ${a.procesoNombre} (revíselo antes de confirmar)`
+            : ` · corresponde a ${a.procesoNombre}`
+          : " · no se pudo asociar a un aspirante"}
       </p>
       {puedeEditar && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -71,7 +78,7 @@ function Aviso({ a, procesos, puedeEditar, onListo }: { a: AvisoLaboratorio; pro
             <option value="">Elija el aspirante</option>
             {procesos.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.nombre} · {p.cedula}
+                {p.nombre} · {p.cedula} · {etapa(p.estado)}
               </option>
             ))}
           </select>

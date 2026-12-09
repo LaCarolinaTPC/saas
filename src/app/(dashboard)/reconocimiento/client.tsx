@@ -5,12 +5,14 @@
  * estado (por verificar, por citar, en curso, terminados), registra las rutas
  * que hicieron y las que faltan, los cita y da la fase por terminada.
  */
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { ArrowLeft, CalendarClock, CalendarPlus, CheckCircle2, ChevronDown, ChevronUp, Loader2, Phone, Plus, Route, Trash2, XCircle } from "lucide-react";
 import { fechaEnTexto, horaEnTexto } from "@/lib/seleccion/agenda";
 import { PROCESO_ESTADOS } from "@/lib/contratacion/constants";
 import type { AspiranteReconocimiento, EstadoReconocimiento, PantallaReconocimiento } from "@/lib/seleccion/reconocimiento-servidor";
+import type { MensajePrueba } from "@/lib/seleccion/mensajes-prueba";
+import { ETIQUETA_MENSAJE, EVENTO_PRUEBA, avisarPrueba } from "@/components/seleccion/profesor-tipos";
 import {
   citarReconocimientoAccion,
   citarTodosReconocimientoAccion,
@@ -43,7 +45,60 @@ const botonSec = "flex min-h-11 items-center justify-center gap-2 rounded-lg bor
 
 type Aviso = { ok: boolean; texto: string } | null;
 
-export function ReconocimientoClient({ puedeEditar, enCandidatos = false }: { puedeEditar: boolean; enCandidatos?: boolean }) {
+/** Lo que devuelve cada acción. En el chat de prueba trae los mensajes que le saldrían al aspirante. */
+type ResultadoAccion = { ok: boolean; error?: string; texto?: string; envio?: string; mensajes?: MensajePrueba[] };
+
+/**
+ * Las acciones de la pantalla. Por defecto, las reales; el chat de prueba
+ * (Candidatos › Selección › Probar el asistente) pasa las suyas, que solo tocan
+ * candidatos de prueba y devuelven los mensajes en vez de enviarlos (5-dic-2026).
+ */
+export interface AccionesReconocimiento {
+  datos: (incluirPrueba: boolean) => Promise<PantallaReconocimiento>;
+  rutas: (procesoId: string, salidas: { ruta: string; resultado: "aprendida" | "repetir" }[], observacion: string) => Promise<ResultadoAccion>;
+  citar: (procesoId: string, fecha: string, hora: string) => Promise<ResultadoAccion>;
+  citarTodos: (procesoIds: string[], fecha: string, hora: string) => Promise<ResultadoAccion & { citados?: number; fallidos?: { procesoId: string; error: string }[] }>;
+  llegada: (citaId: string, llego: boolean) => Promise<ResultadoAccion>;
+  finalizar: (procesoId: string, nota: string) => Promise<ResultadoAccion>;
+  reabrir: (procesoId: string) => Promise<ResultadoAccion>;
+  noContinua: (procesoId: string, motivo: string, ruta: string) => Promise<ResultadoAccion>;
+}
+
+const ACCIONES_REALES: AccionesReconocimiento = {
+  datos: datosReconocimiento,
+  rutas: rutasReconocimientoAccion,
+  citar: citarReconocimientoAccion,
+  citarTodos: citarTodosReconocimientoAccion,
+  llegada: llegadaReconocimientoAccion,
+  finalizar: finalizarReconocimientoAccion,
+  reabrir: reabrirReconocimientoAccion,
+  noContinua: noContinuaReconocimientoAccion,
+};
+
+const Contexto = createContext<{ acciones: AccionesReconocimiento; modoPrueba: boolean }>({ acciones: ACCIONES_REALES, modoPrueba: false });
+
+/** En el chat de prueba, los mensajes que le saldrían al aspirante entran a su chat. */
+function mostrarEnChatDePrueba(r: ResultadoAccion, procesoId?: string) {
+  const mensajes = r.mensajes ?? [];
+  for (const m of mensajes) avisarPrueba({ texto: m.texto, procesoId: m.procesoId ?? procesoId, etiqueta: ETIQUETA_MENSAJE[m.clave] ?? "Mensaje al aspirante", clave: m.clave, adjuntos: m.adjuntos });
+  if (!mensajes.length) avisarPrueba(procesoId ? { procesoId } : {});
+}
+
+/** En el chat de prueba no sale nada por WhatsApp: el aviso lo dice como es. */
+const textoSegunModo = (texto: string, modoPrueba: boolean) => (modoPrueba ? texto.replace(/por WhatsApp/g, "en su chat de prueba") : texto);
+
+export function ReconocimientoClient({
+  puedeEditar,
+  enCandidatos = false,
+  acciones = ACCIONES_REALES,
+  modoPrueba = false,
+}: {
+  puedeEditar: boolean;
+  enCandidatos?: boolean;
+  acciones?: AccionesReconocimiento;
+  /** Dentro del panel lateral del chat de prueba: angosto, solo candidatos de prueba y sin WhatsApp. */
+  modoPrueba?: boolean;
+}) {
   const [datos, setDatos] = useState<PantallaReconocimiento | null>(null);
   const [pestana, setPestana] = useState<EstadoReconocimiento>("pendiente");
   // La primera vez abre en la primera pestaña con aspirantes (por citar, por verificar, en curso).
@@ -53,7 +108,8 @@ export function ReconocimientoClient({ puedeEditar, enCandidatos = false }: { pu
   const [error, setError] = useState<string | null>(null);
 
   const cargar = useCallback(() => {
-    datosReconocimiento(conPrueba)
+    acciones
+      .datos(conPrueba)
       .then((d) => {
         setDatos(d);
         setError(null);
@@ -64,8 +120,15 @@ export function ReconocimientoClient({ puedeEditar, enCandidatos = false }: { pu
         }
       })
       .catch((e: Error) => setError(e.message));
-  }, [conPrueba, elegida]);
+  }, [acciones, conPrueba, elegida]);
   useEffect(cargar, [cargar]);
+  // En el chat de prueba: lo que pasa en el chat, con el profesor o con el laboratorio se ve aquí sin recargar.
+  useEffect(() => {
+    if (!modoPrueba) return;
+    window.addEventListener(EVENTO_PRUEBA, cargar);
+    return () => window.removeEventListener(EVENTO_PRUEBA, cargar);
+  }, [modoPrueba, cargar]);
+  const contexto = useMemo(() => ({ acciones, modoPrueba }), [acciones, modoPrueba]);
 
   const porEstado = useMemo(() => {
     const m: Record<EstadoReconocimiento, AspiranteReconocimiento[]> = { por_verificar: [], pendiente: [], en_curso: [], finalizado: [] };
@@ -80,12 +143,13 @@ export function ReconocimientoClient({ puedeEditar, enCandidatos = false }: { pu
     const q = norm(busqueda.trim());
     return !q || norm(a.nombre).includes(q) || a.cedula.includes(q.replace(/\D/g, "") || "\u0000");
   });
-  const ayuda = PESTANAS.find((p) => p.id === pestana)!.ayuda;
+  const ayuda = textoSegunModo(PESTANAS.find((p) => p.id === pestana)!.ayuda, modoPrueba);
   // En pantalla ancha, el detalle va al lado: el elegido o, si no hay, el primero de la lista.
-  const elegidoAncho = lista.find((a) => a.procesoId === abierto) ?? lista[0] ?? null;
+  const elegidoAncho = modoPrueba ? null : (lista.find((a) => a.procesoId === abierto) ?? lista[0] ?? null);
 
   return (
-    <div className={`mx-auto w-full space-y-4 p-4 pb-24 sm:p-6 ${enCandidatos ? "max-w-7xl" : "max-w-3xl lg:max-w-7xl"}`}>
+    <Contexto.Provider value={contexto}>
+    <div className={modoPrueba ? "w-full space-y-3" : `mx-auto w-full space-y-4 p-4 pb-24 sm:p-6 ${enCandidatos ? "max-w-7xl" : "max-w-3xl lg:max-w-7xl"}`}>
       {enCandidatos && (
         <Link href="/candidatos" className="inline-flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-800">
           <ArrowLeft className="h-3.5 w-3.5" /> Volver a Candidatos
@@ -101,9 +165,11 @@ export function ReconocimientoClient({ puedeEditar, enCandidatos = false }: { pu
             Aspirantes desde la fase 1 de exámenes hasta terminar el reconocimiento. {datos ? `Para terminar: ${datos.minimas} rutas${datos.obligatorias.length ? `, entre ellas ${datos.obligatorias.join(", ")}` : ""}.` : ""}
           </p>
         </div>
-        <label className="flex items-center gap-1.5 self-center text-xs text-gray-500">
-          <input type="checkbox" checked={conPrueba} onChange={(e) => setConPrueba(e.target.checked)} /> Incluir aspirantes de prueba
-        </label>
+        {!modoPrueba && (
+          <label className="flex items-center gap-1.5 self-center text-xs text-gray-500">
+            <input type="checkbox" checked={conPrueba} onChange={(e) => setConPrueba(e.target.checked)} /> Incluir aspirantes de prueba
+          </label>
+        )}
       </div>
 
       {datos && !datos.disponible && (
@@ -112,7 +178,7 @@ export function ReconocimientoClient({ puedeEditar, enCandidatos = false }: { pu
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
       {/* Un recuadro por estado: el número y, al tocarlo, su lista. */}
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <div className={`grid grid-cols-2 gap-2 ${modoPrueba ? "" : "lg:grid-cols-4"}`}>
         {PESTANAS.map((p) => {
           const activa = pestana === p.id;
           const n = porEstado[p.id].length;
@@ -148,7 +214,7 @@ export function ReconocimientoClient({ puedeEditar, enCandidatos = false }: { pu
       ) : lista.length === 0 ? (
         <p className="rounded-xl border border-dashed border-[#E2E8F0] p-6 text-center text-sm text-gray-500">{busqueda ? "Nadie coincide con la búsqueda." : "No hay aspirantes aquí."}</p>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className={`grid gap-4 ${modoPrueba ? "" : "lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"}`}>
           <ul className="space-y-2">
             {lista.map((a) => (
               <li key={a.procesoId} className="rounded-xl border border-[#E2E8F0] bg-white">
@@ -160,7 +226,7 @@ export function ReconocimientoClient({ puedeEditar, enCandidatos = false }: { pu
                 />
                 {/* En el celular, el detalle se abre debajo; en pantalla ancha va al lado. */}
                 {abierto === a.procesoId && (
-                  <div className="border-t border-[#F1F5F9] p-3 lg:hidden">
+                  <div className={`border-t border-[#F1F5F9] p-3 ${modoPrueba ? "" : "lg:hidden"}`}>
                     <DetalleAspirante a={a} rutas={datos.rutas} sugerida={datos.sugerida} puedeEditar={puedeEditar} onCambio={cargar} />
                   </div>
                 )}
@@ -177,6 +243,7 @@ export function ReconocimientoClient({ puedeEditar, enCandidatos = false }: { pu
         </div>
       )}
     </div>
+    </Contexto.Provider>
   );
 }
 
@@ -198,11 +265,12 @@ function Avance({ a }: { a: AspiranteReconocimiento }) {
 
 /** Un aspirante en la lista: lo justo para decidir a quién atender. */
 function FilaAspirante({ a, elegido, abierta, onAbrir }: { a: AspiranteReconocimiento; elegido: boolean; abierta: boolean; onAbrir: () => void }) {
+  const { modoPrueba } = useContext(Contexto);
   return (
     <button
       type="button"
       onClick={onAbrir}
-      className={`flex w-full items-start justify-between gap-2 rounded-xl p-3 text-left ${elegido ? "lg:bg-[#EEF2FF] lg:ring-1 lg:ring-[#4F46E5]/40" : "lg:hover:bg-gray-50"}`}
+      className={`flex w-full items-start justify-between gap-2 rounded-xl p-3 text-left ${modoPrueba ? "" : elegido ? "lg:bg-[#EEF2FF] lg:ring-1 lg:ring-[#4F46E5]/40" : "lg:hover:bg-gray-50"}`}
     >
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold text-gray-900">
@@ -226,7 +294,7 @@ function FilaAspirante({ a, elegido, abierta, onAbrir }: { a: AspiranteReconocim
           </p>
         )}
       </div>
-      <span className="lg:hidden">{abierta ? <ChevronUp className="h-5 w-5 shrink-0 text-gray-400" /> : <ChevronDown className="h-5 w-5 shrink-0 text-gray-400" />}</span>
+      <span className={modoPrueba ? "" : "lg:hidden"}>{abierta ? <ChevronUp className="h-5 w-5 shrink-0 text-gray-400" /> : <ChevronDown className="h-5 w-5 shrink-0 text-gray-400" />}</span>
     </button>
   );
 }
@@ -247,13 +315,15 @@ function DetalleAspirante({
   onCambio: () => void;
   conEncabezado?: boolean;
 }) {
+  const { acciones, modoPrueba } = useContext(Contexto);
   const [aviso, setAviso] = useState<Aviso>(null);
   const [ocupado, enTransicion] = useTransition();
-  const correr = (accion: () => Promise<{ ok: boolean; error?: string }>, exito: string) =>
+  const correr = (accion: () => Promise<ResultadoAccion>, exito: string) =>
     enTransicion(async () => {
       setAviso(null);
-      const r = await accion().catch((e: Error) => ({ ok: false, error: e.message }));
-      setAviso(r.ok ? { ok: true, texto: exito } : { ok: false, texto: r.error ?? "No se pudo completar." });
+      const r: ResultadoAccion = await accion().catch((e: Error) => ({ ok: false, error: e.message }));
+      setAviso(r.ok ? { ok: true, texto: textoSegunModo(exito, modoPrueba) } : { ok: false, texto: r.error ?? "No se pudo completar." });
+      if (r.ok && modoPrueba) mostrarEnChatDePrueba(r, a.procesoId);
       if (r.ok) onCambio();
     });
 
@@ -317,24 +387,24 @@ function DetalleAspirante({
             {a.nota ? ` · ${a.nota}` : ""}
           </p>
           {puedeEditar && (
-            <button type="button" disabled={ocupado} className="text-xs underline" onClick={() => correr(() => reabrirReconocimientoAccion(a.procesoId), "Volvió a «en curso».")}>
+            <button type="button" disabled={ocupado} className="text-xs underline" onClick={() => correr(() => acciones.reabrir(a.procesoId), "Volvió a «en curso».")}>
               Reabrir (lo marqué por error)
             </button>
           )}
         </div>
       ) : (
         puedeEditar && (
-          <div className="grid gap-4 xl:grid-cols-2">
+          <div className={`grid gap-4 ${modoPrueba ? "" : "xl:grid-cols-2"}`}>
             <div className="rounded-lg border border-[#F1F5F9] p-3">
               <Cita a={a} sugerida={sugerida} ocupado={ocupado} correr={correr} />
             </div>
             <div className="rounded-lg border border-[#F1F5F9] p-3">
               <RegistrarRutas a={a} rutas={rutas} ocupado={ocupado} correr={correr} />
             </div>
-            <div className="xl:col-span-2">
+            <div className={modoPrueba ? "" : "xl:col-span-2"}>
               <Terminar a={a} ocupado={ocupado} correr={correr} />
             </div>
-            <div className="xl:col-span-2">
+            <div className={modoPrueba ? "" : "xl:col-span-2"}>
               <NoContinua a={a} ocupado={ocupado} correr={correr} />
             </div>
           </div>
@@ -347,7 +417,7 @@ function DetalleAspirante({
   );
 }
 
-type Correr = (accion: () => Promise<{ ok: boolean; error?: string }>, exito: string) => void;
+type Correr = (accion: () => Promise<ResultadoAccion>, exito: string) => void;
 
 type Sugerida = PantallaReconocimiento["sugerida"];
 
@@ -387,6 +457,7 @@ function CitarTodos({ lista, sugerida, onCambio }: { lista: AspiranteReconocimie
   const fuera = lista.length - citables.length;
   const [fecha, setFecha] = useState(sugerida.fecha);
   const [hora, setHora] = useState(sugerida.hora);
+  const { acciones, modoPrueba } = useContext(Contexto);
   const [confirmar, setConfirmar] = useState(false);
   const [aviso, setAviso] = useState<Aviso>(null);
   const [ocupado, enTransicion] = useTransition();
@@ -394,15 +465,18 @@ function CitarTodos({ lista, sugerida, onCambio }: { lista: AspiranteReconocimie
   const citar = () =>
     enTransicion(async () => {
       setAviso(null);
-      const r = await citarTodosReconocimientoAccion(
-        citables.map((a) => a.procesoId),
-        fecha,
-        hora
-      ).catch((e: Error) => ({ ok: false, error: e.message, citados: 0, fallidos: [] as { procesoId: string; error: string }[] }));
+      const r: Awaited<ReturnType<AccionesReconocimiento["citarTodos"]>> = await acciones
+        .citarTodos(
+          citables.map((a) => a.procesoId),
+          fecha,
+          hora
+        )
+        .catch((e: Error) => ({ ok: false, error: e.message, citados: 0, fallidos: [] as { procesoId: string; error: string }[] }));
+      if (modoPrueba && r.citados) mostrarEnChatDePrueba(r);
       const nombres = (r.fallidos ?? []).map((f) => `${lista.find((a) => a.procesoId === f.procesoId)?.nombre ?? f.procesoId}: ${f.error}`);
       setAviso(
         r.citados
-          ? { ok: !nombres.length, texto: `Citados ${r.citados} para el ${fechaEnTexto(fecha)} a las ${horaEnTexto(hora)}; a cada uno se le avisó por WhatsApp.${nombres.length ? ` No se pudo con: ${nombres.join(" · ")}` : ""}` }
+          ? { ok: !nombres.length, texto: textoSegunModo(`Citados ${r.citados} para el ${fechaEnTexto(fecha)} a las ${horaEnTexto(hora)}; a cada uno se le avisó por WhatsApp.${nombres.length ? ` No se pudo con: ${nombres.join(" · ")}` : ""}`, modoPrueba) }
           : { ok: false, texto: r.error ?? "No se pudo citar a nadie." }
       );
       setConfirmar(false);
@@ -421,7 +495,7 @@ function CitarTodos({ lista, sugerida, onCambio }: { lista: AspiranteReconocimie
           </p>
           <p className="text-xs text-gray-600">
             {citables.length} {citables.length === 1 ? "aspirante" : "aspirantes"} por citar
-            {fuera ? ` (${fuera} con la fase 1 en revisión quedan fuera)` : ""}. A cada uno le llega el aviso por WhatsApp.
+            {fuera ? ` (${fuera} con la fase 1 en revisión quedan fuera)` : ""}. {textoSegunModo("A cada uno le llega el aviso por WhatsApp.", modoPrueba)}
           </p>
           <LineaSugerida sugerida={sugerida} fecha={fecha} hora={hora} usar={usar} />
         </div>
@@ -480,16 +554,17 @@ function Cita({ a, sugerida, ocupado, correr }: { a: AspiranteReconocimiento; su
   // Sin cita, el formulario arranca con la fecha sugerida (el siguiente día hábil en que el profesor puede).
   const [fecha, setFecha] = useState(a.cita?.fecha ?? sugerida.fecha);
   const [hora, setHora] = useState(a.cita?.hora ?? sugerida.hora);
+  const { acciones } = useContext(Contexto);
   const yaEs = a.cita && a.cita.fecha <= hoyBogota();
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium text-gray-700">{a.cita ? "La cita" : "Citar al reconocimiento"}</p>
       {a.cita && yaEs && (
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" disabled={ocupado} className={botonSec} onClick={() => correr(() => llegadaReconocimientoAccion(a.cita!.id, true), "Registrado: llegó.")}>
+          <button type="button" disabled={ocupado} className={botonSec} onClick={() => correr(() => acciones.llegada(a.cita!.id, true), "Registrado: llegó.")}>
             Llegó
           </button>
-          <button type="button" disabled={ocupado} className={botonSec} onClick={() => correr(() => llegadaReconocimientoAccion(a.cita!.id, false), "Registrado: no asistió.")}>
+          <button type="button" disabled={ocupado} className={botonSec} onClick={() => correr(() => acciones.llegada(a.cita!.id, false), "Registrado: no asistió.")}>
             No asistió
           </button>
         </div>
@@ -511,7 +586,7 @@ function Cita({ a, sugerida, ocupado, correr }: { a: AspiranteReconocimiento; su
         type="button"
         disabled={ocupado || !fecha || !hora}
         className={`${botonPri} w-full`}
-        onClick={() => correr(() => citarReconocimientoAccion(a.procesoId, fecha, hora), a.cita ? "Cita movida: se le avisó por WhatsApp." : "Citado: se le avisó por WhatsApp.")}
+        onClick={() => correr(() => acciones.citar(a.procesoId, fecha, hora), a.cita ? "Cita movida: se le avisó por WhatsApp." : "Citado: se le avisó por WhatsApp.")}
       >
         <CalendarClock className="h-4 w-4" /> {a.cita ? "Mover la cita y avisar" : "Citar y avisar"}
       </button>
@@ -523,6 +598,7 @@ function RegistrarRutas({ a, rutas, ocupado, correr }: { a: AspiranteReconocimie
   const sugeridas = rutas.filter((r) => !a.aprendidas.some((x) => x.toLowerCase() === r.toLowerCase()));
   const [filas, setFilas] = useState<{ ruta: string; resultado: "aprendida" | "repetir" }[]>([{ ruta: "", resultado: "aprendida" }]);
   const [obs, setObs] = useState("");
+  const { acciones } = useContext(Contexto);
   const listas = filas.filter((f) => f.ruta.trim());
   return (
     <div className="space-y-2">
@@ -574,7 +650,7 @@ function RegistrarRutas({ a, rutas, ocupado, correr }: { a: AspiranteReconocimie
         className={`${botonPri} w-full`}
         onClick={() =>
           correr(async () => {
-            const r = await rutasReconocimientoAccion(a.procesoId, listas, obs);
+            const r = await acciones.rutas(a.procesoId, listas, obs);
             if (r.ok) {
               setFilas([{ ruta: "", resultado: "aprendida" }]);
               setObs("");
@@ -590,13 +666,14 @@ function RegistrarRutas({ a, rutas, ocupado, correr }: { a: AspiranteReconocimie
 }
 
 function Terminar({ a, ocupado, correr }: { a: AspiranteReconocimiento; ocupado: boolean; correr: Correr }) {
+  const { acciones } = useContext(Contexto);
   const [nota, setNota] = useState(a.estado === "por_verificar" ? "Verificado: conoce las rutas" : a.completas ? "Aprendió las rutas" : "");
   return (
     <div className="space-y-2 rounded-lg bg-slate-50 p-3">
       <p className="text-sm font-medium text-gray-700">Dar por terminado el reconocimiento</p>
       {!a.completas && a.estado !== "por_verificar" && <p className="text-xs text-amber-700">Todavía no tiene las rutas registradas: escriba por qué lo da por terminado.</p>}
       <input value={nota} onChange={(e) => setNota(e.target.value)} maxLength={300} placeholder="Nota (cómo se verificó)" className={campo} />
-      <button type="button" disabled={ocupado || (!a.completas && nota.trim().length < 5)} className={`${botonPri} w-full bg-emerald-600`} onClick={() => correr(() => finalizarReconocimientoAccion(a.procesoId, nota), "Reconocimiento terminado.")}>
+      <button type="button" disabled={ocupado || (!a.completas && nota.trim().length < 5)} className={`${botonPri} w-full bg-emerald-600`} onClick={() => correr(() => acciones.finalizar(a.procesoId, nota), "Reconocimiento terminado.")}>
         <CheckCircle2 className="h-4 w-4" /> Terminado
       </button>
     </div>
@@ -606,6 +683,7 @@ function Terminar({ a, ocupado, correr }: { a: AspiranteReconocimiento; ocupado:
 function NoContinua({ a, ocupado, correr }: { a: AspiranteReconocimiento; ocupado: boolean; correr: Correr }) {
   const [abierto, setAbierto] = useState(false);
   const [motivo, setMotivo] = useState("");
+  const { acciones } = useContext(Contexto);
   if (!abierto) {
     return (
       <button type="button" className="inline-flex items-center gap-1 text-sm text-red-700" onClick={() => setAbierto(true)}>
@@ -621,7 +699,7 @@ function NoContinua({ a, ocupado, correr }: { a: AspiranteReconocimiento; ocupad
         <button type="button" className={botonSec} onClick={() => setAbierto(false)}>
           Cancelar
         </button>
-        <button type="button" disabled={ocupado || motivo.trim().length < 5} className={`${botonPri} bg-red-600`} onClick={() => correr(() => noContinuaReconocimientoAccion(a.procesoId, motivo, ""), "Proceso cerrado: no continúa.")}>
+        <button type="button" disabled={ocupado || motivo.trim().length < 5} className={`${botonPri} bg-red-600`} onClick={() => correr(() => acciones.noContinua(a.procesoId, motivo, ""), "Proceso cerrado: no continúa.")}>
           Cerrar el proceso
         </button>
       </div>

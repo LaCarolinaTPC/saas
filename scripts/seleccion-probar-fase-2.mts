@@ -77,7 +77,7 @@ try {
   const { data: contacto } = await db.from("wa_contactos").insert({ telefono: TELEFONO, nombre: "Prueba Fase2" }).select("id").single();
   const { data: conv } = await db.from("wa_conversaciones").insert({ contacto_id: contacto!.id, proceso_id: mananaId, ultimo_entrante_at: new Date().toISOString() }).select("id").single();
   const { data: msj } = await db.from("wa_mensajes").insert({ conversacion_id: conv!.id, direccion: "entrante", contenido: "Sí, confirmo. Ahí estaré en ayunas", timestamp: new Date().toISOString() }).select("id").single();
-  const resp = await procesarRespuestaCita(conv!.id as string, msj!.id as string);
+  const resp = (await procesarRespuestaCita(conv!.id as string, msj!.id as string)).respuesta;
   const m = await lugar(mananaId);
   revisar("queda «Confirmó»", resp === "confirma" && m?.cita?.estado === "confirmada" && !!m.cita.confirmadaAt, { resp, cita: m?.cita });
 

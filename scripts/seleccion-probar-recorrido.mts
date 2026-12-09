@@ -169,7 +169,7 @@ try {
   console.log(`  (antes de completar: falta ${cond.faltan.join("; ") || "nada"})`);
   revisar("todavía no se puede contratar: falta carpeta y visto bueno", cond.exigir ? !cond.ok && cond.faltan.some((f) => /carpeta/.test(f)) && cond.faltan.some((f) => /visto bueno/.test(f)) : true, cond.faltan);
   for (const item of await itemsCarpeta()) await marcarItemCarpeta(p1, item, "validado", null, actor);
-  if (await ajuste("contratar_exige_psicotecnica")) {
+  if ((await ajuste("contratar_psicotecnica")) === "exigir" || (await ajuste("contratar_exige_psicotecnica")) === true) {
     revisar("psicotécnica externa apta", (await registrarPsicotecnicaExterna(p1, { resultado: "apto", fecha: hoyBogota, entidad: "IPS de prueba" }, actor)).ok);
   }
   revisar("entrevista e inducción del día de contratación", (await registrarEntrevista(p1, { nota: "Recorrido" }, actor)).ok && (await registrarInduccion(p1, hoyBogota, actor)).ok);

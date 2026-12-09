@@ -63,3 +63,36 @@ export async function getRetirosDe(cedula: string): Promise<{ disponible: boolea
   if (error) return { disponible: false, registros: [] };
   return { disponible: true, registros: ((data ?? []) as RetiroRow[]).map(mapRetiro) };
 }
+
+/** Una vinculación anterior del conductor (conductores_vinculaciones_anteriores). */
+export interface VinculacionAnterior {
+  fechaIngreso: string | null;
+  fechaRetiro: string;
+  tipoConductor: string | null;
+  /** gema · inicial · manual · rrhh · seleccion · estimado (último día con cierre diario, no la fecha exacta). */
+  origen: string;
+}
+
+/**
+ * Vinculaciones anteriores de un conductor, de la más reciente a la más
+ * vieja. GEMA pisa la ficha cuando la persona reingresa; esta tabla conserva
+ * los retiros que reportó (7-dic-2026). No incluye el retiro vigente
+ * (`fechaRetiroActual`, el que ya muestra la ficha). Sin la migración
+ * 20261207151600 devuelve una lista vacía.
+ */
+export async function getVinculacionesAnteriores(cedula: string, fechaRetiroActual: string | null): Promise<VinculacionAnterior[]> {
+  const { data, error } = await createAdminClient()
+    .from("conductores_vinculaciones_anteriores")
+    .select("fecha_ingreso, fecha_retiro, tipo_conductor, origen")
+    .eq("cedula", cedula)
+    .order("fecha_retiro", { ascending: false });
+  if (error) return [];
+  return (data ?? [])
+    .filter((v) => v.fecha_retiro !== fechaRetiroActual)
+    .map((v) => ({
+      fechaIngreso: (v.fecha_ingreso as string | null) ?? null,
+      fechaRetiro: v.fecha_retiro as string,
+      tipoConductor: (v.tipo_conductor as string | null) ?? null,
+      origen: v.origen as string,
+    }));
+}

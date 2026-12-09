@@ -16,7 +16,7 @@ import {
 } from "@/app/(dashboard)/candidatos/tablero-actions";
 import { CITAR_REAL } from "./acciones-reales";
 import { CitarDialog } from "./citar-dialog";
-import { textoEnvio } from "./profesor-tipos";
+import { textoCitado, textoEnvio } from "./profesor-tipos";
 
 const campo = "w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm focus:border-[#4F46E5] focus:outline-none";
 const boton = "inline-flex items-center gap-1.5 rounded-lg bg-[#4F46E5] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#4338CA] disabled:opacity-50";
@@ -167,13 +167,20 @@ export function PasoTablero({
 
           {paso === "en_examenes" && (
             <>
-              <p className="text-gray-700">
-                {actual === "en_escuela" ? "Terminó la escuela" : "Aprobó la prueba de manejo"}: se le cita a los exámenes de la fase 1
-                {datos.planFase1
-                  ? ` el ${fechaEnTexto(datos.planFase1.fecha)} a las ${horaEnTexto(datos.planFase1.hora)}${datos.planFase1.laboratorio ? ` en ${datos.planFase1.laboratorio}` : ""}`
-                  : ""}
-                , se le envía el mensaje (con la pregunta del banco) y la orden al laboratorio.
-              </p>
+              {datos.planFase1?.fase1Apta ? (
+                <p className="text-gray-700">
+                  {actual === "en_escuela" ? "Terminó la escuela" : "Aprobó la prueba de manejo"}. El laboratorio ya respondió apto en la fase 1: no se le cita otra
+                  vez; sigue a la fase 2 con su cita y su mensaje.
+                </p>
+              ) : (
+                <p className="text-gray-700">
+                  {actual === "en_escuela" ? "Terminó la escuela" : "Aprobó la prueba de manejo"}: se le cita a los exámenes de la fase 1
+                  {datos.planFase1
+                    ? ` el ${fechaEnTexto(datos.planFase1.fecha)} a las ${horaEnTexto(datos.planFase1.hora)}${datos.planFase1.laboratorio ? ` en ${datos.planFase1.laboratorio}` : ""}`
+                    : ""}
+                  , se le envía el mensaje (con la pregunta del banco) y la orden al laboratorio.
+                </p>
+              )}
               <input className={campo} placeholder="Observación (opcional)" value={nota} onChange={(e) => setNota(e.target.value)} />
               <button type="button" className={boton} disabled={ocupado} onClick={() => correr(() => pasarAExamenesDesdeFicha(procesoId, nota), "Citado a exámenes, fase 1.")}>
                 {actual === "en_escuela" ? "Terminó la escuela: pasar a exámenes" : "Aprobó la prueba: pasar a exámenes"}
@@ -245,7 +252,7 @@ export function PasoTablero({
           onClose={() => setCitar(false)}
           onHecho={(r) => {
             setCitar(false);
-            hecho(`Citado. ${textoEnvio(r.envio)}`);
+            hecho(textoCitado(r, false));
           }}
         />
       )}

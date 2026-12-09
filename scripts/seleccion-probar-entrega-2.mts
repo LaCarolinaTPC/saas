@@ -402,7 +402,9 @@ try {
   revisar("el cupo es un día con prueba, a su hora", !!prAuto && horaDelDia(prAuto.fecha, a, []) === prAuto.hora, prAuto);
   revisar("y nunca es hoy: desde mañana (27-nov-2026)", !!prAuto && prAuto.fecha > new Date(Date.now() - 5 * 3_600_000).toISOString().slice(0, 10), prAuto?.fecha);
   revisar("si ya tiene una propuesta no propone otra", (await citarAutomaticamente(pa1)) === null);
-  revisar("«Sí, voy» la guarda confirmada y pasa a «Citado»", (await responderPropuesta(pa1, "confirma", actor)) === "confirmada" && (await vigente(pa1))?.estado === "confirmada" && (await proceso(pa1)).estado === "citado");
+  // Doble confirmación (5-dic-2026): con el «sí» a la pregunta sale la citación; la cita se guarda al confirmarla.
+  revisar("«Sí, puedo» envía la citación sin guardar la cita", (await responderPropuesta(pa1, "confirma", actor)) === "aceptada" && !(await vigente(pa1)) && (await proceso(pa1)).estado === "antecedentes");
+  revisar("«Sí, voy» a la citación la guarda (confirmada) y pasa a «Citado»", (await responderPropuesta(pa1, "confirma", actor)) === "confirmada" && (await vigente(pa1))?.estado === "confirmada" && (await proceso(pa1)).estado === "citado");
   revisar("si ya tiene cita no cita otra vez", (await citarAutomaticamente(pa1)) === null);
   revisar("no cita solo a quien ya pasó la prueba", (await citarAutomaticamente(enEscuela)) === null);
 

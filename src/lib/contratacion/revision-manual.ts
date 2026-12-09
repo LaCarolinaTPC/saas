@@ -17,6 +17,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { registrarEvento, type ActorProceso } from "@/lib/contratacion/servidor";
 import { marcarListoParaCitar, marcarRevisionAntecedentes, reevaluarPreseleccion } from "@/lib/seleccion/servidor";
 import { categoriasDeLicencia } from "@/lib/seleccion/preseleccion";
+import type { ResumenRunt } from "@/lib/verificacion/proveedores";
 import { limpiarRegistros, type RegistroCertificado } from "@/lib/verificacion/lectura-certificado";
 import { completarConductaRnmc } from "@/lib/verificacion/rnmc-portal";
 
@@ -104,8 +105,8 @@ export async function revisarFuenteManual(
       if (!categorias.length) return { ok: false, error: "Escribe la categoría de la licencia (por ejemplo, C2)." };
       const vence = String(d.licencia?.vence ?? "").trim() || null;
       if (vence && !/^\d{4}-\d{2}-\d{2}$/.test(vence)) return { ok: false, error: "La fecha de vencimiento no es válida." };
-      const hoy = new Date(Date.now() - 5 * 3_600_000).toISOString().slice(0, 10);
-      if (vence && vence < hoy) return { ok: false, error: "La licencia está vencida: si es así, cierre el proceso por la licencia." };
+      // Vencida (4-dic-2026): ya no se rechaza aquí; pasa por las mismas reglas que el RUNT de Croma
+      // (vencida, vigencia mínima, categoría) y el semáforo dice si se acepta.
       licencia = { categorias, vence, restricciones: String(d.licencia?.restricciones ?? "").trim().slice(0, 200) || null };
     }
 
@@ -180,9 +181,21 @@ export async function revisarFuenteManual(
     }
     if (fuente === "runt" && licencia) {
       // La licencia queda verificada por una persona: cuenta como el RUNT para avanzar y para citar.
+      // También como RUNT (4-dic-2026): así la fecha de vencimiento y la categoría se evalúan con las
+      // reglas de siempre (estadoLicenciaRunt) y no se da por buena una licencia vencida o de otra categoría.
+      const runt: ResumenRunt = {
+        registrado: true,
+        cedula,
+        tieneLicencia: true,
+        categorias: licencia.categorias.map((c) => ({ categoria: c, vence: licencia!.vence, activa: true })),
+        consultadoEl: new Date().toISOString(),
+        nombre: null,
+        restricciones: licencia.restricciones ? [licencia.restricciones] : [],
+        identidadVerificada: true,
+      };
       await admin
         .from("procesos_contratacion")
-        .update({ licencia_categoria: licencia.categorias.join(", "), licencia_verificada_runt: true, ...(licencia.restricciones ? { licencia_restricciones: licencia.restricciones } : {}) })
+        .update({ licencia_categoria: licencia.categorias.join(", "), licencia_verificada_runt: true, licencia_runt: runt, ...(licencia.restricciones ? { licencia_restricciones: licencia.restricciones } : {}) })
         .eq("id", procesoId);
     }
     await registrarEvento(

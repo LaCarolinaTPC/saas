@@ -72,7 +72,7 @@ export const estadoReferido = (v: string) => ESTADOS_REFERIDO.find((e) => e.valu
 export const SEMAFORO_LABEL: Record<Semaforo, string> = {
   cumple: "Cumple",
   no_cumple: "No cumple",
-  revisar: "Requiere revisión",
+  revisar: "Por confirmar",
 };
 
 // ── Fechas ──────────────────────────────────────────────────────────────────
@@ -157,6 +157,12 @@ export interface HechosReferido {
    * GEMA ya sincronizó el reingreso y borró `conductor.fechaRetiro`.
    */
   fechaRetiroRegistrada?: string | null;
+  /**
+   * Fechas de los retiros que GEMA ha reportado (conductores_vinculaciones_anteriores).
+   * GEMA pisa la ficha cuando la persona reingresa: sin esto, un reintegro que
+   * GEMA ya reactivó parecía un ingreso nuevo (7-dic-2026).
+   */
+  retirosAnteriores?: string[];
   /** Último retiro como empleado (employees.end_date), si trabajó en la empresa sin ser conductor. */
   empleadoAnterior?: { fechaRetiro: string } | null;
   notificaciones: { nivel: string; fecha: string }[];
@@ -325,27 +331,34 @@ export interface DecisionEsquema {
 /**
  * El retiro de una vinculación anterior a `fechaReferencia`, si lo hay. Un
  * conductor cuenta si ya no está activo, o si está activo por un reingreso
- * posterior a ese retiro (GEMA ya sincronizó la nueva vinculación). Si no
- * fue conductor, cuenta su retiro como empleado. `conductor` dice si la
- * causa registrada (conductores_retiro) es la de ese retiro.
+ * posterior a ese retiro (GEMA ya sincronizó la nueva vinculación). Cuando
+ * GEMA lo reactiva pisa la ficha (ingreso nuevo, sin retiro ni reingreso):
+ * entonces vale el último retiro que GEMA había reportado
+ * (`retirosAnteriores`). Si no fue conductor, cuenta su retiro como empleado.
+ * `conductor` dice si la causa registrada (conductores_retiro) es la de ese
+ * retiro.
  */
 export function retiroAnterior(
-  h: Pick<HechosReferido, "conductor" | "fechaRetiroRegistrada" | "empleadoAnterior">,
+  h: Pick<HechosReferido, "conductor" | "fechaRetiroRegistrada" | "retirosAnteriores" | "empleadoAnterior">,
   fechaReferencia: string
 ): { fecha: string; conductor: boolean } | null {
   const c = h.conductor;
   if (c) {
     const fecha = c.fechaRetiro ?? h.fechaRetiroRegistrada ?? null;
-    const otraVinculacion = c.estado !== "ACTIVO" || Boolean(c.fechaReingreso && fecha && c.fechaReingreso > fecha);
+    // La vinculación de hoy empezó después de ese retiro (reingreso de Gestivo o ingreso nuevo de GEMA).
+    const inicio = c.fechaReingreso ?? c.fechaIngreso ?? null;
+    const otraVinculacion = c.estado !== "ACTIVO" || Boolean(inicio && fecha && inicio > fecha);
     if (fecha && fecha < fechaReferencia && otraVinculacion) return { fecha, conductor: true };
   }
+  const previo = (h.retirosAnteriores ?? []).filter((f) => f < fechaReferencia).sort().at(-1);
+  if (previo) return { fecha: previo, conductor: true };
   const e = h.empleadoAnterior?.fechaRetiro ?? null;
   if (e && e < fechaReferencia) return { fecha: e, conductor: false };
   return null;
 }
 
 export function decidirEsquema(
-  h: Pick<HechosReferido, "conductor" | "causaRetiro" | "causaRetiroClave" | "experienciaCertificada" | "fechaRetiroRegistrada" | "empleadoAnterior">,
+  h: Pick<HechosReferido, "conductor" | "causaRetiro" | "causaRetiroClave" | "experienciaCertificada" | "fechaRetiroRegistrada" | "retirosAnteriores" | "empleadoAnterior">,
   fechaReferencia: string,
   p: ParametrosPolitica = PARAMETROS_V2
 ): DecisionEsquema {
@@ -410,6 +423,9 @@ function condicionReintegro(tipos: string[]): string {
 
 // ── Referido: R1 a R12 ──────────────────────────────────────────────────────
 
+/** Lo que dicen R6 a R9 en un prerregistro (explicacion.ts lo reconoce). */
+export const DATO_SIN_PROCESO = "Todavía no tiene proceso de contratación: se verifica cuando se cree.";
+
 export function evaluarReferido(h: HechosReferido, p: ParametrosPolitica = PARAMETROS_V2): Requisito[] {
   const out: Requisito[] = [];
   const add = armador(p, out);
@@ -465,9 +481,8 @@ export function evaluarReferido(h: HechosReferido, p: ParametrosPolitica = PARAM
   }
 
   // R6 a R9 salen del proceso de contratación: en un prerregistro todavía no hay.
-  const sinProc = "Todavía no tiene proceso de contratación: se verifica cuando se cree.";
   if (h.sinProceso) {
-    for (const codigo of ["R6", "R7", "R8", "R9"]) add(codigo, "revisar", sinProc);
+    for (const codigo of ["R6", "R7", "R8", "R9"]) add(codigo, "revisar", DATO_SIN_PROCESO);
   }
 
   // R6 — licencia en la categoría del vehículo.

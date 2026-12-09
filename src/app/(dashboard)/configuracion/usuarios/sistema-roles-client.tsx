@@ -18,11 +18,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
-import { coincideTexto } from "@/lib/tabla/filtros";
+
 import { NAV_TREE } from "@/lib/constants";
 import { PERMISOS } from "@/lib/permisos/catalogo";
 import { menuVisible } from "@/lib/permisos/motor";
-import { efectivosDeUsuario, permisosQuePierde, quienTiene, type RolDatos } from "@/lib/permisos/arbol";
+import { coincideBusqueda, efectivosDeUsuario, permisosQuePierde, quienTiene, type RolDatos } from "@/lib/permisos/arbol";
 import { ArbolPermisos } from "./arbol-permisos";
 import { ConfirmarAccion } from "./confirmar-accion";
 import type { DatosRoles, RolFila, UsuarioFila } from "./datos-roles";
@@ -85,7 +85,7 @@ function PestanaUsuarios({ datos, roles, yo }: { datos: DatosRoles; roles: Map<s
   const [abierto, setAbierto] = useState<string | null>(null);
   const [creando, setCreando] = useState(false);
   const filas = datos.usuarios.filter(
-    (u) => (!q || coincideTexto(u.nombre, q) || coincideTexto(u.email, q)) && (!rolFiltro || u.roles.includes(rolFiltro))
+    (u) => (!q || coincideBusqueda(q, u.nombre, u.email)) && (!rolFiltro || u.roles.includes(rolFiltro))
   );
   const usuario = datos.usuarios.find((u) => u.id === abierto) ?? null;
 
@@ -609,7 +609,7 @@ function EditorRol({ rol, nuevo, soloLectura, onCerrar }: { rol: RolFila; nuevo:
 function PestanaQuien({ datos, roles }: { datos: DatosRoles; roles: Map<string, RolDatos> }) {
   const [q, setQ] = useState("");
   const [permiso, setPermiso] = useState<string | null>(null);
-  const opciones = PERMISOS.filter((p) => !q || coincideTexto(p.etiqueta, q) || p.clave.includes(q.toLowerCase())).slice(0, 60);
+  const opciones = PERMISOS.filter((p) => !q || coincideBusqueda(q, `${p.etiqueta} ${p.clave}`)).slice(0, 60);
   const resultado = permiso ? quienTiene(permiso, datos.usuarios, roles) : [];
   const porId = new Map(datos.usuarios.map((u) => [u.id, u]));
   return (

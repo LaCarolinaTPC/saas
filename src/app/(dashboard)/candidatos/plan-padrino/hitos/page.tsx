@@ -4,6 +4,7 @@ import { canAccessSub, getCurrentPermissions, puedeEditarEn } from "@/lib/permis
 import { MODULE_HOME } from "@/lib/permissions-shared";
 import { PageHeader } from "@/components/layout/page-header";
 import { cedulaDelUsuario, hoyBogota, listarHitos, VISTAS_HITOS } from "@/lib/padrino/datos";
+import { NavPadrino } from "../nav-padrino";
 import { HitosClient } from "./hitos-client";
 
 export const dynamic = "force-dynamic";
@@ -34,13 +35,15 @@ export default async function HitosPage({ searchParams }: { searchParams: Promis
   );
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC]">
+    <div className="min-h-screen shrink-0 bg-[#F8FAFC]">
       <PageHeader
         titulo="Hitos del Plan Padrino"
         icono={HandCoins}
-        volver={{ href: "/candidatos/plan-padrino", label: "Plan Padrino" }}
+        volver={{ href: "/candidatos", label: "Candidatos" }}
         descripcion="Cada hito se causa a su fecha si el referido sigue activo y el padrino mantiene contrato vigente. Se evalúan cada día después del sync de GEMA."
-      />
+      >
+        <NavPadrino activa="hitos" />
+      </PageHeader>
       <HitosClient
         hitos={hitos}
         error={error}

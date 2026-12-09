@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { guardadoCompartido } from "@/lib/cache-compartido";
 import { normalizarDireccion, type DireccionCo } from "@/lib/direccion-colombia";
 import { rutasDistintas, type Novedad } from "./novedades-reglas";
+import { leerEstado, leerFuentes } from "./novedades-verificacion";
 
 const restarDias = (f: string, dias: number) => new Date(Date.parse(`${f}T12:00:00Z`) - dias * 864e5).toISOString().slice(0, 10);
 
@@ -46,28 +47,47 @@ export async function getRutasGema(hoy: string): Promise<string[]> {
 export const MIGRACIONES_NOVEDADES =
   "Falta aplicar las migraciones de las novedades de la operación (20261130205244 y 20261203193103, la de la dirección y la ciudad).";
 
+const COLUMNAS = "id, fecha, categoria, lugar, rutas, ciudad, direccion_dian, direccion, creado_por_email, created_at, anulada_at, anulada_por_email, anulada_motivo, operativo_novedades_detalles(id, hora, detalle, creado_por_email, created_at)";
+const COLUMNAS_VERIFICACION = ", verificacion_estado, verificacion_fuentes, verificacion_resumen, verificada_at, verificada_por_email";
+
+/** El error es porque faltan las columnas de la verificación en la web (migración 20261204171301). */
+export function faltaVerificacion(msg: string): boolean {
+  return /verificacion_|verificada_/.test(msg) && /(does not exist|schema cache|Could not find)/i.test(msg);
+}
+
+export const MIGRACION_VERIFICACION = "Falta aplicar la migración 20261204171301 (verificación de las novedades en la web).";
+
 export async function getNovedades(
   desde: string,
   hasta: string,
   opciones: { incluirAnuladas?: boolean } = {}
-): Promise<{ novedades: (Novedad & { anulada: { at: string; por: string | null; motivo: string | null } | null })[]; error: string | null }> {
+): Promise<{
+  novedades: (Novedad & { anulada: { at: string; por: string | null; motivo: string | null } | null })[];
+  error: string | null;
+  /** Sin la migración de la verificación: la lista sale igual, sin verificar. */
+  sinVerificacion: boolean;
+}> {
   const db = createAdminClient();
-  let consulta = db
-    .from("operativo_novedades")
-    .select("id, fecha, categoria, lugar, rutas, ciudad, direccion_dian, direccion, creado_por_email, created_at, anulada_at, anulada_por_email, anulada_motivo, operativo_novedades_detalles(id, hora, detalle, creado_por_email, created_at)")
-    .gte("fecha", desde)
-    .lte("fecha", hasta)
-    .order("fecha", { ascending: false })
-    .limit(2000);
-  if (!opciones.incluirAnuladas) consulta = consulta.is("anulada_at", null);
-  const { data, error } = await consulta;
+  const consultar = (columnas: string) => {
+    let q = db.from("operativo_novedades").select(columnas).gte("fecha", desde).lte("fecha", hasta).order("fecha", { ascending: false }).limit(2000);
+    if (!opciones.incluirAnuladas) q = q.is("anulada_at", null);
+    return q;
+  };
+  let sinVerificacion = false;
+  let { data, error } = await consultar(COLUMNAS + COLUMNAS_VERIFICACION);
+  if (error && faltaVerificacion(error.message)) {
+    sinVerificacion = true;
+    ({ data, error } = await consultar(COLUMNAS));
+  }
   if (error) {
     const falta = /operativo_novedades/.test(error.message) && /(does not exist|schema cache|Could not find)/i.test(error.message);
-    return { novedades: [], error: falta ? MIGRACIONES_NOVEDADES : error.message };
+    return { novedades: [], error: falta ? MIGRACIONES_NOVEDADES : error.message, sinVerificacion };
   }
+  const filas = (data ?? []) as unknown as Record<string, unknown>[];
   return {
     error: null,
-    novedades: (data ?? []).map((f) => ({
+    sinVerificacion,
+    novedades: filas.map((f) => ({
       id: f.id as string,
       fecha: f.fecha as string,
       categoria: f.categoria as string,
@@ -79,6 +99,15 @@ export async function getNovedades(
       autor: (f.creado_por_email as string | null) ?? null,
       creadoAt: f.created_at as string,
       anulada: f.anulada_at ? { at: f.anulada_at as string, por: (f.anulada_por_email as string | null) ?? null, motivo: (f.anulada_motivo as string | null) ?? null } : null,
+      verificacion: leerEstado(f.verificacion_estado)
+        ? {
+            estado: leerEstado(f.verificacion_estado)!,
+            fuentes: leerFuentes(f.verificacion_fuentes),
+            resumen: (f.verificacion_resumen as string | null) ?? null,
+            at: (f.verificada_at as string | null) ?? "",
+            por: (f.verificada_por_email as string | null) ?? null,
+          }
+        : null,
       detalles: ((f.operativo_novedades_detalles as Record<string, unknown>[] | null) ?? []).map((d) => ({
         id: d.id as string,
         hora: String(d.hora ?? "").slice(0, 5),

@@ -6,7 +6,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { registrarEvento, type ActorProceso } from "@/lib/contratacion/servidor";
 import { fechaBogota } from "@/lib/tesoreria/recobros";
-import { psicotecnicaVigente, validarPsicoExterna, type PsicoExterna, type PsicoVigente, type ResultadoPsicoExterna } from "./dia-contratacion";
+import { pedirDiaContratacion, psicotecnicaVigente, validarPsicoExterna, type PedirDiaContratacion, type PsicoExterna, type PsicoVigente, type ResultadoPsicoExterna } from "./dia-contratacion";
+import { leerAjustes, valorAjuste } from "./servidor";
 import { revisarListoContratar } from "./listo-contratar-revisar";
 
 export interface PsicotecnicaProceso {
@@ -41,13 +42,16 @@ export interface DiaContratacion {
   psicotecnica: PsicotecnicaProceso;
   entrevista: { at: string | null; por: string | null; nota: string | null };
   induccion: { at: string | null; por: string | null };
+  /** Qué se exige, qué es opcional y qué no se pide (Tiempos y reglas, 5-dic-2026). */
+  pedir: PedirDiaContratacion;
 }
 
 export async function diaContratacionDeProceso(procesoId: string): Promise<DiaContratacion> {
   const db = createAdminClient();
-  const [{ data, error }, psicotecnica] = await Promise.all([
+  const [{ data, error }, psicotecnica, ajustes] = await Promise.all([
     db.from("procesos_contratacion").select("entrevista_at, entrevista_por, entrevista_nota, induccion_at, induccion_por").eq("id", procesoId).maybeSingle(),
     psicotecnicaDeProceso(procesoId),
+    leerAjustes().catch(() => []),
   ]);
   const base = error ? null : (data as Record<string, string | null> | null);
   return {
@@ -55,6 +59,7 @@ export async function diaContratacionDeProceso(procesoId: string): Promise<DiaCo
     psicotecnica,
     entrevista: { at: base?.entrevista_at ?? null, por: base?.entrevista_por ?? null, nota: base?.entrevista_nota ?? null },
     induccion: { at: base?.induccion_at ?? null, por: base?.induccion_por ?? null },
+    pedir: pedirDiaContratacion((clave) => valorAjuste<unknown>(ajustes, clave, undefined)),
   };
 }
 
@@ -81,6 +86,8 @@ export async function registrarEntrevista(procesoId: string, d: { cuando?: strin
     .eq("id", procesoId);
   if (error) return { ok: false, error: SIN_MIGRACION };
   await registrarEvento(procesoId, { tipo: "dato", detalle: { entrevista: d ? { at, nota } : null } }, actor);
+  // Si se exige para contratar, registrarla puede dejarlo «Listo para contratar» (y borrarla, devolverlo).
+  await revisarListoContratar(procesoId, actor);
   return { ok: true };
 }
 
@@ -94,6 +101,7 @@ export async function registrarInduccion(procesoId: string, cuando: string | nul
     .eq("id", procesoId);
   if (error) return { ok: false, error: SIN_MIGRACION };
   await registrarEvento(procesoId, { tipo: "dato", detalle: { induccion: at } }, actor);
+  await revisarListoContratar(procesoId, actor);
   return { ok: true };
 }
 

@@ -5,6 +5,11 @@
  * reprogramar, llegada, inasistencia y los días en que el profesor no puede.
  * Leer exige entrar a Candidatos; cambiar, `candidatos.editar`.
  */
+import { NOMBRE_FUENTE } from "@/lib/seleccion/antecedentes";
+import { aprobarReingresoAlCitar, evaluarAntecedentesProceso, faltaParaCitar } from "@/lib/seleccion/servidor";
+import { reingresoPorAprobar } from "@/lib/seleccion/vinculo-servidor";
+import { ESTADOS_ANTES_DE_CITAR, soloFaltaReingreso } from "@/lib/seleccion/fases";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
 import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
 import { actorUsuario } from "@/lib/contratacion/servidor";
@@ -23,10 +28,13 @@ import {
   leerDisponibilidad,
   marcarLlegada,
   marcarNoAsistio,
+  preguntaDeProceso,
+  proponerCita,
   quitarDisponibilidad,
   reprogramarCita,
   reprogramarCitasDelDia,
   vistaCitacion,
+  vistaPregunta,
   type CitaDelDia,
   type ResultadoAgenda,
   type ResultadoDisponibilidad,
@@ -61,21 +69,42 @@ export interface DatosParaCitar {
   vigente: Cita | null;
   excepciones: ExcepcionProfesor[];
   ajustes: AjustesAgenda;
+  /** Todavía no está citado: se le puede preguntar primero si puede venir (4-dic-2026). */
+  puedePreguntar: boolean;
+  /** La pregunta que espera su respuesta, si la hay. */
+  preguntada: { fecha: string; hora: string; otraFecha: boolean; envio: string | null; acepto: boolean } | null;
+  /** Lo que falta para citarlo por primera vez (fases, 4-dic-2026); vacío si se puede. */
+  faltan: string[];
+  /** Solo falta aprobar el reingreso: cuándo trabajó y por qué salió, para decidirlo al citar (7-dic-2026). */
+  reingreso: string | null;
 }
 
-/** Lo que muestra el diálogo de Citar: fecha propuesta, mensaje y cita en pie. */
+/** Lo que muestra el diálogo de Citar: fecha propuesta, mensaje (la pregunta, si se puede preguntar) y cita en pie. */
 export async function datosParaCitar(procesoId: string): Promise<DatosParaCitar> {
   await exigirLectura();
   const citas = await citasDeProceso(procesoId);
   const vigente = citas.find((c) => c.tipo === "prueba_manejo" && ["programada", "confirmada", "pide_otra_fecha"].includes(c.estado)) ?? null;
   const propuesta = await citaPropuesta(new Date(), Boolean(vigente));
   const hoy = new Date().toISOString().slice(0, 10);
-  const [vista, excepciones, ajustes] = await Promise.all([
-    vistaCitacion(procesoId, propuesta, vigente ? "cita_reprogramada" : "citacion"),
+  const pregunta = await preguntaDeProceso(procesoId);
+  const [vista, excepciones, ajustes, faltan] = await Promise.all([
+    pregunta.puedePreguntar ? vistaPregunta(procesoId, propuesta) : vistaCitacion(procesoId, propuesta, vigente ? "cita_reprogramada" : "citacion"),
     leerDisponibilidad(hoy, "2999-12-31"),
     leerAjustesAgenda(),
+    vigente ? Promise.resolve([] as string[]) : faltaParaCitar(procesoId),
   ]);
-  return { propuesta, vista, vigente, excepciones, ajustes };
+  const p = pregunta.pendiente;
+  return {
+    propuesta,
+    vista,
+    vigente,
+    excepciones,
+    ajustes,
+    puedePreguntar: pregunta.puedePreguntar,
+    preguntada: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha, envio: p.envio, acepto: p.acepto } : null,
+    faltan,
+    reingreso: await reingresoPorAprobar(procesoId, faltan),
+  };
 }
 
 /** El mensaje que saldría con otra fecha u hora (al reprogramar, según quién pidió el cambio). */
@@ -83,16 +112,54 @@ export async function vistaDeCitacion(
   procesoId: string,
   cuando: { fecha: string; hora: string },
   reprogramar: boolean,
-  por: "aspirante" | "empresa" = "aspirante"
+  por: "aspirante" | "empresa" = "aspirante",
+  preguntar = false
 ): Promise<VistaCitacion | null> {
   await exigirLectura();
+  if (!reprogramar && preguntar) return vistaPregunta(procesoId, cuando);
   return vistaCitacion(procesoId, cuando, reprogramar ? claveReprogramacion(por) : "citacion");
 }
 
-export async function citar(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null): Promise<ResultadoAgenda> {
+export interface SiguientePasoCita {
+  faltan: string[];
+  /** Solo falta aprobar el reingreso: cuándo trabajó y por qué salió. */
+  reingreso: string | null;
+  /** Fuentes opcionales que todavía no responden: no frenan, pero por eso Gestivo no le pregunta solo. */
+  sinRespuesta: string[];
+  /** La pregunta «¿puede venir?» que espera su respuesta. */
+  pregunta: { fecha: string; hora: string; otraFecha: boolean; envio: string | null; acepto: boolean } | null;
+}
+
+/**
+ * «Siguiente paso» de la ficha (7-dic-2026): con los antecedentes resueltos, si
+ * ya se le puede preguntar por la prueba de manejo o qué falta. null cuando no
+ * aplica: ya está citado, cerrado, o en preselección con requisitos pendientes
+ * (eso lo dice el semáforo).
+ */
+export async function siguientePasoCita(procesoId: string): Promise<SiguientePasoCita | null> {
+  await exigirLectura();
+  const { data } = await createAdminClient().from("procesos_contratacion").select("estado").eq("id", procesoId).maybeSingle();
+  const estado = (data?.estado as string | undefined) ?? "";
+  if (!(ESTADOS_ANTES_DE_CITAR as readonly string[]).includes(estado)) return null;
+  const [faltan, { puedePreguntar, pendiente: p }] = await Promise.all([faltaParaCitar(procesoId), preguntaDeProceso(procesoId)]);
+  if (!puedePreguntar) return null;
+  if (estado === "pendiente" && faltan.length && !soloFaltaReingreso(faltan)) return null;
+  const ev = p ? null : await evaluarAntecedentesProceso(procesoId).catch(() => null);
+  return {
+    faltan,
+    sinRespuesta: (ev?.faltan ?? []).map((f) => NOMBRE_FUENTE[f]),
+    reingreso: await reingresoPorAprobar(procesoId, faltan),
+    pregunta: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha, envio: p.envio, acepto: p.acepto } : null,
+  };
+}
+
+/** Cita de una vez o, con `preguntar` (4-dic-2026), solo le pregunta si puede venir: la cita se guarda cuando diga que sí. */
+export async function citar(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar = false, aprobarReingreso = false): Promise<ResultadoAgenda> {
   try {
     const actor = await exigirEdicion();
-    const r = await citarProceso(procesoId, cuando, actor, { textoPropio: typeof textoPropio === "string" ? textoPropio : null });
+    const propio = typeof textoPropio === "string" ? textoPropio : null;
+    if (aprobarReingreso === true) await aprobarReingresoAlCitar(procesoId, actor);
+    const r = preguntar ? await proponerCita(procesoId, cuando, actor, { automatica: false, textoPropio: propio }) : await citarProceso(procesoId, cuando, actor, { textoPropio: propio });
     refrescar();
     return r;
   } catch (e) {

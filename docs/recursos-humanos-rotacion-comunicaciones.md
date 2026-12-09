@@ -780,7 +780,9 @@ de la herramienta anterior, Varylo, recortada a **un solo número** y sin multie
   una ráfaga de mensajes en una sola respuesta. Si en la espera llega otro mensaje o alguien responde a
   mano, no contesta. Corre con `after()` en el webhook, después de devolver el 200 a Meta.
 - **Paso a una persona:** el agente deja de responder en la conversación cuando:
-  1. alguien de Gestivo escribe en el hilo (texto, adjunto o plantilla): toma el control;
+  1. alguien de Gestivo lo pausa en ese chat con «Pausar IA» (arriba del hilo o sobre el cuadro de
+     escribir). Desde el 5-dic-2026 escribir en el hilo ya no lo pausa: solo deja de contestar el
+     mensaje que la persona ya respondió a mano y sigue con los siguientes;
   2. la persona escribe una de las frases configuradas («hablar con una persona», «asesor humano»…). Se
      compara por frase completa y sin tildes, para que «recursos humanos» no cuente;
   3. el modelo decide que no puede ayudar o que el tema es delicado (marca `[[TRANSFERIR]]`), o se niega

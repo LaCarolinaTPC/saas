@@ -312,3 +312,19 @@ test("las claves de permiso que se revisan en el código existen en el catálogo
   }
   assert.equal(PERMISO_POR_CLAVE.has("candidatos.padrino_aprobacion"), false);
 });
+
+test("la búsqueda encuentra el permiso por el nombre de la pantalla del menú, por palabras y sin tildes", async () => {
+  const { coincideBusqueda, textoDeModulo } = await import("./arbol");
+  const modulos = arbolDePermisos().flatMap((g) => g.modulos);
+  const encuentra = (q: string) => modulos.filter((m) => coincideBusqueda(q, textoDeModulo(m).join(" · "))).map((m) => m.clave);
+  // 5-dic-2026: «Selección: mensajes…» no aparecía (los argumentos de la búsqueda iban al revés).
+  assert.deepEqual(encuentra("seleccion mensajes"), ["candidatos"]);
+  assert.ok(encuentra("novedades").includes("operativo"));
+  assert.ok(encuentra("simit").includes("conductores"));
+  assert.ok(encuentra("marcaciones").includes("ausentismo"));
+  assert.deepEqual(encuentra("zzz no existe"), []);
+  assert.equal(coincideBusqueda("ausentismo editar", "Ausentismo · Crear y editar"), true);
+  assert.equal(coincideBusqueda("maria perez", "María José Pérez", "mjp@ejemplo.com"), true);
+  const sel = modulos.find((m) => m.clave === "candidatos")!.funciones.find((f) => f.clave === "seleccion_config")!;
+  assert.ok(sel.pantallas.some((p) => /Selección/.test(p)));
+});
