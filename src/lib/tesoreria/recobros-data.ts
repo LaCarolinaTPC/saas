@@ -47,6 +47,8 @@ export interface Recobro extends SolicitudBase {
   subgerenciaPorEmail: string | null;
   cobroValor: number | null;
   cobroFecha: string | null;
+  cobroSoporte: string | null;
+  cobroPorEmail: string | null;
   incobrableMotivo: string | null;
   incobrableAutorizaNombre: string | null;
   incobrableAutorizaFecha: string | null;
@@ -70,7 +72,7 @@ export const SELECT_RECOBRO_V2 =
   "anulada_at, anulada_motivo, tomado_por_email, tomado_at, estado, resultado, nota_camaras, resuelto_por_email, resuelto_at, " +
   "camaras_revision_id, timbradas_registradora, conteo_camara, diferencia, pasaje, pasaje_fuente, valor_recobro, valor_recibido, " +
   "subgerencia_decision, subgerencia_nota, subgerencia_por_email, subgerencia_at, " +
-  "cobro_estado, cobro_valor, cobro_fecha, cobro_at, incobrable_motivo, incobrable_solicitado_at, " +
+  "cobro_estado, cobro_valor, cobro_fecha, cobro_at, cobro_soporte, cobro_por_email, incobrable_motivo, incobrable_solicitado_at, " +
   "incobrable_autoriza_nombre, incobrable_autoriza_fecha, incobrable_soporte, incobrable_autorizado_por_email, incobrable_autorizado_at, " +
   "liquidacion_marcada_at, liquidacion_concepto, liquidacion_valor_descontado, liquidacion_soporte, liquidacion_nota, liquidacion_at, " +
   "gema_cargue_confirmado_at, alertas, caja_desde";
@@ -123,6 +125,8 @@ export function mapRecobroV2(r: Record<string, unknown>): Recobro {
     cobroValor: num(r.cobro_valor),
     cobroFecha: txt(r.cobro_fecha),
     cobroAt: txt(r.cobro_at),
+    cobroSoporte: txt(r.cobro_soporte),
+    cobroPorEmail: txt(r.cobro_por_email),
     incobrableMotivo: txt(r.incobrable_motivo),
     incobrableSolicitadoAt: txt(r.incobrable_solicitado_at),
     incobrableAutorizaNombre: txt(r.incobrable_autoriza_nombre),

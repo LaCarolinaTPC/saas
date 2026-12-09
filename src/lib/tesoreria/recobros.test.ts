@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   aplicarCorreccion, calcularRecobro, decidirMarcaCartulina, diasHabilesEntre, diasSinRegistro, esConceptoRevisionCamara, excesoDescuento, esDiaHabilRecobro, estadoRecobro, inicioRevision,
-  ERROR_PAGO_EN_GEMA, motivoNoPermitido, validarCargueOtroViaje, ordenUrgencia, planSolicitudesDesdeAbonos, ranking, resumen, saldoRecobro, semaforo, sinGestionHoy, sumarDiasHabiles,
+  ERROR_PAGO_EN_GEMA, motivoNoDeshacerCargue, motivoNoPermitido, validarCargueOtroViaje, ordenUrgencia, planSolicitudesDesdeAbonos, ranking, resumen, saldoRecobro, semaforo, sinGestionHoy, sumarDiasHabiles,
   textoEstado, validarCierreLiquidacion, validarCorreccion, validarGestion, validarDecisionSubgerencia, validarRecobroCartulina, validarRegistroIncobrable, validarResolucion, valorDeDiferencia,
   type AbonoRevision, type EstadoCalculado, type FilaRecobro, type GestionBase, type ResultadoCatalogo, type RolRecobros,
   type SolicitudBase, type SolicitudExistente,
@@ -447,4 +447,22 @@ test("cargue a otro viaje: solo días sin cierre en GEMA", async () => {
   assert.deepEqual(diasAbiertosCargue({ desde: "2026-12-03", hoy: "2026-12-04", cerrados: [] }), ["2026-12-04", "2026-12-03"]);
   // Nunca antes del viaje del recobro.
   assert.deepEqual(diasAbiertosCargue({ desde: "2026-12-04", hoy: "2026-12-04", cerrados: [] }), ["2026-12-04"]);
+});
+
+test("deshacer cargue: caja el mismo día, la directora cuando sea, solo cargues a otro viaje", () => {
+  const cobroAt = "2026-12-09T21:38:04Z"; // 4:38 p. m. en Bogotá
+  const pagado = estadoRecobro(sol({ cobroEstado: "cobrado", cobroAt }), [], "2026-12-09");
+  const base = {
+    estado: pagado, cobroEstado: "cobrado" as const, cobroSoporte: "Cargado al viaje n.º 1895366 del 2026-12-09", cobroAt, hoy: "2026-12-09",
+  };
+  const caja = { caja: true, directora: false };
+  const directora = { caja: false, directora: true };
+  assert.equal(motivoNoDeshacerCargue({ ...base, rol: caja }), null);
+  assert.match(motivoNoDeshacerCargue({ ...base, rol: caja, hoy: "2026-12-10" })!, /mismo día/);
+  assert.equal(motivoNoDeshacerCargue({ ...base, rol: directora, hoy: "2026-12-15" }), null);
+  assert.match(motivoNoDeshacerCargue({ ...base, rol: { caja: false, directora: false } })!, /Solo caja/);
+  // Cerrado por GEMA o por pago en Gestivo: no es un cargue a otro viaje.
+  assert.match(motivoNoDeshacerCargue({ ...base, rol: directora, cobroSoporte: "Pagó completo en Gestivo · cargue GEMA confirmado" })!, /no se cerró con un cargue/);
+  const enCaja = estadoRecobro(sol(), [], "2026-12-09");
+  assert.match(motivoNoDeshacerCargue({ ...base, rol: directora, estado: enCaja, cobroEstado: null })!, /no se cerró con un cargue/);
 });

@@ -12,7 +12,7 @@ import { refrescarRecobrosDelDia, type RefrescoRecobros } from "@/lib/gema/recob
 import { refrescarDespachoDelDia } from "@/lib/gema/despacho-al-dia";
 import { sumarDias as sumarDiasIso } from "@/lib/tesoreria/calendario-pago";
 import {
-  aplicarCorreccion, CONCEPTOS_LIQUIDACION, diasAbiertosCargue, estadoRecobro, fechaBogota, motivoNoPermitido, saldoRecobro,
+  aplicarCorreccion, CONCEPTOS_LIQUIDACION, diasAbiertosCargue, estadoRecobro, fechaBogota, motivoNoDeshacerCargue, motivoNoPermitido, saldoRecobro,
   validarCargueOtroViaje, validarCierreLiquidacion, validarCorreccion, validarDecisionSubgerencia, validarGestion,
   validarRegistroIncobrable, valorDeDiferencia, valorRecibidoTotal,
   type AccionRecobro, type CargueOtroViajeInput, type CorreccionInput, type CorreccionValorRecibido, type GestionInput,
@@ -417,7 +417,11 @@ export async function registrarCargueOtroViaje(id: string, input: CargueOtroViaj
     }, { nulas: ["cobro_estado"], iguales: { valor_recibido: ctx.sol.valorRecibido } });
 
     const sobre = `buseta ${destino ?? "—"}, ${REGLA_CARGUE_LABEL[regla.regla]}`;
-    await evento(ctx, "cobro_registrado", null, {
+    // El «antes» es lo que restaura «Deshacer cargue».
+    await evento(ctx, "cobro_registrado", {
+      valor_recibido: ctx.sol.valorRecibido, valor_recobro: ctx.sol.valorRecobro,
+      diferencia: ctx.sol.diferencia, pasaje: ctx.sol.pasaje, pasaje_fuente: ctx.sol.pasajeFuente,
+    }, {
       soporte: `${soporte} (${sobre})`, valor, nota: c.observacion, viaje: c.viaje, fecha: c.fecha, timbradas: c.timbradas,
       buseta_recobro: origen, buseta_cargue: destino, regla: regla.regla,
     }, perms.userEmail);
@@ -437,6 +441,77 @@ export async function registrarCargueOtroViaje(id: string, input: CargueOtroViaj
       ok: true,
       mensaje: `Recobro cerrado: cargado al viaje n.º ${c.viaje} del ${c.fecha}.`,
     };
+  } catch (e) {
+    return falla(e);
+  }
+}
+
+/**
+ * Deshace un «Cargado a otro viaje» registrado por error: el recobro vuelve a
+ * caja como estaba antes del cargue. Solo toca Gestivo; si el cargue alcanzó
+ * a hacerse en GEMA, allá se reversa aparte.
+ */
+export async function deshacerCargueOtroViaje(id: string, motivo: string): Promise<Resultado> {
+  try {
+    const ctx = await contexto(id);
+    const perms = await getCurrentPermissions();
+    const rol = rolRecobros(perms);
+    if (!rol.ve) throw new Error("No tienes acceso a los recobros.");
+    const no = motivoNoDeshacerCargue({
+      rol: rol.acciones, estado: ctx.estado, cobroEstado: ctx.sol.cobroEstado,
+      cobroSoporte: ctx.sol.cobroSoporte, cobroAt: ctx.sol.cobroAt, hoy: ctx.hoy,
+    });
+    if (no) throw new Error(no);
+    const m = textoLibre(motivo, "Indique por qué se deshace el cargue.");
+
+    // El último cargue registrado dice qué había antes.
+    const { data: evs, error: eEv } = await ctx.db
+      .from("tesoreria_camaras_solicitudes_eventos")
+      .select("id, antes, despues")
+      .eq("solicitud_id", id)
+      .eq("accion", "cobro_registrado")
+      .order("created_at", { ascending: false })
+      .limit(1);
+    if (eEv) throw new Error(eEv.message);
+    const ev = evs?.[0] as { id: string; antes: Record<string, unknown> | null; despues: Record<string, unknown> | null } | undefined;
+    const antes = ev?.antes ?? null;
+    const timbradas = ev?.despues?.timbradas;
+    if (!antes && timbradas != null) {
+      // Cargue viejo que fijó el valor con timbradas sin guardar el valor anterior.
+      throw new Error("Este cargue fijó el valor del recobro y no guardó el anterior: pida a Administración de datos que lo reverse.");
+    }
+    const num = (v: unknown, def: number | null) => (v == null ? def : Number(v));
+    const cambios: Record<string, unknown> = {
+      cobro_estado: null, cobro_valor: null, cobro_fecha: null, cobro_soporte: null,
+      cobro_nota: null, cobro_por_email: null, cobro_at: null,
+      valor_recibido: num(antes?.valor_recibido, ctx.recibido),
+    };
+    if (antes && timbradas != null) {
+      Object.assign(cambios, {
+        valor_recobro: num(antes.valor_recobro, null), diferencia: num(antes.diferencia, null),
+        pasaje: num(antes.pasaje, null), pasaje_fuente: antes.pasaje_fuente ?? null,
+      });
+    }
+    await actualizar(ctx, cambios, { iguales: { cobro_estado: "cobrado", cobro_soporte: ctx.sol.cobroSoporte! } });
+
+    const deshecho = {
+      cobro_estado: "cobrado", cobro_valor: ctx.sol.cobroValor, valor_recibido: ctx.sol.valorRecibido,
+      cobro_fecha: ctx.sol.cobroFecha, cobro_soporte: ctx.sol.cobroSoporte, cobro_por_email: ctx.sol.cobroPorEmail,
+      evento_deshecho: ev?.id ?? null,
+    };
+    await evento(ctx, "cobro_corregido", deshecho, { deshecho: true, motivo: m, ...cambios }, perms.userEmail);
+    await logTesoreriaAudit({
+      accion: "recobro_camaras_cobro",
+      modulo: "tesoreria",
+      rol: perms.rol,
+      ...conductor(ctx.sol),
+      valor: ctx.sol.cobroValor,
+      valorAnterior: ctx.sol.cobroSoporte,
+      valorNuevo: `Cargue deshecho · ${m}`,
+      detalle: detalle(ctx.sol, { deshecho }),
+    });
+    revalidar();
+    return { ok: true, mensaje: "Cargue deshecho: el recobro vuelve a caja. Si ya se cargó en GEMA, reviértalo allá." };
   } catch (e) {
     return falla(e);
   }

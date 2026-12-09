@@ -5,14 +5,14 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Loader2, RefreshCw } from "lucide-react";
 import {
-  CAMPO_CORRECCION_LABEL, CONCEPTOS_LIQUIDACION, ESTADOS_CAJERO, registraPago, RESULTADO_REVISION_LABEL, tarifaDelDia,
+  CAMPO_CORRECCION_LABEL, CONCEPTOS_LIQUIDACION, ESTADOS_CAJERO, motivoNoDeshacerCargue, registraPago, RESULTADO_REVISION_LABEL, tarifaDelDia,
   type CampoCorreccion, type ConceptoLiquidacion, type ResultadoCatalogo, type RolRecobros,
 } from "@/lib/tesoreria/recobros";
 import {
   busesDelDia, destinoCargue, REGLA_CARGUE_LABEL, type CorreccionVista, type FilaBandeja, type FlotaBus, type ViajeConductor,
 } from "@/lib/tesoreria/recobros-vista";
 import {
-  cerrarLiquidacionRecobro, decidirCorreccionRecobro, decidirIncobrableRecobro, decidirSubgerenciaRecobro,
+  cerrarLiquidacionRecobro, decidirCorreccionRecobro, deshacerCargueOtroViaje, decidirIncobrableRecobro, decidirSubgerenciaRecobro,
   marcarLiquidacionRecobro, reabrirIncobrableRecobro, registrarCargueOtroViaje, registrarGestionRecobro, solicitarCorreccionRecobro,
   actualizarViajesConductor, diasCargueDisponibles, solicitarIncobrableRecobro, viajesConductorDelDia,
 } from "./actions";
@@ -80,6 +80,10 @@ export function AccionesRecobro({ f, acciones, catalogo, retirado, hoy }: {
   const porCobrar = ESTADOS_CAJERO.has(e.estado);
   const pideCorreccion = (acciones.auxiliar || acciones.caja || acciones.directora || acciones.directorMantenimiento)
     && !["anulada", "liquidado", "solicitud_creada", "en_revision"].includes(e.estado);
+  const deshaceCargue = motivoNoDeshacerCargue({
+    rol: acciones, estado: e, cobroEstado: f.cobro.estado,
+    cobroSoporte: f.cobro.soporte, cobroAt: f.cobro.at, hoy,
+  }) == null;
   return (
     <div className="space-y-3">
       {retirado && porCobrar && (
@@ -89,6 +93,7 @@ export function AccionesRecobro({ f, acciones, catalogo, retirado, hoy }: {
         </p>
       )}
       {acciones.caja && porCobrar && e.estado !== "incobrable_por_autorizar" && f.gemaAbono == null && !retirado && <CargueOtroViaje f={f} hoy={hoy} />}
+      {deshaceCargue && <DeshacerCargue f={f} />}
       {acciones.caja && porCobrar && e.estado !== "incobrable_por_autorizar" && <GestionDeHoy f={f} catalogo={catalogo} hoy={hoy} />}
       {acciones.operativo && e.estado === "plazo_vencido" && <InstruccionOperativo f={f} />}
       {acciones.subgerencia && e.estado === "decide_subgerencia" && <DecisionSubgerencia f={f} />}
@@ -228,6 +233,40 @@ function CargueOtroViaje({ f, hoy }: { f: FilaBandeja; hoy: string }) {
       <Boton ocupado={ocupado} disabled={!fecha || !viaje || (sinValor && !timbradas)} onClick={() => correr(() => registrarCargueOtroViaje(f.id, {
         fecha, viaje: entero(viaje), timbradas: sinValor ? entero(timbradas) : null, observacion: obs || null,
       }), () => { setElegido(null); setTimbradas(""); setObs(""); })}>Registrar cargue</Boton>
+    </Bloque>
+  );
+}
+
+/** «Cargado a otro viaje» registrado por error: el recobro vuelve a caja como estaba. */
+function DeshacerCargue({ f }: { f: FilaBandeja }) {
+  const { ocupado, correr } = useAccion();
+  const [abierto, setAbierto] = useState(false);
+  const [motivo, setMotivo] = useState("");
+  return (
+    <Bloque titulo="Cargado a otro viaje">
+      <p className="text-xs text-gray-600">
+        {f.cobro.soporte} · {pesos(f.valorRecobro)} · registró {f.cobro.por ?? "—"}{f.cobro.at ? ` el ${horaBogota(f.cobro.at)}` : ""}
+      </p>
+      {!abierto ? (
+        <button type="button" onClick={() => setAbierto(true)} className="text-xs font-medium text-red-700 hover:underline">
+          Deshacer cargue…
+        </button>
+      ) : (
+        <>
+          <p className="text-xs text-gray-600">
+            El recobro vuelve a caja por cobrar. Esto solo cambia Gestivo: si el cargue ya se hizo en GEMA, revérselo allá.
+          </p>
+          <textarea value={motivo} onChange={(ev) => setMotivo(ev.target.value)} maxLength={500} rows={2} className={input}
+            placeholder="Por qué se deshace (obligatorio)" />
+          <div className="flex gap-2">
+            <Boton ocupado={ocupado} tono="peligro" disabled={!motivo.trim()}
+              onClick={() => correr(() => deshacerCargueOtroViaje(f.id, motivo), () => { setAbierto(false); setMotivo(""); })}>
+              Deshacer cargue
+            </Boton>
+            <Boton ocupado={ocupado} tono="suave" onClick={() => setAbierto(false)}>Cancelar</Boton>
+          </div>
+        </>
+      )}
     </Bloque>
   );
 }
