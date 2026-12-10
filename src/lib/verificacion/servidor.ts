@@ -7,6 +7,7 @@
  * consulta igual en el RUNT (`consultarRuntProceso`), con `resolverRuntPendientes`.
  */
 import { cromaPausado, siCromaActivo } from "./pausa";
+import { encenderLasQueVolvieron, fuenteApagada, frenada, frenadas, mensajeApagada } from "./fuentes-apagadas-servidor";
 import { porQueNoConsultarRnmc, quedaTiempo, tocaReintentar, type FallaFuente } from "./reintentos";
 import { completarConductaRnmc, proveedorRnmcPortal } from "./rnmc-portal";
 
@@ -106,7 +107,12 @@ export async function consultarSimitProceso(
   procesoId: string,
   actor: ActorProceso,
   /** `seguirMs`: cuánto se sigue el trabajo si Croma lo deja en curso (un minuto en el turno del aspirante). */
-  opciones: { seguirMs?: number; forzar?: boolean } = {}
+  opciones: {
+    seguirMs?: number;
+    forzar?: boolean;
+    /** La consulta de prueba del cron: se hace aunque la fuente esté apagada (para saber si volvió). */
+    sondeo?: boolean;
+  } = {}
 ): Promise<ResultadoConsultaSimit> {
   const admin = createAdminClient();
   const { data: p } = await admin
@@ -121,6 +127,8 @@ export async function consultarSimitProceso(
   const cedula = String(p.cedula ?? "").trim();
   if (!cedula) return { modo: "error", mensaje: "El proceso no tiene cédula." };
 
+  // Apagado mientras Croma no lo responde (barra de estado, 10-dic-2026): no se consulta.
+  if (!opciones.forzar && !opciones.sondeo && (await fuenteApagada("simit"))) return { modo: "manual", mensaje: mensajeApagada("simit") };
   const proveedor = await siCromaActivo(proveedorSimit({ seguirMs: opciones.seguirMs }));
   if (!proveedor) {
     return { modo: "manual", mensaje: "No hay proveedor configurado (falta CROMA_API_KEY): registre el SIMIT a mano en la ficha." };
@@ -495,6 +503,8 @@ export async function relanzarSimitFallidos(limite = 3, opciones: { hasta?: numb
   let relanzados = 0;
   for (const p of procesos ?? []) {
     if (relanzados >= limite || !quedaTiempo(opciones.hasta)) break;
+    // Se prueba con uno; si falló, no se sigue con los demás hasta dentro de 30 min (10-dic-2026).
+    if (await frenada("simit")) break;
     const { data: filas } = await admin
       .from("verificaciones_externas")
       .select("fuente, estado, created_at")
@@ -509,7 +519,7 @@ export async function relanzarSimitFallidos(limite = 3, opciones: { hasta?: numb
     // La última puede ser de hace más de un día (Croma en pausa, sin créditos): también se reintenta.
     const ayer = Date.now() - 24 * 3_600_000;
     if (!tocaReintentar(((filas ?? []) as (FallaFuente & { estado: string })[]).filter((f) => f.estado === "error" && Date.parse(f.created_at) >= ayer), 6)) continue;
-    await consultarSimitProceso(p.id as string, ACTOR_SISTEMA).catch((e) => console.error("[seleccion] SIMIT (reintento del cron):", e));
+    await consultarSimitProceso(p.id as string, ACTOR_SISTEMA, { sondeo: true }).catch((e) => console.error("[seleccion] SIMIT (reintento del cron):", e));
     relanzados++;
   }
   return { relanzados };
@@ -629,6 +639,8 @@ export async function consultarRuntProceso(
     seguirMs?: number;
     /** Un botón: se consulta aunque una persona ya haya verificado la licencia a mano. */
     forzar?: boolean;
+    /** La consulta de prueba del cron: se hace aunque el RUNT esté apagado (para saber si volvió). */
+    sondeo?: boolean;
   } = {}
 ): Promise<ResultadoConsultaRunt> {
   const admin = createAdminClient();
@@ -640,6 +652,8 @@ export async function consultarRuntProceso(
   const cedula = String(p.cedula ?? "").trim();
   if (!cedula) return { modo: "error", mensaje: "El proceso no tiene cédula." };
 
+  // Apagado mientras Croma no lo responde (10-dic-2026): el asistente pide la licencia.
+  if (!opciones.forzar && !opciones.sondeo && (await fuenteApagada("runt"))) return { modo: "manual", mensaje: mensajeApagada("runt") };
   const proveedor = await siCromaActivo(proveedorRunt({ seguirMs: opciones.seguirMs }));
   if (!proveedor) {
     return { modo: "manual", mensaje: "No hay proveedor configurado (falta CROMA_API_KEY): verifique la licencia a mano en el RUNT." };
@@ -778,13 +792,19 @@ async function aplicarPolicia(procesoId: string, r: ResultadoPolicia, proveedor:
  * autorización (que incluye consultar antecedentes). El resultado de
  * antecedentes queda guardado para la entrega 3; hoy se usa por el nombre.
  */
-export async function consultarPoliciaProceso(procesoId: string, actor: ActorProceso, opciones: { seguirMs?: number; forzar?: boolean } = {}): Promise<ResultadoConsultaPolicia> {
+export async function consultarPoliciaProceso(
+  procesoId: string,
+  actor: ActorProceso,
+  /** `sondeo`: la consulta de prueba del cron, aunque la Policía esté apagada. */
+  opciones: { seguirMs?: number; forzar?: boolean; sondeo?: boolean } = {}
+): Promise<ResultadoConsultaPolicia> {
   const admin = createAdminClient();
   const { data: p } = await admin.from("procesos_contratacion").select("id, cedula, autorizacion_datos").eq("id", procesoId).maybeSingle();
   if (!p) return { modo: "error", mensaje: "El proceso no existe." };
   if (p.autorizacion_datos !== "si") return { modo: "error", mensaje: "El aspirante no ha autorizado el tratamiento de datos: no se puede consultar." };
   const cedula = String(p.cedula ?? "").replace(/\D/g, "");
   if (!cedula) return { modo: "error", mensaje: "El proceso no tiene cédula." };
+  if (!opciones.forzar && !opciones.sondeo && (await fuenteApagada("policia"))) return { modo: "manual", mensaje: mensajeApagada("policia") };
   const proveedor = await siCromaActivo(proveedorPolicia({ seguirMs: opciones.seguirMs }));
   if (!proveedor) return { modo: "manual", mensaje: "No hay proveedor configurado (falta CROMA_API_KEY)." };
   const { data: previa } = await admin
@@ -1122,6 +1142,8 @@ export async function consultarRuntFaltantes(limite = 5, opciones: { hasta?: num
   let consultados = 0;
   for (const p of data ?? []) {
     if (consultados >= limite || !quedaTiempo(opciones.hasta)) break;
+    // Se prueba con uno; si falló, no se sigue con los demás hasta dentro de 30 min (10-dic-2026).
+    if (await frenada("runt")) break;
     const id = p.id as string;
     const { data: enCurso } = await admin.from("verificaciones_externas").select("id").eq("proceso_id", id).eq("fuente", "runt").eq("estado", "pendiente").limit(1).maybeSingle();
     if (enCurso || !(await puedeReintentarRunt(id))) continue;
@@ -1130,9 +1152,9 @@ export async function consultarRuntFaltantes(limite = 5, opciones: { hasta?: num
     const d = await datosNombreDeProceso(id);
     const n = await nombreParaRunt(id, d.foto, d.apellidoEscrito);
     if (!n.nombre) continue;
-    await consultarRuntProceso(id, ACTOR_SISTEMA, { nombreRegistro: n.nombre, apellido: n.apellido });
+    await consultarRuntProceso(id, ACTOR_SISTEMA, { nombreRegistro: n.nombre, apellido: n.apellido, sondeo: true });
     const reeval = await reevaluarPreseleccion(id);
-    if (reeval?.consultarSimit) await consultarSimitProceso(id, ACTOR_SISTEMA);
+    if (reeval?.consultarSimit && !(await frenada("simit"))) await consultarSimitProceso(id, ACTOR_SISTEMA, { sondeo: true });
     consultados++;
     // En «Antecedentes» el asistente ya siguió con él: no se le vuelve a contar la revisión.
     if (p.estado === "pendiente") hechos.push(id);
@@ -1281,6 +1303,10 @@ export async function consultarRnmcProceso(
     esperaSegundos?: number;
     /** «Reintentar en Croma» después de una revisión manual: de nuevo, sin la caché ni lo ya consultado. */
     forzar?: boolean;
+    /** La consulta de prueba del cron: en Croma aunque el RNMC esté apagado (para saber si volvió). */
+    sondeo?: boolean;
+    /** Croma está frenado para el RNMC en esta pasada del cron: directo al portal (o nada). */
+    sinCroma?: boolean;
   } = {}
 ): Promise<ResultadoConsultaRnmc> {
   const admin = createAdminClient();
@@ -1293,7 +1319,10 @@ export async function consultarRnmcProceso(
   if (!fecha) return { modo: "omitida", mensaje: "Falta la fecha de expedición de la cédula." };
   // Si Croma está en pausa o sin configurar, el RNMC va directo al portal de la Policía (27-nov-2026).
   const respaldo = await respaldoPortalRnmc();
-  let proveedor = (await siCromaActivo(proveedorRnmc())) ?? (respaldo ? proveedorRnmcPortal() : null);
+  // Apagado en Croma (10-dic-2026) o frenado en el cron: también directo al portal, que no cobra.
+  const sinCroma = opciones.sinCroma || (!opciones.forzar && !opciones.sondeo && (await fuenteApagada("rnmc")));
+  let proveedor = (sinCroma ? null : await siCromaActivo(proveedorRnmc())) ?? (respaldo ? proveedorRnmcPortal() : null);
+  if (!proveedor && sinCroma) return { modo: "manual", mensaje: mensajeApagada("rnmc") };
   if (!proveedor) return { modo: "manual", mensaje: "No hay proveedor configurado (falta CROMA_API_KEY)." };
 
   // Lo que ya respondió (en Croma, en el portal o a mano) no se repite; un error de Croma sí se reintenta.
@@ -1465,7 +1494,9 @@ async function seguirTrasAntecedentes(procesoId: string, actor: ActorProceso): P
 }
 
 /** Procuraduría o Contraloría para el proceso, una sola vez por cédula. */
-async function consultarFuenteAntecedentes(procesoId: string, cedula: string, fuente: FuenteAntecedenteCroma, actor: ActorProceso, forzar = false): Promise<void> {
+async function consultarFuenteAntecedentes(procesoId: string, cedula: string, fuente: FuenteAntecedenteCroma, actor: ActorProceso, forzar = false, sondeo = false): Promise<void> {
+  // Apagada mientras Croma no la responde (10-dic-2026): no se consulta; el proceso sigue sin ella.
+  if (!forzar && !sondeo && (await fuenteApagada(fuente))) return;
   const proveedor = await siCromaActivo(proveedorAntecedentes());
   if (!proveedor) return;
   const admin = createAdminClient();
@@ -1505,7 +1536,13 @@ export async function consultarAntecedentesProceso(
   procesoId: string,
   actor: ActorProceso,
   /** Cuánto se sigue el trabajo del RNMC en Croma antes de dejarlo al cron (en el turno del asistente, más). */
-  opciones: { esperarRnmcMs?: number; seguirMs?: number } = {}
+  opciones: {
+    esperarRnmcMs?: number;
+    seguirMs?: number;
+    /** El cron (10-dic-2026): las apagadas se prueban (si no están frenadas) y las frenadas no se consultan. */
+    sondeo?: boolean;
+    frenadas?: ReadonlySet<string>;
+  } = {}
 ): Promise<EvaluacionAntecedentes | null> {
   const admin = createAdminClient();
   const { data: p } = await admin.from("procesos_contratacion").select("cedula, autorizacion_datos").eq("id", procesoId).maybeSingle();
@@ -1520,11 +1557,13 @@ export async function consultarAntecedentesProceso(
     await consultarRnmcProceso(procesoId, actor).catch(nunca("rnmc"));
     return evaluarAntecedentesProceso(procesoId);
   }
+  const sondeo = opciones.sondeo === true;
+  const no = (f: string) => opciones.frenadas?.has(f) === true;
   await Promise.all([
-    consultarPoliciaProceso(procesoId, actor, { seguirMs: opciones.seguirMs }).catch(nunca("policía")),
-    consultarFuenteAntecedentes(procesoId, cedula, "procuraduria", actor).catch(nunca("procuraduría")),
-    consultarFuenteAntecedentes(procesoId, cedula, "contraloria", actor).catch(nunca("contraloría")),
-    consultarRnmcProceso(procesoId, actor, null, { esperarMs: opciones.esperarRnmcMs ?? 20_000 }).catch(nunca("rnmc")),
+    no("policia") ? null : consultarPoliciaProceso(procesoId, actor, { seguirMs: opciones.seguirMs, sondeo }).catch(nunca("policía")),
+    no("procuraduria") ? null : consultarFuenteAntecedentes(procesoId, cedula, "procuraduria", actor, false, sondeo).catch(nunca("procuraduría")),
+    no("contraloria") ? null : consultarFuenteAntecedentes(procesoId, cedula, "contraloria", actor, false, sondeo).catch(nunca("contraloría")),
+    consultarRnmcProceso(procesoId, actor, null, { esperarMs: opciones.esperarRnmcMs ?? 20_000, sondeo, sinCroma: no("rnmc") }).catch(nunca("rnmc")),
   ]);
   // Van a la vez: el RNMC sin nombre pudo terminar antes de que la Procuraduría trajera el nombre.
   await revalidarRnmcSinNombre(procesoId, actor).catch(nunca("rnmc sin nombre"));
@@ -1608,8 +1647,20 @@ async function puedeReintentarAntecedentes(procesoId: string): Promise<boolean> 
  * repetirlo (falta la fecha, la fecha fue rechazada, respondió sin el nombre). Antes esos procesos
  * gastaban el cupo de cada pasada sin consultar nada y los demás esperaban. `soloRnmc`: Croma en pausa.
  */
-async function algoPorConsultar(procesoId: string, ev: EvaluacionAntecedentes | null, soloRnmc = false): Promise<boolean> {
-  const faltan = ev ? ev.fuentes.filter((f) => f.estado === "sin_consultar" || f.estado === "error").map((f) => f.fuente) : [];
+async function algoPorConsultar(
+  procesoId: string,
+  ev: EvaluacionAntecedentes | null,
+  soloRnmc = false,
+  /** Frenadas en esta pasada (10-dic-2026): no cuentan; el RNMC frenado sí, si tiene el portal. */
+  frenadasAhora: ReadonlySet<string> = new Set(),
+  conPortal = false
+): Promise<boolean> {
+  const faltan = ev
+    ? ev.fuentes
+        .filter((f) => f.estado === "sin_consultar" || f.estado === "error")
+        .map((f) => f.fuente)
+        .filter((f) => !frenadasAhora.has(f) || (f === "rnmc" && conPortal))
+    : [];
   if (!soloRnmc && (!ev || faltan.some((f) => f !== "rnmc"))) return true;
   if (!faltan.includes("rnmc")) return false;
   const cedula = await cedulaDeProceso(procesoId);
@@ -1633,6 +1684,10 @@ export async function lanzarAntecedentesPendientes(
   const fechaRechazada: string[] = [];
   const admin = createAdminClient();
   const desde = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();
+  // Las apagadas que ya volvieron a responder se encienden solas (10-dic-2026); lo pendiente sigue abajo.
+  if (!enPausa) await encenderLasQueVolvieron().catch((e) => console.error("[seleccion] fuentes apagadas:", e));
+  const conPortal = await respaldoPortalRnmc();
+  const FRENOS = ["policia", "procuraduria", "contraloria", "rnmc"] as const;
   const { data: procesos } = await admin
     .from("procesos_contratacion")
     .select("id")
@@ -1662,9 +1717,11 @@ export async function lanzarAntecedentesPendientes(
     // Con el RNMC opcional, las otras tres limpias ya bastan (con la observación de que falta el RNMC).
     if (!enPausa) await marcarListoParaCitar(p.id as string).catch(() => false);
     if (revisados >= maximo || !quedaTiempo(opciones.hasta)) continue;
-    if (!(await algoPorConsultar(p.id as string, ev, enPausa)) || !(await puedeReintentarAntecedentes(p.id as string))) continue;
+    // Se prueba con uno: si la fuente acaba de fallar, no se consulta en los que siguen (10-dic-2026).
+    const frenadasAhora = enPausa ? new Set<string>() : await frenadas(FRENOS);
+    if (!(await algoPorConsultar(p.id as string, ev, enPausa, frenadasAhora, conPortal)) || !(await puedeReintentarAntecedentes(p.id as string))) continue;
     const antes = await fechaExpedicionRechazada(p.id as string).catch(() => null);
-    await consultarAntecedentesProceso(p.id as string, ACTOR_SISTEMA).catch((e) => console.error("[seleccion] antecedentes:", e));
+    await consultarAntecedentesProceso(p.id as string, ACTOR_SISTEMA, { sondeo: true, frenadas: frenadasAhora }).catch((e) => console.error("[seleccion] antecedentes:", e));
     // El RNMC acaba de rechazar la fecha de expedición: el asistente se la pide de nuevo.
     const despues = await fechaExpedicionRechazada(p.id as string).catch(() => null);
     if (despues && despues.intentos !== antes?.intentos) fechaRechazada.push(p.id as string);
@@ -1686,9 +1743,10 @@ export async function lanzarAntecedentesPendientes(
     for (const p of siguieron ?? []) {
       if (revisados >= maximo || !quedaTiempo(opciones.hasta)) break;
       const ev = await evaluarAntecedentesProceso(p.id as string);
-      if (!ev || !(await algoPorConsultar(p.id as string, ev))) continue;
+      const frenadasAhora = await frenadas(FRENOS);
+      if (!ev || !(await algoPorConsultar(p.id as string, ev, false, frenadasAhora, conPortal))) continue;
       if (!(await puedeReintentarAntecedentes(p.id as string))) continue;
-      await consultarAntecedentesProceso(p.id as string, ACTOR_SISTEMA).catch((e) => console.error("[seleccion] antecedentes (después del aval):", e));
+      await consultarAntecedentesProceso(p.id as string, ACTOR_SISTEMA, { sondeo: true, frenadas: frenadasAhora }).catch((e) => console.error("[seleccion] antecedentes (después del aval):", e));
       await evaluarAntecedentesProceso(p.id as string).catch(() => null);
       revisados++;
     }

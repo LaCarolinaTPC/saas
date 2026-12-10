@@ -12,6 +12,8 @@ const SALDO_VIEJO_MS = 6 * 3_600_000;
 /** No insistir si la pregunta falló hace poco (Croma caído o sin la columna). */
 const REINTENTO_MS = 30 * 60_000;
 let ultimoIntentoMs = 0;
+/** La pregunta en curso: dos pantallas que leen a la vez comparten una sola (en dev quedaban dos filas). */
+let enCurso: Promise<(SaldoCroma & { at: string }) | null> | null = null;
 
 /**
  * El saldo sin gastar créditos (10-dic-2026, probado ese día): una consulta con el cuerpo vacío
@@ -66,8 +68,15 @@ export async function leerCreditosCroma(ahora = new Date()): Promise<CreditosCro
     ]);
     let f = fila.data as { creditos_restantes: number; creditos_limite: number | null; creditos_reinicio: string | null; created_at: string } | null;
     if (fila.error) return null;
-    if ((!f || ahora.getTime() - Date.parse(f.created_at) > SALDO_VIEJO_MS) && Date.now() - ultimoIntentoMs > REINTENTO_MS) {
-      const nuevo = await preguntarSaldoCroma();
+    const viejo = !f || ahora.getTime() - Date.parse(f.created_at) > SALDO_VIEJO_MS;
+    if (viejo && (enCurso || Date.now() - ultimoIntentoMs > REINTENTO_MS)) {
+      if (!enCurso) {
+        ultimoIntentoMs = Date.now();
+        enCurso = preguntarSaldoCroma().finally(() => {
+          enCurso = null;
+        });
+      }
+      const nuevo = await enCurso;
       if (nuevo) f = { creditos_restantes: nuevo.restantes, creditos_limite: nuevo.limite, creditos_reinicio: nuevo.reinicioAt, created_at: nuevo.at };
     }
     if (!f) return null;

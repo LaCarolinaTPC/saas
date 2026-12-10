@@ -4,6 +4,7 @@
  * Sin sesión: lo usan la pantalla, el asistente de WhatsApp y las tareas.
  */
 import { cromaPausado, siCromaActivo } from "@/lib/verificacion/pausa";
+import { fuenteApagada, fuentesApagadas } from "@/lib/verificacion/fuentes-apagadas-servidor";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CAUSA_ANTECEDENTES, type ResultadoPreseleccionGuardado } from "@/lib/contratacion/constants";
 import { ACTOR_SISTEMA, cambiarEstadoProceso, registrarEvento, type ActorProceso } from "@/lib/contratacion/servidor";
@@ -315,7 +316,8 @@ export function runtConsultadoPara(runt: ResumenRunt | null, cedula: string | nu
  */
 export async function simitObligatorio(): Promise<boolean> {
   // Con Croma en pausa nada es obligatorio: queda para revisar a mano (24-nov-2026).
-  if (await cromaPausado()) return false;
+  // Apagado mientras Croma no lo responde (barra de estado, 10-dic-2026): tampoco.
+  if ((await cromaPausado()) || (await fuenteApagada("simit"))) return false;
   const fila = (await leerAjustes().catch(() => [])).find((a) => a.clave === "simit_obligatorio");
   return fila ? fila.valor !== false : true;
 }
@@ -327,7 +329,7 @@ export async function simitObligatorio(): Promise<boolean> {
  * sin el RUNT ni una revisión a mano, la licencia declarada no basta para avanzar.
  */
 export async function runtObligatorio(): Promise<boolean> {
-  if (await cromaPausado()) return false;
+  if ((await cromaPausado()) || (await fuenteApagada("runt"))) return false;
   const fila = (await leerAjustes().catch(() => [])).find((a) => a.clave === "runt_obligatorio");
   return fila?.valor === true;
 }
@@ -338,7 +340,7 @@ export async function runtObligatorio(): Promise<boolean> {
  * persona la puede validar a mano (24-nov-2026).
  */
 export async function runtSinRespuesta(procesoId: string): Promise<boolean> {
-  if (await cromaPausado()) return true;
+  if ((await cromaPausado()) || (await fuenteApagada("runt"))) return true;
   const { data, error } = await createAdminClient()
     .from("verificaciones_externas")
     .select("estado")
@@ -370,7 +372,7 @@ export async function pedirLicenciaDeConversacion(conversacionId: string): Promi
 
 /** ¿Ya se intentó el SIMIT de este proceso y Croma no ha respondido (en curso o con error)? Con Croma en pausa, sí. */
 async function simitSinRespuesta(procesoId: string): Promise<boolean> {
-  if (await cromaPausado()) return true;
+  if ((await cromaPausado()) || (await fuenteApagada("simit"))) return true;
   const { data, error } = await createAdminClient()
     .from("verificaciones_externas")
     .select("estado")
@@ -389,6 +391,7 @@ async function simitSinRespuesta(procesoId: string): Promise<boolean> {
  * responde el RNMC, los antecedentes quedan limpios sin él (con la observación).
  */
 export async function rnmcObligatorio(): Promise<boolean> {
+  if (await fuenteApagada("rnmc")) return false;
   const ajustes = await leerAjustes().catch(() => []);
   // Desde el 25-nov-2026 manda «si no responde» de Selección › Antecedentes («pasa solo» = no obligatorio).
   const nueva = reglasDeAjustes(ajustes).rnmcSinRespuesta;
@@ -467,16 +470,18 @@ export async function evaluarAntecedentesProceso(procesoId: string): Promise<Eva
     .order("created_at", { ascending: false });
   if (error) return null;
   const db = createAdminClient();
-  const [identidadConfirmada, opcionales, reglas, guardado] = await Promise.all([
+  const [identidadConfirmada, opcionales, reglas, guardado, apagadas] = await Promise.all([
     motivoIdentidad(procesoId).then((m) => m !== null, () => false),
     fuentesOpcionales(),
     reglasAntecedentes(),
     // Sin la migración de la entrega 3 estas columnas no existen: la consulta falla y no hay decisión.
     db.from("procesos_contratacion").select("antecedentes_resultado, antecedentes_decision").eq("id", procesoId).maybeSingle(),
+    // Apagadas mientras Croma no las responde (10-dic-2026): no se esperan; queda que faltan.
+    fuentesApagadas().then((a) => FUENTES_ANTECEDENTES.filter((f) => a[f])),
   ]);
   // El nombre del aspirante, para la regla «el nombre no coincide» (aparte: es de la entrega 1 y no debe caer con las columnas de la 3).
   const { data: persona } = await db.from("procesos_contratacion").select("nombre").eq("id", procesoId).maybeSingle();
-  const ev = evaluarAntecedentes((data ?? []) as ConsultaGuardada[], { identidadConfirmada, opcionales, reglas, nombre: (persona?.nombre as string | null) ?? null });
+  const ev = evaluarAntecedentes((data ?? []) as ConsultaGuardada[], { identidadConfirmada, opcionales, apagadas, reglas, nombre: (persona?.nombre as string | null) ?? null });
   await sincronizarAntecedentes(procesoId, ev).catch((e) => console.error("[seleccion] columna de antecedentes:", e));
   const hayConsultas = ev.fuentes.some((f) => f.estado !== "sin_consultar");
   if (!guardado.error && hayConsultas && guardado.data?.antecedentes_resultado !== ev.veredicto) {
@@ -691,7 +696,8 @@ const ESPERA_PRIMERA_RESPUESTA_MS = 60 * 60_000;
  * no se va a consultar.
  */
 async function esperaPrimeraRespuesta(procesoId: string, ev: EvaluacionProceso): Promise<boolean> {
-  const sinRespuesta = ev.fuentes.filter((f) => ev.faltan?.includes(f.fuente));
+  // Una apagada no se va a consultar: no se la espera.
+  const sinRespuesta = ev.fuentes.filter((f) => ev.faltan?.includes(f.fuente) && !ev.apagadas?.includes(f.fuente));
   if (!sinRespuesta.some((f) => f.estado === "sin_consultar" || f.estado === "pendiente")) return false;
   const { data } = await createAdminClient()
     .from("procesos_contratacion_eventos")
@@ -756,7 +762,11 @@ export async function marcarListoParaCitar(procesoId: string, datos?: DatosPrefi
   );
   // Con el ajuste `cita_automatica`, Gestivo lo cita de una vez (import diferido: la agenda usa este módulo).
   await import("./agenda-servidor")
-    .then((m) => m.citarAutomaticamente(procesoId, { faltaRnmc: faltan.length > 0 }))
+    // Lo que falta por una fuente apagada a propósito no frena la cita automática (10-dic-2026): para eso se apagó.
+    .then(async (m) => {
+      const apagadas = await fuentesApagadas();
+      return m.citarAutomaticamente(procesoId, { faltaRnmc: faltan.some((f) => !(f in apagadas)) });
+    })
     .catch((e) => console.error("[seleccion] cita automática:", e));
   return true;
 }

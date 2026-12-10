@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { canAccess, getCurrentPermissions } from "@/lib/permissions";
+import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
 import { leerEstadoServicios } from "@/lib/estado-servicios";
 
 export const runtime = "nodejs";
@@ -19,5 +19,6 @@ export async function GET(req: Request) {
   }
   // «Actualizar el estado» (?forzar=1): vuelve a revisar el SMTP y las páginas de estado.
   const forzar = new URL(req.url).searchParams.get("forzar") === "1";
-  return NextResponse.json({ ok: true, estados: await leerEstadoServicios({ forzar }) });
+  // `puedeApagar`: si ve los botones para apagar o encender una fuente de Croma (10-dic-2026).
+  return NextResponse.json({ ok: true, estados: await leerEstadoServicios({ forzar }), puedeApagar: puedeEditarEn(perms, "candidatos.seleccion_config") });
 }

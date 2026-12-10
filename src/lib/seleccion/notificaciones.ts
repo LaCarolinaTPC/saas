@@ -81,7 +81,7 @@ export const NOTIFICACIONES: Record<TipoNotificacion, DefinicionNotificacion> = 
   },
   servicios: {
     nombre: "Servicios que fallan",
-    cuando: "Croma, la IA, WhatsApp o el correo empiezan a fallar (con recordatorio cada 6 horas y aviso cuando vuelven).",
+    cuando: "Croma, la IA, WhatsApp o el correo empiezan a fallar (dice qué fuente o qué uso falla; un recordatorio a las 6 horas y después uno al día, y aviso cuando vuelven).",
     grupo: "aviso",
     activo: null,
     correos: "alerta_servicios_correos",

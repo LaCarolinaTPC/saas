@@ -1,4 +1,5 @@
 import { leerEstadoServicios } from "@/lib/estado-servicios";
+import { getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
 import { BarraServicios } from "./barra-servicios";
 
 /**
@@ -8,6 +9,6 @@ import { BarraServicios } from "./barra-servicios";
  * de servidor: entrega el primer estado para que la barra no aparezca vacía.
  */
 export async function AvisoServicios({ className = "" }: { className?: string }) {
-  const estados = await leerEstadoServicios();
-  return <BarraServicios inicial={estados} className={className} />;
+  const [estados, perms] = await Promise.all([leerEstadoServicios(), getCurrentPermissions()]);
+  return <BarraServicios inicial={estados} puedeApagarInicial={puedeEditarEn(perms, "candidatos.seleccion_config")} className={className} />;
 }

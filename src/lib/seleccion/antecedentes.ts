@@ -275,6 +275,8 @@ export interface EvaluacionAntecedentes {
   faltaRnmc?: boolean;
   /** Fuentes opcionales que no respondieron y sin las cuales quedó «limpio» (se revisan a mano). */
   faltan?: FuenteAntecedentes[];
+  /** De `faltan`, las apagadas mientras Croma no responde (no se esperan ni frenan la cita automática). */
+  apagadas?: FuenteAntecedentes[];
 }
 
 /** Por qué se da por confirmado que la cédula es de esa persona (un RNMC sin nombre vale entonces). */
@@ -511,6 +513,8 @@ export function evaluarAntecedentes(
     rnmcOpcional?: boolean;
     /** Fuentes que no son obligatorias (ajustes «… es obligatoria» en «no»): sin respuesta no frenan. */
     opcionales?: readonly FuenteAntecedentes[];
+    /** Apagadas mientras Croma no las responde (barra de estado, 10-dic-2026): sin respuesta pasan, por encima de la regla. */
+    apagadas?: readonly FuenteAntecedentes[];
     /** Reglas de Gestión Humana. Sin ellas, todo hallazgo va a revisión. */
     reglas?: ReglasAntecedentes;
     /** Para las reglas con fecha (antigüedad del fallo). */
@@ -522,7 +526,8 @@ export function evaluarAntecedentes(
   const reglas = opciones.reglas ?? REGLAS_TODO_A_REVISION;
   const opcionalesViejas = new Set<FuenteAntecedentes>([...(opciones.opcionales ?? []), ...(opciones.rnmcOpcional ? (["rnmc"] as const) : [])]);
   // Qué hacer si la fuente no responde: la regla nueva o, sin ella, el sí/no «obligatoria».
-  const sinRespuesta = (f: FuenteAntecedentes): AccionSinRespuesta => reglas[CAMPO_SIN_RESPUESTA[f]] ?? (opcionalesViejas.has(f) ? "pasa" : "espera");
+  const apagadas = new Set<FuenteAntecedentes>(opciones.apagadas ?? []);
+  const sinRespuesta = (f: FuenteAntecedentes): AccionSinRespuesta => (apagadas.has(f) ? "pasa" : (reglas[CAMPO_SIN_RESPUESTA[f]] ?? (opcionalesViejas.has(f) ? "pasa" : "espera")));
   // El nombre de la fuente no es el del aspirante: lo revisa una persona, haya o no hallazgo.
   const otroNombre = (resultado: unknown): string | null => {
     if (reglas.nombreNoCoincide !== "revision" || !opciones.nombre?.trim()) return null;
@@ -587,5 +592,6 @@ export function evaluarAntecedentes(
         : acciones.includes("tolera")
           ? "tolerable"
           : "limpio";
-  return { resultado, veredicto, fuentes,...(limpio && faltan.includes("rnmc") ? { faltaRnmc: true } : {}), ...(limpio && faltan.length ? { faltan } : {}) };
+  const faltanApagadas = faltan.filter((f) => apagadas.has(f));
+  return { resultado, veredicto, fuentes, ...(limpio && faltanApagadas.length ? { apagadas: faltanApagadas } : {}),...(limpio && faltan.includes("rnmc") ? { faltaRnmc: true } : {}), ...(limpio && faltan.length ? { faltan } : {}) };
 }

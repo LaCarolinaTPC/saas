@@ -7,14 +7,18 @@
  * ejemplo, revisar el RNMC a mano). Croma va por fuente y la IA por uso (chat,
  * notas de voz, documentos). Se calcula con las
  * respuestas ya recibidas y se actualiza sola cada 2 minutos.
+ * 10-dic-2026: la fuente de Croma que falla se puede apagar desde el aviso; el
+ * proceso sigue sin ella y Gestivo la enciende sola cuando vuelve a responder.
  */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronUp, ExternalLink, PauseCircle, RefreshCw, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronUp, ExternalLink, PauseCircle, Power, RefreshCw, TriangleAlert } from "lucide-react";
 import type { EstadoServicio, NivelServicio } from "@/lib/estado-servicios";
 import { ETIQUETA_NIVEL, TONO_NIVEL, haceCuanto } from "./comun";
 import { TextoCreditos } from "./creditos-croma";
 import { AvisoSaldoBajo, LineasSaldos, saldosBajos } from "./saldos-prepago";
+import { cambiarFuenteApagada } from "./acciones";
+import { MIENTRAS_APAGADA, MINUTOS_ENTRE_SONDEOS, NOMBRE_APAGABLE, esFuenteApagable } from "@/lib/verificacion/fuentes-apagadas";
 
 const CADA_MS = 120_000;
 
@@ -33,8 +37,75 @@ function cuenta(s: { errores24h: number; total24h: number }): string {
   return s.total24h ? `${s.errores24h} error${s.errores24h === 1 ? "" : "es"} de ${s.total24h} en 24 h` : "sin uso en 24 h";
 }
 
-export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoServicio[]; className?: string }) {
+/**
+ * «Apagar mientras falla» (10-dic-2026): pide confirmación con lo que pasa con
+ * los procesos mientras tanto. Solo con permiso para la configuración de la selección.
+ */
+function ApagarFuente({ id, onHecho }: { id: string; onHecho: () => void }) {
+  const [confirmar, setConfirmar] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!esFuenteApagable(id)) return null;
+  const nombre = NOMBRE_APAGABLE[id];
+  const apagar = async () => {
+    setEnviando(true);
+    setError(null);
+    const r = await cambiarFuenteApagada(id, true).catch(() => ({ ok: false as const, error: "No se pudo apagar: revise la conexión." }));
+    setEnviando(false);
+    if (!r.ok) return setError(r.error);
+    setConfirmar(false);
+    onHecho();
+  };
+  if (!confirmar) {
+    return (
+      <button type="button" onClick={() => setConfirmar(true)} className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-red-300 bg-white px-2 py-0.5 text-xs font-medium text-red-800 hover:bg-red-100">
+        <Power className="h-3 w-3" /> Apagar {nombre} mientras falla
+      </button>
+    );
+  }
+  return (
+    <div className="mt-1 w-full rounded-lg border border-red-200 bg-white p-2 text-xs text-text-primary">
+      <p>
+        <span className="font-semibold">¿Apagar {nombre}?</span> Mientras esté apagada no se consulta y los procesos no la esperan: {MIENTRAS_APAGADA[id]}. Gestivo prueba una sola consulta cada{" "}
+        {MINUTOS_ENTRE_SONDEOS} minutos; cuando responda, la enciende sola y completa lo que faltó.
+      </p>
+      {error && <p className="mt-1 text-red-700">{error}</p>}
+      <div className="mt-1.5 flex gap-2">
+        <button type="button" disabled={enviando} onClick={() => void apagar()} className="cursor-pointer rounded-md bg-red-700 px-2 py-1 font-medium text-white hover:bg-red-800 disabled:opacity-50">
+          {enviando ? "Apagando…" : `Sí, apagar ${nombre}`}
+        </button>
+        <button type="button" disabled={enviando} onClick={() => setConfirmar(false)} className="cursor-pointer rounded-md border border-border px-2 py-1 hover:bg-gray-50">
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function EncenderFuente({ id, onHecho }: { id: string; onHecho: () => void }) {
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const encender = async () => {
+    setEnviando(true);
+    setError(null);
+    const r = await cambiarFuenteApagada(id, false).catch(() => ({ ok: false as const, error: "No se pudo encender: revise la conexión." }));
+    setEnviando(false);
+    if (!r.ok) return setError(r.error);
+    onHecho();
+  };
+  return (
+    <span className="inline-flex items-center gap-2">
+      <button type="button" disabled={enviando} onClick={() => void encender()} className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50">
+        <Power className="h-3 w-3" /> {enviando ? "Encendiendo…" : "Encender ya"}
+      </button>
+      {error && <span className="text-xs text-red-700">{error}</span>}
+    </span>
+  );
+}
+
+export function BarraServicios({ inicial, puedeApagarInicial = false, className = "" }: { inicial?: EstadoServicio[]; puedeApagarInicial?: boolean; className?: string }) {
   const [estados, setEstados] = useState<EstadoServicio[] | null>(inicial ?? null);
+  const [puedeApagar, setPuedeApagar] = useState(puedeApagarInicial);
   const [leidoAt, setLeidoAt] = useState<string | null>(inicial ? new Date().toISOString() : null);
   const [abierta, setAbierta] = useState(false);
   const [cargando, setCargando] = useState(false);
@@ -43,9 +114,10 @@ export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoSe
     setCargando(true);
     try {
       const r = await fetch(`/api/estado-servicios${forzar ? "?forzar=1" : ""}`, { cache: "no-store" });
-      const j = (await r.json()) as { ok: boolean; estados?: EstadoServicio[] };
+      const j = (await r.json()) as { ok: boolean; estados?: EstadoServicio[]; puedeApagar?: boolean };
       if (j.ok && j.estados) {
         setEstados(j.estados);
+        setPuedeApagar(j.puedeApagar === true);
         setLeidoAt(new Date().toISOString());
       }
     } catch {
@@ -79,7 +151,9 @@ export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoSe
   const pocosCreditos = creditosCroma?.bajo ? creditosCroma : null;
   // Claude y OpenRouter (10-dic-2026): bajo el porcentaje configurado en Tiempos y reglas › Proveedores.
   const pocoSaldo = saldosBajos(estados);
-  const todoBien = !mal.length && !pausa && !pocosCreditos && !pocoSaldo.length;
+  // Fuentes de Croma apagadas a propósito mientras fallan (10-dic-2026).
+  const apagadas = pausa ? [] : (estados.find((e) => e.id === "croma")?.apagadas ?? []);
+  const todoBien = !mal.length && !pausa && !pocosCreditos && !pocoSaldo.length && !apagadas.length;
 
   return (
     <div className={`space-y-2 ${className}`}>
@@ -110,6 +184,15 @@ export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoSe
                   ))}
               </p>
             )}
+            {e.id === "croma" && puedeApagar && (e.partes ?? []).some((p) => p.nivel === "fallando" && esFuenteApagable(p.id)) && (
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {(e.partes ?? [])
+                  .filter((p) => p.nivel === "fallando" && esFuenteApagable(p.id))
+                  .map((p) => (
+                    <ApagarFuente key={p.id} id={p.id} onHecho={() => void cargar(true)} />
+                  ))}
+              </div>
+            )}
           </div>
           <Link href="/candidatos/seleccion?pestana=tiempos" className="shrink-0 text-xs font-medium underline">
             Ver estado
@@ -127,6 +210,23 @@ export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoSe
           </Link>
         </div>
       )}
+
+      {apagadas.map((a) => (
+        <div key={a.id} className="flex flex-wrap items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <Power className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">
+              {a.nombre} está apagada desde {haceCuanto(a.desde)}
+              {a.por ? ` (la apagó ${a.por})` : ""}: los procesos siguen sin ella.
+            </p>
+            <p className="text-xs">
+              Mientras tanto {esFuenteApagable(a.id) ? MIENTRAS_APAGADA[a.id] : "queda la observación de que falta"}. Gestivo prueba una consulta cada {MINUTOS_ENTRE_SONDEOS} minutos y, cuando
+              responda, la enciende sola y completa lo que faltó a cada uno.
+            </p>
+          </div>
+          {puedeApagar && <EncenderFuente id={a.id} onHecho={() => void cargar(true)} />}
+        </div>
+      ))}
 
       {pocosCreditos && (
         <div className="flex flex-wrap items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -165,6 +265,7 @@ export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoSe
               {s.partes?.some((p) => p.nivel === "fallando") && (
                 <span className="text-red-700">({s.partes.filter((p) => p.nivel === "fallando").map((p) => p.nombre.split(" (")[0]).join(", ")})</span>
               )}
+              {s.id === "croma" && apagadas.length > 0 && <span className="text-amber-700">({apagadas.map((a) => a.nombre).join(", ")} apagada{apagadas.length === 1 ? "" : "s"})</span>}
             </span>
           ))}
           <span className="ml-auto flex items-center gap-2 text-text-muted">
@@ -221,7 +322,7 @@ export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoSe
                       <li key={p.id} className="flex flex-wrap items-center gap-2">
                         <Punto nivel={p.nivel} />
                         <span className="text-text-secondary">{p.nombre}</span>
-                        <span className={TONO_NIVEL[p.nivel].texto}>{ETIQUETA_NIVEL[p.nivel]}</span>
+                        <span className={TONO_NIVEL[p.nivel].texto}>{p.apagada ? "Apagada" : ETIQUETA_NIVEL[p.nivel]}</span>
                         {p.portal && (
                           <a href={p.portal} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-primary hover:underline" title="Consulta ciudadana para revisarla a mano">
                             portal <ExternalLink className="h-3 w-3" />

@@ -41,7 +41,7 @@ test("IA por uso: las notas de voz sin saldo se avisan aunque el chat responda b
   const chat = [1, 2, 3, 4].map((m) => ia("chat", "anthropic", true, m));
   const r = evaluarIa([...chat, ia("voz", "openrouter", false, 30, SIN_SALDO), ia("documentos", "anthropic", true, 50)], chat, ahora);
   assert.equal(r.resumen.nivel, "fallando");
-  assert.equal(r.resumen.nombre, "IA: Notas de voz (OpenRouter)");
+  assert.equal(r.resumen.nombre, "IA › Notas de voz (OpenRouter)");
   assert.match(r.resumen.consejo ?? "", /OpenRouter no tiene saldo: hay que recargarlo en openrouter\.ai/);
   assert.match(r.resumen.consejo ?? "", /pide que se los escriban/);
   assert.deepEqual(r.partes.map((p) => [p.id, p.nivel]), [["voz", "fallando"], ["chat", "ok"], ["documentos", "ok"]]);
@@ -56,7 +56,7 @@ test("IA por uso: sin saldo, el aviso no caduca a las 3 horas; se quita cuando v
 test("IA por uso: Haiku caído en el chat, y un error suelto no avisa", () => {
   const caido = "Anthropic o el modelo «claude-haiku-5-5» no está disponible en este momento. Intenta de nuevo en unos minutos (HTTP 529).";
   const r = evaluarIa([5, 10, 15].map((m) => ia("chat", "anthropic", false, m, caido)), [5, 10, 15].map((m) => ({ ok: false, at: hace(m), error: caido })), ahora);
-  assert.equal(r.resumen.nombre, "IA: Chat con los aspirantes (Claude · claude-haiku-5-5)");
+  assert.equal(r.resumen.nombre, "IA › Chat con los aspirantes (Claude · claude-haiku-5-5)");
   assert.match(r.resumen.consejo ?? "", /puede ser pasajero/);
   assert.match(r.resumen.consejo ?? "", /Requieren humano/);
   assert.equal(evaluarIa([ia("chat", "anthropic", false, 5, caido), ia("chat", "anthropic", true, 8)], [{ ok: true, at: hace(1) }], ahora).resumen.nivel, "ok");
@@ -85,6 +85,58 @@ test("alerta de IA: si en el mismo episodio empieza a fallar otro uso, se avisa 
   const dos = evaluarIa([ia("voz", "openrouter", false, 30, SIN_SALDO), ...[1, 2, 3].map((m) => ia("chat", "anthropic", false, m, "timeout"))], [], ahora);
   assert.deepEqual(usosNuevosIa({ id: "ia", partes: dos.partes }, guardado), ["chat"]);
   assert.deepEqual(usosNuevosIa({ id: "croma", partes: dos.partes }, null), []);
+});
+
+test("alerta por correo (10-dic-2026): dice solo la fuente que falla, con lo suyo", async () => {
+  const { armarCorreoAlerta, errorDeEpisodio, partesNuevas } = await import("./alerta-servicios");
+  const err = "Procuraduría is temporarily unavailable right now. This is usually brief, so try the same request again in a few seconds.";
+  const filas = [
+    ...Array.from({ length: 30 }, (_, i) => ({ fuente: "procuraduria", ok: false, at: hace(i * 2), error: err })),
+    { fuente: "runt", ok: true, at: hace(15) },
+    { fuente: "policia", ok: true, at: hace(25) },
+  ];
+  const c = evaluarCroma(filas, ahora);
+  const s = { id: "croma" as const, ...c.resumen, partes: c.partes };
+  const fallan = c.partes.filter((p) => p.nivel === "fallando");
+  const correo = armarCorreoAlerta("falla", s, { desarrollo: false, url: "u", partes: fallan });
+  assert.equal(correo.asunto, "Gestivo: Croma › Procuraduría está fallando");
+  assert.match(correo.texto, /• Procuraduría: 30 errores seguidos/);
+  assert.match(correo.texto, /no está disponible por ahora, según Croma/);
+  assert.doesNotMatch(correo.texto, /intentos fallaron en las últimas 24 horas/);
+  assert.match(correo.texto, /No se repite cada vez que falla/);
+  // Se guardan las fuentes; si después cae también el RNMC, es una falla nueva (se avisa de una vez).
+  const guardado = errorDeEpisodio(s);
+  assert.match(guardado ?? "", /^\[procuraduria\] /);
+  assert.deepEqual(partesNuevas(s, guardado), []);
+  const dos = evaluarCroma([...filas, ...[1, 2, 3].map((m) => ({ fuente: "rnmc", ok: false, at: hace(m), error: "502" }))], ahora);
+  assert.deepEqual(partesNuevas({ id: "croma", partes: dos.partes }, guardado), ["rnmc"]);
+  // Un episodio viejo (sin las fuentes guardadas) no repite el aviso.
+  assert.deepEqual(partesNuevas({ id: "croma", partes: dos.partes }, "timeout"), []);
+});
+
+test("alerta por correo (10-dic-2026): «volvió a funcionar» solo con evidencia, no por unas horas sin consultas", async () => {
+  const { cierreDelEpisodio, nombreRecuperado } = await import("./alerta-servicios");
+  const episodio = { ultimo_error: "[procuraduria] no está disponible", ultimo_aviso_at: hace(60) };
+  const fallas = Array.from({ length: 5 }, (_, i) => ({ fuente: "procuraduria", ok: false, at: hace(200 + i * 5), error: "502" }));
+  const demas = [{ fuente: "runt", ok: true, at: hace(10) }, { fuente: "runt", ok: true, at: hace(20) }];
+  // Más de 3 horas sin consultar la Procuraduría: ya no está «fallando», pero tampoco se recuperó.
+  const noche = evaluarCroma([...fallas, ...demas], ahora);
+  const sNoche = { id: "croma" as const, ...noche.resumen, partes: noche.partes };
+  assert.notEqual(sNoche.nivel, "fallando");
+  assert.equal(cierreDelEpisodio(sNoche, episodio, ahora).accion, "sigue");
+  // Una sola respuesta buena entre errores: todavía no.
+  const una = evaluarCroma([{ fuente: "procuraduria", ok: true, at: hace(40) }, ...fallas, ...demas], ahora);
+  assert.equal(cierreDelEpisodio({ id: "croma", ...una.resumen, partes: una.partes }, episodio, ahora).accion, "sigue");
+  // Dos buenas seguidas y el último error hace más de 30 minutos: volvió a funcionar, con su nombre.
+  const dos = evaluarCroma([{ fuente: "procuraduria", ok: true, at: hace(10) }, { fuente: "procuraduria", ok: true, at: hace(40) }, ...fallas, ...demas], ahora);
+  const c = cierreDelEpisodio({ id: "croma", ...dos.resumen, partes: dos.partes }, episodio, ahora);
+  assert.equal(c.accion, "recuperado");
+  assert.equal(nombreRecuperado({ id: "croma", nombre: dos.resumen.nombre }, c.partes), "Croma › Procuraduría");
+  // Tres días sin fallar ni recuperarse (no se volvió a consultar): se cierra sin correo.
+  assert.equal(cierreDelEpisodio(sNoche, { ...episodio, ultimo_aviso_at: hace(4 * 24 * 60) }, ahora).accion, "cerrar");
+  // WhatsApp (sin partes): dos envíos buenos seguidos.
+  const wa = evaluarEventos([{ ok: true, at: hace(5) }, { ok: true, at: hace(45) }, { ok: false, at: hace(50), error: "x" }], ahora);
+  assert.equal(cierreDelEpisodio({ id: "whatsapp", ...wa }, { ultimo_error: "x", ultimo_aviso_at: hace(60) }, ahora).accion, "recuperado");
 });
 
 test("alerta por correo: en pruebas lo dice en el asunto y al comienzo; en producción no", async () => {
@@ -119,7 +171,7 @@ test("estado de servicios: una fuente de Croma caída entre respuestas buenas de
   assert.equal(evaluarEventos(filas, ahora).nivel, "ok");
   const r = evaluarCroma(filas, ahora);
   assert.equal(r.resumen.nivel, "fallando");
-  assert.equal(r.resumen.nombre, "Croma: RNMC (medidas correctivas)");
+  assert.equal(r.resumen.nombre, "Croma › RNMC (medidas correctivas)");
   assert.match(r.resumen.consejo ?? "", /Lo revisé a mano/);
   assert.equal(r.resumen.seguidos, 4);
   assert.equal(r.partes[0].id, "rnmc");
@@ -132,6 +184,23 @@ test("estado de servicios: errores de dato (fecha que no coincide, RNMC sin nomb
   assert.equal(esErrorDeDato("The operation was aborted due to timeout"), false);
   const filas = [1, 2, 3, 4].map((i) => ({ fuente: "rnmc", ok: false, at: hace(i * 5), error: "La fecha de expedición no coincide con la cédula según el RNMC." }));
   assert.equal(evaluarCroma(filas, ahora).resumen.nivel, "ok");
+});
+
+test("estado de servicios: una fuente caída con muchos reintentos no es «todo Croma» (10-dic-2026)", () => {
+  // La Procuraduría falló 30 veces en la última hora (reintentos); las demás respondieron bien.
+  const filas = [
+    ...Array.from({ length: 30 }, (_, i) => ({ fuente: "procuraduria", ok: false, at: hace(i * 2), error: "Procuraduría is temporarily unavailable right now. This is usually brief, so try the same request again in a few seconds." })),
+    { fuente: "runt", ok: true, at: hace(15) },
+    { fuente: "simit", ok: true, at: hace(20) },
+    { fuente: "policia", ok: true, at: hace(25) },
+  ];
+  const r = evaluarCroma(filas, ahora);
+  assert.equal(r.resumen.nivel, "fallando");
+  assert.equal(r.resumen.nombre, "Croma › Procuraduría");
+  assert.doesNotMatch(r.resumen.consejo ?? "", /páuselo/);
+  assert.match(r.resumen.consejo ?? "", /Lo revisé a mano/);
+  assert.match(r.resumen.ultimoError?.texto ?? "", /^Procuraduría no está disponible por ahora, según Croma/);
+  assert.equal(r.partes.filter((p) => p.nivel === "ok").length, 3);
 });
 
 test("estado de servicios: tres fuentes caídas a la vez es Croma completo (consejo de pausar)", () => {
@@ -167,4 +236,11 @@ test("IA por uso: si el saldo de OpenRouter está bien después de la falla, se 
   // Un error pasajero (no de saldo ni clave) no lo borra la revisión: se evalúa como siempre.
   const caidos = [5, 10, 15].map((m) => ia("voz", "openrouter", false, m, "OpenRouter no respondió (HTTP 503)"));
   assert.equal(evaluarIa(caidos, [], ahora, revisado(true, 1)).resumen.nivel, "fallando");
+});
+
+test("alerta por correo (10-dic-2026): el primer recordatorio a las 6 horas, después uno al día", async () => {
+  const { horasParaRecordar } = await import("./alerta-servicios");
+  assert.equal(horasParaRecordar(1), 6);
+  assert.equal(horasParaRecordar(2), 24);
+  assert.equal(horasParaRecordar(14), 24);
 });

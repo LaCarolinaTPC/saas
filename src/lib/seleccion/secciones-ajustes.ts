@@ -369,6 +369,8 @@ export const EN_OTRA_PANTALLA = new Set([
   "carta_banco_ruta", "carta_firmante", "carta_firmante_cargo", "laboratorio_reparto", "laboratorio_fecha_profesor", "lectura_modelo", "transcripcion_modelo",
   // 5-dic-2026: el sí/no de la psicotécnica pasó a tres opciones (contratar_psicotecnica); queda de respaldo.
   "contratar_exige_psicotecnica",
+  // 10-dic-2026: las fuentes de Croma apagadas mientras fallan se manejan desde la barra de estado.
+  "croma_fuentes_apagadas",
   // 25-nov-2026: las reglas de antecedentes tienen su pestaña (Selección › Antecedentes).
   ...SOLO_EN_ANTECEDENTES,
 ]);

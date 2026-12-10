@@ -28,6 +28,8 @@ export interface EstadoServicio {
   nivel: NivelServicio;
   /** Errores seguidos desde el último que salió bien. */
   seguidos: number;
+  /** Respuestas buenas seguidas desde el último error (10-dic-2026: para dar por recuperado un servicio). */
+  okSeguidos?: number;
   errores24h: number;
   total24h: number;
   ultimoError: { texto: string; at: string } | null;
@@ -54,6 +56,8 @@ export interface EstadoServicio {
   saldoOpenRouter?: SaldoOpenRouter | null;
   /** IA: el saldo de Claude y de OpenRouter contra su porcentaje de aviso (10-dic-2026). */
   saldos?: SaldoPrepago[];
+  /** Croma: fuentes apagadas a propósito mientras fallan (10-dic-2026, barra de estado). */
+  apagadas?: { id: string; nombre: string; desde: string; por: string | null }[];
 }
 
 export interface PaginaEstado {
@@ -99,6 +103,7 @@ export interface ParteServicio {
   nombre: string;
   nivel: NivelServicio;
   seguidos: number;
+  okSeguidos?: number;
   errores24h: number;
   total24h: number;
   ultimoError: { texto: string; at: string } | null;
@@ -107,6 +112,8 @@ export interface ParteServicio {
   consejo: string | null;
   /** Consulta ciudadana para revisarla a mano, si la fuente tiene. */
   portal: string | null;
+  /** Croma: apagada a propósito mientras falla (10-dic-2026). Su nivel queda «pausado» y no cuenta como caída. */
+  apagada?: boolean;
 }
 
 const HORA = 3_600_000;
@@ -115,13 +122,18 @@ const HORA = 3_600_000;
  * Fallando: 3 o más errores seguidos y el último hace menos de 3 horas, o en
  * la última hora 5 o más errores que son la mitad o más de los intentos.
  */
-export function evaluarEventos(eventos: EventoServicio[], ahora: Date = new Date()): Pick<EstadoServicio, "nivel" | "seguidos" | "errores24h" | "total24h" | "ultimoError" | "ultimoOkAt"> {
+export function evaluarEventos(eventos: EventoServicio[], ahora: Date = new Date()): Pick<EstadoServicio, "nivel" | "seguidos" | "okSeguidos" | "errores24h" | "total24h" | "ultimoError" | "ultimoOkAt"> {
   const t = ahora.getTime();
   const orden = [...eventos].sort((a, b) => b.at.localeCompare(a.at));
   let seguidos = 0;
   for (const e of orden) {
     if (e.ok) break;
     seguidos++;
+  }
+  let okSeguidos = 0;
+  for (const e of orden) {
+    if (!e.ok) break;
+    okSeguidos++;
   }
   const dia = orden.filter((e) => t - new Date(e.at).getTime() <= 24 * HORA);
   const hora = orden.filter((e) => t - new Date(e.at).getTime() <= HORA);
@@ -133,6 +145,7 @@ export function evaluarEventos(eventos: EventoServicio[], ahora: Date = new Date
   return {
     nivel: !orden.length ? "sin_datos" : fallando ? "fallando" : "ok",
     seguidos,
+    okSeguidos,
     errores24h: dia.filter((e) => !e.ok).length,
     total24h: dia.length,
     ultimoError: error ? { texto: (error.error ?? "").trim().slice(0, 300) || "Sin detalle", at: error.at } : null,
@@ -202,13 +215,30 @@ export function esErrorDeDato(error: string | null | undefined): boolean {
 }
 
 /**
+ * Los errores de Croma que llegan en inglés, en palabras (10-dic-2026). Si no se reconoce, el texto tal cual.
+ */
+export function errorCromaEnPalabras(texto: string, fuente?: string): string {
+  const t = String(texto ?? "").trim();
+  const quien = fuente ? (FUENTES_CROMA[fuente]?.nombre ?? fuente).split(" (")[0] : "La fuente";
+  if (/temporarily unavailable|try the same request again/i.test(t)) return `${quien} no está disponible por ahora, según Croma (suele ser pasajero; Gestivo lo reintenta solo).`;
+  if (/aborted due to timeout|timed? ?out/i.test(t)) return `${quien} no respondió a tiempo.`;
+  if (/\b50[234]\b|bad gateway|service unavailable|gateway time/i.test(t)) return `Croma respondió con un error de su servidor al consultar ${quien === "La fuente" ? "la fuente" : quien} (${t.slice(0, 80)}).`;
+  return t;
+}
+
+/**
  * Croma por fuente: cada una con sus últimos resultados. Croma está fallando
  * si alguna fuente lo está; con tres o más a la vez, el problema es de Croma
  * (la clave, el saldo o el servicio) y el consejo es pausarlo.
+ * 10-dic-2026: los reintentos de una sola fuente caída (la Procuraduría) llenaban
+ * la última hora de errores y el aviso decía que todo Croma estaba caído: ahora el
+ * conjunto solo cuenta como caída general si fallan tres fuentes o más.
  */
 export function evaluarCroma(
   filas: { fuente: string; ok: boolean; at: string; error?: string | null }[],
-  ahora: Date = new Date()
+  ahora: Date = new Date(),
+  /** Fuentes apagadas a propósito (10-dic-2026): quedan «pausado» y no hacen caer el conjunto. */
+  apagadas: ReadonlySet<string> = new Set()
 ): { partes: ParteServicio[]; resumen: Pick<EstadoServicio, "nivel" | "seguidos" | "errores24h" | "total24h" | "ultimoError" | "ultimoOkAt" | "nombre" | "consejo"> } {
   const evento = (f: { ok: boolean; at: string; error?: string | null }): EventoServicio => ({ ok: f.ok || esErrorDeDato(f.error), at: f.at, error: f.error ?? null });
   const porFuente = new Map<string, EventoServicio[]>();
@@ -222,15 +252,20 @@ export function evaluarCroma(
     .map(([id, ev]) => {
       const r = evaluarEventos(ev, ahora);
       const info = FUENTES_CROMA[id];
+      if (r.ultimoError) r.ultimoError = { ...r.ultimoError, texto: errorCromaEnPalabras(r.ultimoError.texto, id) };
+      if (apagadas.has(id)) return { id, nombre: info?.nombre ?? id, ...r, nivel: "pausado" as const, consejo: null, portal: PORTALES_FUENTE[id] ?? null, apagada: true };
       return { id, nombre: info?.nombre ?? id, ...r, consejo: r.nivel === "fallando" ? (info?.consejo ?? null) : null, portal: PORTALES_FUENTE[id] ?? null };
     })
     .sort((a, b) => Number(b.nivel === "fallando") - Number(a.nivel === "fallando") || a.nombre.localeCompare(b.nombre, "es"));
 
-  const todo = evaluarEventos(filas.map(evento), ahora);
+  // Lo de las apagadas no cuenta para el conjunto: ya se sabe que fallan.
+  const todo = evaluarEventos(filas.filter((f) => !apagadas.has(f.fuente)).map(evento), ahora);
   const caidas = partes.filter((p) => p.nivel === "fallando");
   if (!caidas.length) return { partes, resumen: { ...todo, nombre: NOMBRES.croma, consejo: todo.nivel === "fallando" ? CONSEJO.croma : null } };
   const peor = caidas[0];
-  const general = caidas.length >= 3 || todo.nivel === "fallando";
+  // Fuentes cuyo último resultado (en las últimas 3 horas) fue un error, caídas o no.
+  const conError = partes.filter((p) => p.seguidos > 0 && p.ultimoError && ahora.getTime() - new Date(p.ultimoError.at).getTime() <= 3 * HORA);
+  const general = caidas.length >= 3 || (todo.nivel === "fallando" && conError.length >= 3);
   const nombres = caidas.map((p) => p.nombre);
   return {
     partes,
@@ -241,7 +276,8 @@ export function evaluarCroma(
       total24h: todo.total24h,
       ultimoError: peor.ultimoError,
       ultimoOkAt: peor.ultimoOkAt,
-      nombre: general ? NOMBRES.croma : `Croma: ${nombres.join(", ")}`,
+      // Solo lo que falla (10-dic-2026): «Croma › Procuraduría», no «Croma (RUNT, SIMIT y antecedentes)».
+      nombre: general ? NOMBRES.croma : `Croma › ${nombres.join(" y ")}`,
       consejo: general
         ? CONSEJO.croma
         : caidas.length === 1
@@ -373,7 +409,7 @@ export function evaluarIa(
       total24h: caidas.reduce((s, p) => s + p.total24h, 0),
       ultimoError: peor.ultimoError,
       ultimoOkAt: peor.ultimoOkAt,
-      nombre: `IA: ${[...(tambienChat ? ["Asistente"] : []), ...caidas.map((p) => p.nombre)].join(", ")}`,
+      nombre: `IA › ${[...(tambienChat ? ["Asistente"] : []), ...caidas.map((p) => p.nombre)].join(" y ")}`,
       consejo: [...(tambienChat ? [CONSEJO.ia] : []), ...new Set(caidas.map((p) => p.consejo).filter((x): x is string => !!x))].join(" "),
     },
   };
@@ -447,6 +483,11 @@ async function calcular(): Promise<EstadoServicio[]> {
   const { leerSaldosPrepago } = await import("@/lib/servicios/saldos-servidor");
   const prepago = leerSaldosPrepago(saldoOr).catch(() => [] as SaldoPrepago[]);
   const llamadasIa = () => db.from("servicios_llamadas").select("fuente, proveedor, modelo, ok, error, created_at").eq("servicio", "ia");
+  const { fuentesApagadas, olvidarFuentesApagadas } = await import("@/lib/verificacion/fuentes-apagadas-servidor");
+  // Siempre de la base: este cálculo ya se guarda un minuto, y así lo que se apaga o enciende se ve enseguida.
+  olvidarFuentesApagadas();
+  const { NOMBRE_APAGABLE } = await import("@/lib/verificacion/fuentes-apagadas");
+  const apagadasP = fuentesApagadas();
   const [croma, ia, wa, correo, pausado, pagina, bitacora, smtp, brevo, iaChat, iaOtros] = await Promise.all([
     // Por fuente (26-nov-2026): las suficientes para tener las últimas de cada una.
     db.from("verificaciones_externas").select("fuente, estado, error, created_at").eq("proveedor", "croma").in("estado", ["ok", "hallazgo", "error"]).order("created_at", { ascending: false }).limit(300),
@@ -481,9 +522,13 @@ async function calcular(): Promise<EstadoServicio[]> {
     whatsapp: filas(wa).map((f) => ({ ok: f.estado !== "failed", at: f.created_at as string, error: f.error_mensaje as string | null })),
     correo: (bitacora.error || !filas(bitacora).length ? filas(correo) : filas(bitacora)).map((f) => ({ ok: f.resultado !== "fallido", at: f.created_at as string, error: f.error as string | null })),
   };
+  const apagadas = await apagadasP;
   const porFuente = evaluarCroma(
-    filas(croma).map((f) => ({ fuente: String(f.fuente ?? "otra"), ok: f.estado !== "error", at: f.created_at as string, error: f.error as string | null }))
+    filas(croma).map((f) => ({ fuente: String(f.fuente ?? "otra"), ok: f.estado !== "error", at: f.created_at as string, error: f.error as string | null })),
+    new Date(),
+    new Set(Object.keys(apagadas))
   );
+  const listaApagadas = (Object.entries(apagadas) as [keyof typeof NOMBRE_APAGABLE, { desde: string; por: string | null }][]).map(([id, a]) => ({ id, nombre: NOMBRE_APAGABLE[id], desde: a.desde, por: a.por }));
   const porUso = evaluarIa(
     [...filas(iaChat), ...filas(iaOtros)].map((f) => ({
       fuente: String(f.fuente ?? "otra"),
@@ -510,7 +555,7 @@ async function calcular(): Promise<EstadoServicio[]> {
         : fallando
           ? porFuente.resumen.consejo
           : null;
-      return { id, ...porFuente.resumen, nivel, nombre: fallando && !problemasPagina ? porFuente.resumen.nombre : NOMBRES.croma, consejo, partes: porFuente.partes, paginaEstado: pagina, creditos: saldo };
+      return { id, ...porFuente.resumen, nivel, nombre: fallando && !problemasPagina ? porFuente.resumen.nombre : NOMBRES.croma, consejo, partes: porFuente.partes, paginaEstado: pagina, creditos: saldo, apagadas: listaApagadas };
     }
     const ev = evaluarEventos(eventos[id]);
     const nivel = ev.nivel;
