@@ -34,13 +34,13 @@ function descargar(d: DocumentoDescarga) {
   URL.revokeObjectURL(url);
 }
 
-export function LaboratorioFicha({ procesoId, puedeEditar }: { procesoId: string; puedeEditar: boolean }) {
+export function LaboratorioFicha({ procesoId, puedeEditar, version = 0 }: { procesoId: string; puedeEditar: boolean; /** Cambia cuando otra parte de la ficha lo pudo cambiar (citar a exámenes). */ version?: number }) {
   const [datos, setDatos] = useState<Awaited<ReturnType<typeof laboratorioDelProcesoAccion>>>(null);
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
   const [ocupado, enTransicion] = useTransition();
   useEffect(() => {
     laboratorioDelProcesoAccion(procesoId).then(setDatos).catch(() => setDatos(null));
-  }, [procesoId]);
+  }, [procesoId, version]);
   if (!datos) return null;
 
   return (

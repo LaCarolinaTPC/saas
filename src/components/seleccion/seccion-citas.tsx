@@ -16,6 +16,7 @@ import { CITAR_REAL } from "./acciones-reales";
 import { CITAR_PRUEBA } from "./acciones-prueba";
 import { CitarDialog } from "./citar-dialog";
 import { HistorialProfesorLista } from "./historial-profesor";
+import { PruebaAMano } from "./prueba-a-mano";
 import { textoCitado } from "./profesor-tipos";
 import { leerFicha } from "@/lib/lectura-ficha";
 
@@ -33,6 +34,7 @@ export function SeccionCitas({
   modo = "real",
   version = 0,
   onCitado,
+  onCambio,
 }: {
   proceso: { id: string; nombre: string; estado: string };
   puedeEditar: boolean;
@@ -40,6 +42,8 @@ export function SeccionCitas({
   /** Cambia para volver a leer (por ejemplo, cuando el profesor registra algo en el marco de prueba). */
   version?: number;
   onCitado?: (r: ResultadoAgenda, reprogramada: boolean) => void;
+  /** Se registró algo a mano (la prueba o los exámenes): el proceso cambió. */
+  onCambio?: () => void;
 }) {
   const [citas, setCitas] = useState<Cita[] | null>(null);
   const [historial, setHistorial] = useState<HistorialProfesor | null>(null);
@@ -123,6 +127,20 @@ export function SeccionCitas({
         )}
         {mensaje && <p className="mt-2 text-xs text-gray-600">{mensaje}</p>}
       </section>
+
+      {/* 10-dic-2026: la cita o la prueba hechas por fuera de Gestivo, para que el proceso no quede detenido. */}
+      {modo === "real" && puedeEditar && abiertoProceso && (
+        <PruebaAMano
+          procesoId={proceso.id}
+          estado={proceso.estado}
+          version={version + n}
+          onHecho={(texto) => {
+            setMensaje(texto);
+            setN((x) => x + 1);
+            onCambio?.();
+          }}
+        />
+      )}
 
       {historial && (historial.registros.length > 0 || historial.concepto) && (
         <section>

@@ -240,7 +240,7 @@ export function SeccionExamenesRutas({ procesoId, abierto, version }: { procesoI
           })}
         </div>
 
-        <LaboratorioFicha procesoId={procesoId} puedeEditar={datos.puede.editar && sigueAbierto} />
+        <LaboratorioFicha procesoId={procesoId} puedeEditar={datos.puede.editar && sigueAbierto} version={version} />
 
         {/* Correo para la prueba psicotécnica: se pide al entrar a la fase 1. */}
         <div className="mt-3">

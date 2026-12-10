@@ -156,7 +156,9 @@ async function pasarAExamenes(
   procesoId: string,
   actor: ActorProceso,
   motivo: string,
-  elegidos?: { fecha: string; hora: string; laboratorioId: string; laboratorio: string }
+  elegidos?: { fecha: string; hora: string; laboratorioId: string; laboratorio: string },
+  /** Ya lo citaron a exámenes por otro medio (10-dic-2026): cita, estado y laboratorio, sin mensaje ni orden. */
+  sinEnviar = false
 ): Promise<Pick<ResultadoProfesor, "texto" | "envio" | "claveMensaje" | "documentos">> {
   // El laboratorio ya respondió «apto» en la fase 1 antes de que aprobara la prueba (creado a mano,
   // 4-dic-2026): el apto quedó guardado sin mover la etapa (las fases en orden). Ahora que aprobó,
@@ -186,7 +188,10 @@ async function pasarAExamenes(
     const plan = await planFase1(desde).catch(() => ({ fecha: desde, laboratorio: null, motivo: "" }));
     cuando = { fecha: plan.fecha, hora: a.laboratorioHora };
   }
-  await cambiarEstadoProceso(procesoId, "en_examenes", { actor, detalle: { motivo, ...(elegidos ? { fecha_elegida: true, fecha: cuando.fecha, hora: cuando.hora, laboratorio: elegidos.laboratorio } : {}) } });
+  await cambiarEstadoProceso(procesoId, "en_examenes", {
+    actor,
+    detalle: { motivo: sinEnviar ? `${motivo} Citado a exámenes por otro medio (registrado en la ficha, sin enviar mensaje ni orden).` : motivo, ...(elegidos ? { fecha_elegida: true, fecha: cuando.fecha, hora: cuando.hora, laboratorio: elegidos.laboratorio } : {}), ...(sinEnviar ? { a_mano: true } : {}) },
+  });
   await createAdminClient().from("procesos_contratacion").update({ fecha_examenes: cuando.fecha }).eq("id", procesoId);
   // El laboratorio del aspirante: sale en el mensaje y la fase 2 va al mismo.
   if (elegidos) {
@@ -196,6 +201,11 @@ async function pasarAExamenes(
     await asegurarLaboratorio(procesoId, actor, cuando.fecha).catch((e) => console.error("[seleccion] laboratorio del aspirante:", e));
   }
   const citaId = await crearCitaSimple(procesoId, "examen_f1", cuando, actor);
+  if (sinEnviar) {
+    if (citaId) await createAdminClient().from("seleccion_citas").update({ estado: "confirmada", confirmada_at: new Date().toISOString() }).eq("id", citaId);
+    await registrarEvento(procesoId, { tipo: "cita", detalle: { accion: "citado", tipo: "examen_f1", a_mano: true, fecha: cuando.fecha, hora: cuando.hora } }, actor);
+    return {};
+  }
   const { envio, texto: t } = await avisarProceso(procesoId, "examenes_fase1", cuando);
   // El mensaje pregunta si ya tiene cuenta en el Banco de Bogotá (24-nov-2026): la carta
   // del banco sale solo si responde que no (respuestas-examenes-servidor).
@@ -212,7 +222,15 @@ async function pasarAExamenes(
 /** Resultado de la prueba de manejo. Si no se había marcado la llegada, la marca. */
 export async function registrarPrueba(
   procesoId: string,
-  d: { resultado: ResultadoPrueba; rutaEscrita?: SiNoSinTomar | null; partesMotor?: SiNoSinTomar | null; clasesSugeridas?: number | null; observacion?: string | null },
+  d: {
+    resultado: ResultadoPrueba;
+    rutaEscrita?: SiNoSinTomar | null;
+    partesMotor?: SiNoSinTomar | null;
+    clasesSugeridas?: number | null;
+    observacion?: string | null;
+    /** Día en que la presentó, si no fue hoy (registrada a mano desde la ficha, 10-dic-2026). */
+    fecha?: string | null;
+  },
   actor: ActorProceso
 ): Promise<ResultadoProfesor> {
   if (!["aprobo", "escuela", "no_continua"].includes(d.resultado)) return { ok: false, error: "Elige el resultado de la prueba." };
@@ -222,6 +240,8 @@ export async function registrarPrueba(
   if (await pendienteDeExamenes(procesoId, p.estado)) return { ok: false, error: "La prueba ya está guardada: falta pulsar «Listo para exámenes» (o deshacerla en «Lo registrado»)." };
   const observacion = texto(d.observacion);
   if (d.resultado === "no_continua" && !observacion) return { ok: false, error: "Escribe por qué no continúa." };
+  const fecha = d.fecha ? String(d.fecha) : hoy();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha > hoy()) return { ok: false, error: "La fecha de la prueba no es válida (no puede ser posterior a hoy)." };
 
   const db = createAdminClient();
   const vigente = await citaVigenteDeProceso(procesoId);
@@ -231,7 +251,7 @@ export async function registrarPrueba(
   const { error } = await db.from("seleccion_pruebas_manejo").insert({
     proceso_id: procesoId,
     cita_id: vigente?.id ?? null,
-    fecha: hoy(),
+    fecha,
     resultado: d.resultado,
     prueba_ruta_escrita: opcion(d.rutaEscrita),
     prueba_partes_motor: opcion(d.partesMotor),
@@ -240,8 +260,8 @@ export async function registrarPrueba(
     ...firma(actor),
   });
   if (error) return { ok: false, error: `No se pudo guardar la prueba (${error.message}).` };
-  await db.from("procesos_contratacion").update({ fecha_prueba_manejo: hoy() }).eq("id", procesoId);
-  await registrarEvento(procesoId, { tipo: "prueba", detalle: { accion: "prueba_manejo", resultado: d.resultado, observacion } }, actor);
+  await db.from("procesos_contratacion").update({ fecha_prueba_manejo: fecha }).eq("id", procesoId);
+  await registrarEvento(procesoId, { tipo: "prueba", detalle: { accion: "prueba_manejo", resultado: d.resultado, observacion, ...(fecha !== hoy() ? { fecha } : {}) } }, actor);
 
   // Solo se guarda: citar y enviar es el segundo paso, «Listo para exámenes» (enviarAExamenes).
   if (d.resultado === "aprobo") return { ok: true, porEnviarExamenes: true };
@@ -312,6 +332,30 @@ export async function enviarAExamenes(procesoId: string, actor: ActorProceso, el
   const v = elegidos ? await validarElegidos(elegidos, ahora) : undefined;
   if (typeof v === "string") return { ok: false, error: v };
   return { ok: true, ...(await pasarAExamenes(procesoId, actor, pendiente === "escuela" ? "Terminó la escuela." : "Aprobó la prueba de manejo.", v)) };
+}
+
+/**
+ * Ya lo citaron a la fase 1 por otro medio (llamada, en persona; 10-dic-2026): se guarda la cita
+ * (puede ser de un día que ya pasó), pasa a exámenes y queda el laboratorio, sin enviarle el mensaje
+ * al aspirante ni la orden al laboratorio. Para que el proceso no quede detenido.
+ */
+export async function registrarExamenesSinEnviar(procesoId: string, elegidos: ExamenesElegidos, actor: ActorProceso): Promise<ResultadoProfesor> {
+  const p = await procesoAbierto(procesoId);
+  if (typeof p === "string") return { ok: false, error: p };
+  const pendiente = await pendienteDeExamenes(procesoId, p.estado);
+  if (!pendiente) return { ok: false, error: "Este aspirante no tiene pendiente el paso a exámenes." };
+  const fecha = String(elegidos?.fecha ?? "");
+  const hora = String(elegidos?.hora ?? "").slice(0, 5);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return { ok: false, error: "Elige la fecha de la cita a exámenes." };
+  if (!/^\d{2}:\d{2}$/.test(hora)) return { ok: false, error: "Elige la hora de la cita a exámenes." };
+  const lab = await laboratorioPorId(typeof elegidos?.laboratorioId === "string" ? elegidos.laboratorioId : null);
+  if (!lab || !lab.activo) return { ok: false, error: "Elige el laboratorio." };
+  const { examenesDeProceso } = await import("./examenes-servidor");
+  if ((await examenesDeProceso(procesoId).catch(() => null))?.some((e) => e.fase === 1 && e.resultado === "apto")) {
+    return { ok: false, error: "La fase 1 de exámenes ya está apta: use «Citar a exámenes y enviar», que lo pasa a la fase 2." };
+  }
+  const motivo = pendiente === "escuela" ? "Terminó la escuela." : "Aprobó la prueba de manejo.";
+  return { ok: true, ...(await pasarAExamenes(procesoId, actor, motivo, { fecha, hora, laboratorioId: lab.id, laboratorio: lab.nombre }, true)) };
 }
 
 /** Un laboratorio que el profesor puede elegir. */

@@ -11,8 +11,19 @@ import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissio
 import { actorUsuario, cambiarEstadoProceso } from "@/lib/contratacion/servidor";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ProcesoContratacion } from "@/lib/contratacion/constants";
-import { citaVigenteDeProceso, marcarLlegada } from "@/lib/seleccion/agenda-servidor";
-import { enviarAExamenes, planExamenes, registrarClase, registrarPrueba, type PlanExamenes } from "@/lib/seleccion/profesor-servidor";
+import { citarProceso, citaVigenteDeProceso, marcarLlegada } from "@/lib/seleccion/agenda-servidor";
+import {
+  enviarAExamenes,
+  pendienteDeExamenes,
+  planExamenes,
+  registrarClase,
+  registrarExamenesSinEnviar,
+  registrarPrueba,
+  type ExamenesElegidos,
+  type PlanExamenes,
+} from "@/lib/seleccion/profesor-servidor";
+import type { DatosPrueba } from "@/components/seleccion/profesor-tipos";
+import { fechaBogota } from "@/lib/tesoreria/recobros";
 import { examenesDeProceso, registrarExamen } from "@/lib/seleccion/examenes-servidor";
 
 
@@ -24,7 +35,11 @@ async function exigirEdicion() {
   if (!canAccess(perms, "candidatos") || !puedeEditarEn(perms, "candidatos")) throw new Error("No tienes permiso para editar este proceso.");
   return perms;
 }
-const refrescar = () => revalidatePath("/candidatos");
+const refrescar = () => {
+  revalidatePath("/candidatos");
+  // La ficha completa del candidato (10-dic-2026): la etapa del encabezado quedaba vieja.
+  revalidatePath("/candidatos/[id]", "page");
+};
 
 export interface EstadoParaPaso {
   estado: string;
@@ -59,6 +74,119 @@ export async function estadoParaPaso(procesoId: string): Promise<EstadoParaPaso 
     };
   } catch (e) {
     return { error: fallo(e).error! };
+  }
+}
+
+// ── Registrar a mano (10-dic-2026) ───────────────────────────────────────────
+// Para cuando la cita o la prueba de manejo se hicieron por fuera de Gestivo y el proceso
+// quedó detenido: la cita (sin enviar nada), el concepto del profesor y, si aprobó, los
+// exámenes de la fase 1 (citando y enviando, o registrando la cita que ya le hicieron).
+
+const ESTADOS_SIN_PRUEBA = ["pendiente", "antecedentes", "citado", "prueba_manejo"];
+
+export interface DatosPruebaAMano {
+  estado: string;
+  /** La cita de prueba de manejo en pie (null: no hay ninguna en Gestivo). */
+  citaPrueba: { fecha: string; hora: string } | null;
+  /** Puede registrar la prueba (todavía no la tiene). */
+  sinPrueba: boolean;
+  /** Hay que registrar la cita que le hicieron por fuera antes de la prueba. */
+  faltaCita: boolean;
+  /** Ya quedó «pasa a exámenes» y falta citarlo. */
+  porEnviarExamenes: "prueba" | "escuela" | null;
+  plan: PlanExamenes | null;
+  hoy: string;
+}
+
+export async function datosPruebaAMano(procesoId: string): Promise<DatosPruebaAMano | { error: string }> {
+  try {
+    await exigirEdicion();
+    const { data: p } = await createAdminClient().from("procesos_contratacion").select("estado").eq("id", procesoId).maybeSingle();
+    if (!p) return { error: "El proceso no existe." };
+    const estado = p.estado as string;
+    const [cita, pendiente] = await Promise.all([citaVigenteDeProceso(procesoId).catch(() => null), pendienteDeExamenes(procesoId, estado).catch(() => null)]);
+    const citaPrueba = cita && cita.tipo === "prueba_manejo" ? { fecha: cita.fecha, hora: cita.hora.slice(0, 5) } : null;
+    const sinPrueba = ESTADOS_SIN_PRUEBA.includes(estado) && !pendiente;
+    const plan = sinPrueba || pendiente ? await planExamenes(procesoId).catch(() => null) : null;
+    return {
+      estado,
+      citaPrueba,
+      sinPrueba,
+      faltaCita: sinPrueba && !citaPrueba && estado !== "prueba_manejo",
+      porEnviarExamenes: pendiente,
+      plan,
+      hoy: fechaBogota(new Date().toISOString()),
+    };
+  } catch (e) {
+    return { error: fallo(e).error! };
+  }
+}
+
+/** Cómo sigue con los exámenes: citar y enviar, ya citado por fuera (sin enviar) o después. */
+export type ExamenesAMano = { modo: "enviar"; elegidos: ExamenesElegidos | null } | { modo: "sin_enviar"; elegidos: ExamenesElegidos } | { modo: "despues" };
+
+async function examenesAMano(procesoId: string, ex: ExamenesAMano, actor: ReturnType<typeof actorUsuario>): Promise<Resultado> {
+  if (ex.modo === "despues") return { ok: true };
+  const r = ex.modo === "sin_enviar" ? await registrarExamenesSinEnviar(procesoId, ex.elegidos, actor) : await enviarAExamenes(procesoId, actor, ex.elegidos ?? null);
+  return r.ok ? { ok: true, envio: r.envio } : { ok: false, error: r.error };
+}
+
+/**
+ * La prueba de manejo registrada a mano. `cita`: la que le hicieron por fuera, si en Gestivo no
+ * tiene ninguna (se guarda confirmada, sin enviarle nada). `fecha`: el día en que la presentó.
+ */
+export async function pruebaAManoDesdeFicha(
+  procesoId: string,
+  d: DatosPrueba & { fecha: string; cita?: { fecha: string; hora: string } | null; examenes: ExamenesAMano }
+): Promise<Resultado & { aviso?: string }> {
+  try {
+    const perms = await exigirEdicion();
+    const actor = actorUsuario(perms);
+    // Lo del formulario, antes de guardar la cita: que un error no deje una cita a medias.
+    const hoy = fechaBogota(new Date().toISOString());
+    if (!["aprobo", "escuela", "no_continua"].includes(d.resultado)) return { ok: false, error: "Elija el concepto del profesor." };
+    if (d.resultado === "no_continua" && !String(d.observacion ?? "").trim()) return { ok: false, error: "Escriba por qué no continúa." };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.fecha ?? "")) || d.fecha > hoy) return { ok: false, error: "El día de la prueba no puede ser posterior a hoy." };
+    if (d.cita && d.cita.fecha > d.fecha) return { ok: false, error: "La cita no puede ser después del día de la prueba." };
+    const vigente = await citaVigenteDeProceso(procesoId);
+    const { data: p } = await createAdminClient().from("procesos_contratacion").select("estado").eq("id", procesoId).maybeSingle();
+    if (!p) return { ok: false, error: "El proceso no existe." };
+    if (!vigente && ["pendiente", "antecedentes", "citado"].includes(p.estado as string)) {
+      if (!d.cita) return { ok: false, error: "Escriba el día y la hora de la cita que le hicieron." };
+      const c = await citarProceso(procesoId, d.cita, actor, { yaCitado: true });
+      if (!c.ok) return { ok: false, error: c.faltan?.length ? `No se puede registrar todavía: ${c.faltan.join(" · ")}` : (c.error ?? "No se pudo guardar la cita.") };
+    }
+    const r = await registrarPrueba(
+      procesoId,
+      { resultado: d.resultado, rutaEscrita: d.rutaEscrita, partesMotor: d.partesMotor, clasesSugeridas: d.clasesSugeridas, observacion: d.observacion, fecha: d.fecha },
+      actor
+    );
+    if (!r.ok) {
+      refrescar();
+      return { ok: false, error: r.error };
+    }
+    if (d.resultado !== "aprobo") {
+      refrescar();
+      return { ok: true };
+    }
+    const ex = await examenesAMano(procesoId, d.examenes, actor);
+    refrescar();
+    // La prueba ya quedó: si falla la cita de exámenes, se dice y se hace después desde aquí mismo.
+    return ex.ok ? ex : { ok: true, aviso: `La prueba quedó guardada, pero la cita a exámenes no: ${ex.error}` };
+  } catch (e) {
+    return fallo(e);
+  }
+}
+
+/** Ya quedó «pasa a exámenes»: cita a la fase 1 (y envía) o registra la cita hecha por fuera. */
+export async function examenesAManoDesdeFicha(procesoId: string, ex: ExamenesAMano): Promise<Resultado> {
+  try {
+    const perms = await exigirEdicion();
+    const r = await examenesAMano(procesoId, ex, actorUsuario(perms));
+    refrescar();
+    return r;
+  } catch (e) {
+    return fallo(e);
   }
 }
 

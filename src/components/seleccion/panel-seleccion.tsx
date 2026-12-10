@@ -692,7 +692,7 @@ export function PanelSeleccion({
 
       {/* 7-dic-2026: con los antecedentes resueltos, qué sigue y el botón para hacerlo. */}
       {/* 10-dic-2026: ya citado, el resultado de la prueba de manejo se registra aquí mismo (antes solo arrastrando en el tablero o desde el profesor). */}
-      {!sinCitas && abierto && puedeEditar && modoCitas === "real" && !destinoActivo && ["citado", "prueba_manejo", "en_escuela"].includes(proceso.estado) && (pestana === "resumen" || pestana === "citas") && (
+      {!sinCitas && abierto && puedeEditar && modoCitas === "real" && !destinoActivo && ["citado", "prueba_manejo", "en_escuela"].includes(proceso.estado) && (pestana === "resumen" || (pestana === "citas" && proceso.estado === "en_escuela")) && (
         <section className="rounded-lg border border-[#E2E8F0] px-3 py-3 text-sm">
           <p className="flex items-center gap-1.5 font-semibold text-gray-900">
             <ArrowRight className="h-4 w-4" /> Siguiente paso: {proceso.estado === "en_escuela" ? "terminar la escuela" : "resultado de la prueba de manejo"}
@@ -828,6 +828,9 @@ export function PanelSeleccion({
       {ver("resumen") && <SeccionExperiencia procesoId={proceso.id} version={recarga + version} />}
 
       {!sinCitas && ver("citas") && <SeccionCitas proceso={proceso} puedeEditar={puedeEditar} modo={modoCitas} version={version + avances} onCitado={() => {
+            marcarGuardado();
+            setRecarga((n) => n + 1);
+          }} onCambio={() => {
             marcarGuardado();
             setRecarga((n) => n + 1);
           }} />}
