@@ -10,7 +10,9 @@ import { errorProveedorLegible, fallaDeRed, type ProveedorError } from "@/lib/ia
 import type { TurnoModelo } from "./motor";
 import { conGrabacion } from "@/lib/ia/grabacion";
 import { medirLlamada } from "@/lib/servicios/registro-llamadas";
-import { precioModelo } from "@/lib/seleccion/consumos";
+import { precioCompleto } from "@/lib/seleccion/consumos";
+import { tarifaPara } from "@/lib/seleccion/precios-ia";
+import { cargarPreciosIa } from "@/lib/seleccion/precios-ia-servidor";
 
 /**
  * Modelos de Claude a los que se les apaga el razonamiento al leer documentos:
@@ -39,10 +41,16 @@ export interface RespuestaModelo {
   costoUsd?: number | null;
 }
 
-/** Costo de una respuesta de Claude con la caché separada: lectura × 0,1 y escritura × 1,25 del precio de entrada. */
+/**
+ * Costo de una respuesta de Claude con la caché separada, con los precios de cada modelo
+ * (al día desde el 10-dic-2026: lista de OpenRouter; si no, lectura × 0,1 y escritura × 1,25 de
+ * la entrada) y el recargo de los prompts largos (Haiku 5.5 desde 100.000 tokens de entrada).
+ */
 export function costoClaude(modelo: string, u: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }): number {
-  const [e, s] = precioModelo(modelo);
-  const usd = (u.input_tokens * e + (u.cache_read_input_tokens ?? 0) * e * 0.1 + (u.cache_creation_input_tokens ?? 0) * e * 1.25 + u.output_tokens * s) / 1_000_000;
+  const lectura = u.cache_read_input_tokens ?? 0;
+  const escritura = u.cache_creation_input_tokens ?? 0;
+  const t = tarifaPara(precioCompleto(modelo), u.input_tokens + lectura + escritura);
+  const usd = (u.input_tokens * t.entrada + lectura * t.cacheLectura + escritura * t.cacheEscritura + u.output_tokens * t.salida) / 1_000_000;
   return Math.round(usd * 1_000_000) / 1_000_000;
 }
 
@@ -77,6 +85,7 @@ async function conClaude(clave: string, modelo: string, sistema: string, turnos:
     .join("\n")
     .trim();
   const u = r.usage;
+  await cargarPreciosIa();
   return {
     texto,
     modeloUsado: r.model,
@@ -306,6 +315,7 @@ async function generarConAdjuntosSinGrabar(
       .map((b) => b.text)
       .join("\n")
       .trim();
+    await cargarPreciosIa();
     return { texto, modeloUsado: r.model, tokensEntrada: r.usage.input_tokens, tokensSalida: r.usage.output_tokens, rechazo: r.stop_reason === "refusal", costoUsd: costoClaude(r.model, r.usage) };
   }
   const contenido: Record<string, unknown>[] = [{ type: "text", text: instruccion }];

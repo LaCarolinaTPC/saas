@@ -13,6 +13,8 @@ import Link from "next/link";
 import { ChevronDown, ChevronUp, ExternalLink, PauseCircle, RefreshCw, TriangleAlert } from "lucide-react";
 import type { EstadoServicio, NivelServicio } from "@/lib/estado-servicios";
 import { ETIQUETA_NIVEL, TONO_NIVEL, haceCuanto } from "./comun";
+import { TextoCreditos } from "./creditos-croma";
+import { AvisoSaldoBajo, LineasSaldos, saldosBajos } from "./saldos-prepago";
 
 const CADA_MS = 120_000;
 
@@ -72,7 +74,12 @@ export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoSe
   if (!estados.length) return null;
   const mal = estados.filter((e) => e.nivel === "fallando");
   const pausa = estados.find((e) => e.id === "croma" && e.nivel === "pausado");
-  const todoBien = !mal.length && !pausa;
+  // Créditos de Croma (10-dic-2026): se avisa antes de que se acaben, aunque Croma siga respondiendo.
+  const creditosCroma = estados.find((e) => e.id === "croma")?.creditos ?? null;
+  const pocosCreditos = creditosCroma?.bajo ? creditosCroma : null;
+  // Claude y OpenRouter (10-dic-2026): bajo el porcentaje configurado en Tiempos y reglas › Proveedores.
+  const pocoSaldo = saldosBajos(estados);
+  const todoBien = !mal.length && !pausa && !pocosCreditos && !pocoSaldo.length;
 
   return (
     <div className={`space-y-2 ${className}`}>
@@ -120,6 +127,30 @@ export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoSe
           </Link>
         </div>
       )}
+
+      {pocosCreditos && (
+        <div className="flex flex-wrap items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">
+              {pocosCreditos.consultas < 1
+                ? "Croma se quedó sin créditos: no responde hasta que se recargue o se compren más."
+                : `A Croma le quedan pocos créditos: alcanzan para ${pocosCreditos.consultas.toLocaleString("es-CO")} consulta${pocosCreditos.consultas === 1 ? "" : "s"}.`}
+            </p>
+            <p className="text-xs">
+              <TextoCreditos c={pocosCreditos} conValor={false} />. Para que alcancen, suba de plan o compre créditos en la consola de Croma; sin créditos, el RNMC pasa al portal de la
+              Policía y lo demás queda para «Lo revisé a mano».
+            </p>
+          </div>
+          <a href="https://platform.usecroma.com/billing" target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-xs font-medium underline">
+            Consola de Croma <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      )}
+
+      {pocoSaldo.map((x) => (
+        <AvisoSaldoBajo key={x.id} x={x} />
+      ))}
 
       {/* La barra: siempre, con cada servicio y, al abrirla, las fuentes de Croma. */}
       <div className={`rounded-xl border px-3 py-1.5 text-xs ${todoBien ? "border-emerald-200 bg-emerald-50/60" : "border-border bg-white"}`}>
@@ -176,6 +207,12 @@ export function BarraServicios({ inicial, className = "" }: { inicial?: EstadoSe
                       {s.paginaEstado.estado === "operativo" ? "operativa" : s.paginaEstado.estado === "problemas" ? `con problemas (${s.paginaEstado.texto})` : "no se pudo leer"}
                     </a>{" "}
                     {s.id === "correo" ? "· componentes SMTP y envíos transaccionales." : "· solo dice si la API de Croma funciona, no cada fuente."}
+                  </p>
+                )}
+                <LineasSaldos s={s} />
+                {s.id === "croma" && s.creditos && (
+                  <p className="mt-0.5 pl-4 text-text-tertiary">
+                    Saldo: <TextoCreditos c={s.creditos} />
                   </p>
                 )}
                 {s.partes && s.partes.length > 0 && (

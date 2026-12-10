@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { getCurrentPermissions } from "@/lib/permissions";
 import { eliminarClaveIA, guardarClaveIA, verificarClaveIA } from "./claves";
 import { PROVEEDORES_IA, type ProveedorIA } from "./proveedores";
+import { olvidarSaldoOpenRouter } from "./saldo-openrouter-servidor";
+import { olvidarEstadoServicios } from "@/lib/estado-servicios";
 
 async function puedeAdministrar(): Promise<{ ok: true; userId: string | null } | { ok: false; error: string }> {
   const perms = await getCurrentPermissions();
@@ -12,6 +14,9 @@ async function puedeAdministrar(): Promise<{ ok: true; userId: string | null } |
 }
 
 function revalidar() {
+  // El aviso de la barra se recalcula con la clave nueva (saldo de OpenRouter, 10-dic-2026).
+  olvidarSaldoOpenRouter();
+  olvidarEstadoServicios();
   revalidatePath("/configuracion");
   revalidatePath("/candidatos/seleccion");
 }

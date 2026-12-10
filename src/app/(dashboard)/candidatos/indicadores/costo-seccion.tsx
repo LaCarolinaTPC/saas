@@ -1,16 +1,17 @@
 import Link from "next/link";
 import { Download } from "lucide-react";
-import { pesosDetalle, rangoMesActual, rangoMesAnterior, type DetalleCostos, type GrupoCosto } from "@/lib/seleccion/costos";
+import { pesosDetalle, rangoMesActual, rangoMesAnterior, textoTrm, type DetalleCostos, type GrupoCosto } from "@/lib/seleccion/costos";
 import type { GastoDelMes } from "@/lib/seleccion/consumos-servidor";
 
 /**
- * Sección «Costo» de los indicadores de selección (24-nov-2026): con su propio
+ * Pestaña «Costo» de los indicadores de selección (24-nov-2026; pestaña aparte desde el 10-dic-2026): con su propio
  * periodo (`costo_desde`/`costo_hasta`, el mes en curso por defecto), separa IA
  * de Croma, da el costo por unidad de cada concepto (respuesta, documento,
  * audio, consulta), por modelo y Croma por fuente, y se exporta a Excel.
  */
 
-const RUTA = "/candidatos/indicadores";
+// Desde el 10-dic-2026 en su propia pestaña (Indicadores › Costo).
+const RUTA = "/candidatos/indicadores/costo";
 const fmt = (n: number) => n.toLocaleString("es-CO");
 const pesos = (n: number) => `$${Math.round(n).toLocaleString("es-CO")}`;
 const usd = (v: number) => `US$${v.toLocaleString("es-CO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -32,7 +33,7 @@ function enlaceCon(valores: Valores): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(valores)) if (v) q.set(k, v);
   const t = q.toString();
-  return `${RUTA}${t ? `?${t}` : ""}#costo`;
+  return `${RUTA}${t ? `?${t}` : ""}`;
 }
 
 function Cifra({ etiqueta, valor, nota }: { etiqueta: string; valor: string | null; nota?: string }) {
@@ -76,7 +77,8 @@ export function CostoSeccion({
   const esMes = d.rango.desde === mes.desde && d.rango.hasta === mes.hasta;
   const esAnterior = d.rango.desde === anterior.desde && d.rango.hasta === anterior.hasta;
   const excel = `/api/seleccion/costos?costo_desde=${d.rango.desde}&costo_hasta=${d.rango.hasta}`;
-  const subtotal: Record<GrupoCosto, number> = { ia: d.ia.cop, croma: d.croma.cop, whatsapp: d.whatsapp.cop };
+  const subtotal: Record<GrupoCosto, number> = { ia: d.ia.cop, croma: d.croma.cop, whatsapp: d.whatsapp.cop, aparte: d.aparte.cop };
+  const aparte = d.conceptos.filter((c) => c.grupo === "aparte");
 
   return (
     <section id="costo" className="scroll-mt-4 rounded-2xl border border-border bg-white p-4 sm:p-5">
@@ -85,7 +87,7 @@ export function CostoSeccion({
           <h2 className="text-base font-semibold text-text-primary">Costo</h2>
           <p className="mt-0.5 text-xs text-text-tertiary">
             Del {fechaLarga(d.rango.desde)} al {fechaLarga(d.rango.hasta)}. Tiene su propio periodo: el mes en curso si no se elige otro. Lo que cobran los
-            modelos de IA y las consultas reales a Croma, en pesos con la TRM de ${fmt(d.trm)}.
+            modelos de IA y las consultas reales a Croma, en pesos. {textoTrm(d)}.
           </p>
         </div>
         <a
@@ -97,7 +99,7 @@ export function CostoSeccion({
         </a>
       </div>
 
-      <form method="get" action={`${RUTA}#costo`} className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <form method="get" action={RUTA} className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         {Object.entries(periodoPagina).map(([k, v]) => (v ? <input key={k} type="hidden" name={k} value={v} /> : null))}
         <nav className="flex rounded-lg border border-border bg-white p-0.5 text-xs" aria-label="Periodo del costo">
           {[
@@ -137,7 +139,7 @@ export function CostoSeccion({
           <Cifra
             etiqueta="Croma"
             valor={pesosDetalle(d.croma.cop)}
-            nota={`${fmt(d.croma.cobradas)} consultas cobradas${d.croma.sinValor ? " · valor por consulta en 0" : ` a ${pesos(d.cromaCostoCop)}`}`}
+            nota={`${fmt(d.croma.cobradas)} consultas cobradas${d.croma.sinValor ? " · falta el valor del plan de Croma" : ` a ${pesos(d.cromaCostoCop)}${d.cromaCostoUsd != null ? " (del plan)" : ""}`}`}
           />
           <Cifra etiqueta="Por aspirante" valor={pesosDetalle(d.porAspiranteCop)} nota={`${fmt(d.aspirantes)} aspirantes en el periodo`} />
           <Cifra
@@ -200,6 +202,31 @@ export function CostoSeccion({
                   <td className={tdN} />
                   <td className={tdN} />
                 </tr>
+                {/* 10-dic-2026: lo que gasta la IA fuera de la selección. Cuenta para el saldo de Claude, no para el total ni el tope. */}
+                <tr className="border-t-2 border-border bg-slate-50/60">
+                  <td className={`${td} font-semibold text-text-primary`}>
+                    Aparte
+                    <span className="block text-[11px] font-normal text-text-tertiary">No suma al total ni al tope del mes; sí descuenta del saldo de Claude.</span>
+                  </td>
+                  <td className={tdN} />
+                  <td className={`${tdN} font-semibold text-text-primary`}>{pesosDetalle(d.aparte.cop)}</td>
+                  <td className={tdN} />
+                  <td className={tdN} />
+                </tr>
+                {aparte.map((c) => (
+                  <tr key={c.clave} className="border-t border-border">
+                    <td className={`${td} pl-6`}>
+                      <span className="text-text-primary">{c.etiqueta}</span>
+                      {c.nota && <span className="block text-[11px] text-text-tertiary">{c.nota}</span>}
+                    </td>
+                    <td className={tdN}>
+                      {fmt(c.unidades)} {c.unidades === 1 ? c.unidad[0] : c.unidad[1]}
+                    </td>
+                    <td className={tdN}>{pesosDetalle(c.cop)}</td>
+                    <td className={tdN}>{c.porUnidadCop == null ? "—" : `${pesosDetalle(c.porUnidadCop)} / ${c.unidad[0]}`}</td>
+                    <td className={tdN}>—</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -271,8 +298,8 @@ export function CostoSeccion({
         )}
         {d.croma.sinValor && d.croma.cobradas > 0 && (
           <p className="text-xs text-amber-700">
-            El valor de una consulta a Croma está en 0 (Candidatos › Selección › Tiempos y reglas › Costo del asistente): las consultas se cuentan, pero no suman
-            al costo.
+            Todavía no se sabe cuánto vale una consulta a Croma: se calcula con lo que se paga al mes (Selección › Tiempos y reglas › Proveedores: saldo y avisos) y
+            los créditos del plan, que llegan con la próxima respuesta de Croma. Mientras tanto las consultas se cuentan, pero no suman al costo.
           </p>
         )}
       </div>

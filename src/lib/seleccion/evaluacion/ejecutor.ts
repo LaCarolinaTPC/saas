@@ -81,7 +81,22 @@ function llamar(
   turnos: TurnoModelo[],
   local?: ContextoSimulacion["local"]
 ): Promise<RespuestaModelo> {
-  return local ? generarRespuestaLocal(local.url, local.modelo, sistema, turnos) : generarRespuesta(config, claves, sistema, turnos);
+  if (local) return generarRespuestaLocal(local.url, local.modelo, sistema, turnos);
+  return generarRespuesta(config, claves, sistema, turnos).then(async (r) => {
+    // Lo que gastan las pruebas (10-dic-2026): aparte, no suma al costo de la selección ni al tope.
+    await anotarPrueba(config.proveedor, r);
+    return r;
+  });
+}
+
+/** Registra una llamada de prueba como concepto «prueba». Nunca lanza (tampoco en los scripts sin base). */
+export async function anotarPrueba(proveedor: string | null | undefined, r: Pick<RespuestaModelo, "modeloUsado" | "tokensEntrada" | "tokensSalida" | "costoUsd">): Promise<void> {
+  try {
+    const { registrarConsumo } = await import("../consumos-servidor");
+    await registrarConsumo({ concepto: "prueba", proveedor: proveedor ?? null, modelo: r.modeloUsado, tokensEntrada: r.tokensEntrada, tokensSalida: r.tokensSalida, costoUsd: r.costoUsd ?? undefined });
+  } catch {
+    // Sin la migración 20261210180425 o sin base: no se registra.
+  }
 }
 
 /** Extracción de los datos de una conversación ya escrita. */

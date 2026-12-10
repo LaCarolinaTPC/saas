@@ -148,3 +148,23 @@ test("página de estado de Croma (27-nov-2026): operativa, con problemas o ilegi
   assert.equal(interpretarPaginaEstado("<p>Degraded Performance</p>").texto, "Degraded Performance");
   assert.equal(interpretarPaginaEstado("<p>Hola</p>").estado, "desconocido");
 });
+
+test("IA por uso: si el saldo de OpenRouter está bien después de la falla, se quita el aviso sin esperar otro audio", () => {
+  const sinSaldo = [ia("voz", "openrouter", false, 30, SIN_SALDO), ia("voz", "openrouter", false, 90, SIN_SALDO)];
+  const revisado = (ok: boolean, min: number) => [{ proveedor: "openrouter", ok, at: new Date(ahora.getTime() - min * 60_000).toISOString() }];
+  // Clave nueva con saldo, revisada hace 1 minuto.
+  const r = evaluarIa(sinSaldo, [], ahora, revisado(true, 1));
+  assert.notEqual(r.resumen.nivel, "fallando");
+  assert.equal(r.resumen.consejo, null);
+  assert.equal(r.partes[0].nivel, "ok");
+  assert.equal(r.partes[0].seguidos, 0);
+  // La revisión dice que no hay saldo, o es de antes de la falla: sigue el aviso.
+  assert.equal(evaluarIa(sinSaldo, [], ahora, revisado(false, 1)).resumen.nivel, "fallando");
+  assert.equal(evaluarIa(sinSaldo, [], ahora, revisado(true, 60)).resumen.nivel, "fallando");
+  // La revisión es de OpenRouter: no tapa una falla de otro proveedor.
+  const claveOpenAi = [ia("voz", "openai", false, 30, "OpenAI no transcribió (401): Incorrect API key")];
+  assert.equal(evaluarIa(claveOpenAi, [], ahora, revisado(true, 1)).resumen.nivel, "fallando");
+  // Un error pasajero (no de saldo ni clave) no lo borra la revisión: se evalúa como siempre.
+  const caidos = [5, 10, 15].map((m) => ia("voz", "openrouter", false, m, "OpenRouter no respondió (HTTP 503)"));
+  assert.equal(evaluarIa(caidos, [], ahora, revisado(true, 1)).resumen.nivel, "fallando");
+});

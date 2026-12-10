@@ -57,6 +57,8 @@ async function leerRegistro(db: Db, l: { desde: string; hasta: string }) {
     db
       .from("servicios_llamadas")
       .select("servicio, proveedor, fuente, ok, duracion_ms, error, created_at")
+      // La pregunta del saldo de Croma sin consultar (10-dic-2026) no es una consulta.
+      .neq("fuente", "saldo")
       .gte("created_at", l.desde)
       .lt("created_at", l.hasta)
       .order("created_at", { ascending: true })

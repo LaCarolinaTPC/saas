@@ -52,6 +52,8 @@ export interface ResultadoAgenda {
   envio?: EnvioAgenda;
   /** El aspirante ya gastó las reprogramaciones permitidas: se propone cerrar por desistimiento. */
   proponeCierre?: boolean;
+  /** Se registró como citado por otro medio: no se envió nada (10-dic-2026). */
+  yaCitado?: boolean;
   /** Mensaje del catálogo con el que se avisó (el chat de prueba muestra los botones de su plantilla). */
   clave?: ClaveCita;
   /**
@@ -622,8 +624,10 @@ export async function citarProceso(
   /**
    * `textoPropio`: el mensaje ajustado en el diálogo. `automatica`: la cita Gestivo solo, sin que nadie vea el mensaje.
    * `confirmada`: el aspirante aceptó una propuesta que ya era la citación completa (queda confirmada y no se le reenvía).
+   * `yaCitado`: Gestión Humana ya lo citó por otro medio (llamada, en persona; 10-dic-2026): se guarda la
+   * cita confirmada y pasa a «Citado» sin enviarle nada, para seguir el proceso desde la ficha.
    */
-  opciones: { textoPropio?: string | null; automatica?: boolean; confirmada?: boolean } = {}
+  opciones: { textoPropio?: string | null; automatica?: boolean; confirmada?: boolean; yaCitado?: boolean } = {}
 ): Promise<ResultadoAgenda> {
   const mal = validarCuando(cuando);
   if (mal) return { ok: false, error: mal };
@@ -644,6 +648,13 @@ export async function citarProceso(
   const citaId = await crearCita(procesoId, "prueba_manejo", cuando, actor);
   if (!citaId) return { ok: false, error: "No se pudo crear la cita (¿falta aplicar la migración de la entrega 2?)." };
   const db = createAdminClient();
+  if (opciones.yaCitado) {
+    await db.from("seleccion_citas").update({ estado: "confirmada", confirmada_at: new Date().toISOString() }).eq("id", citaId);
+    await cambiarEstadoProceso(procesoId, "citado", { actor, detalle: { motivo: "Citado a la prueba de manejo por otro medio (registrado en la ficha, sin enviar mensaje)." } });
+    await db.from("procesos_contratacion").update({ fecha_citacion: cuando.fecha }).eq("id", procesoId);
+    await registrarEvento(procesoId, { tipo: "cita", detalle: { accion: "citado", a_mano: true, fecha: cuando.fecha, hora: hhmm(cuando.hora) } }, actor);
+    return { ok: true, citaId, yaCitado: true };
+  }
   if (opciones.confirmada) await db.from("seleccion_citas").update({ estado: "confirmada", confirmada_at: new Date().toISOString() }).eq("id", citaId);
   await cambiarEstadoProceso(procesoId, "citado", {
     actor,
@@ -912,6 +923,20 @@ export async function responderPropuestaConCitacion(
  * falta la respuesta del RNMC, si falta la dirección de la sede o si ya tiene
  * cita. Devuelve null cuando no citó.
  */
+/**
+ * Gestión Humana lo citó a mano (10-dic-2026): escribió la fecha de citación en la ficha y en la
+ * agenda no hay ninguna cita del proceso. Sin esto, al pasar los antecedentes Gestivo le proponía
+ * otra cita por WhatsApp a quien ya estaba citado.
+ */
+async function citadoAMano(procesoId: string): Promise<boolean> {
+  const db = createAdminClient();
+  const [{ data: p }, { count }] = await Promise.all([
+    db.from("procesos_contratacion").select("fecha_citacion").eq("id", procesoId).maybeSingle(),
+    db.from("seleccion_citas").select("id", { count: "exact", head: true }).eq("proceso_id", procesoId),
+  ]);
+  return !!p?.fecha_citacion && count === 0;
+}
+
 export async function citarAutomaticamente(procesoId: string, opciones: { faltaRnmc?: boolean } = {}): Promise<ResultadoAgenda | null> {
   const ajustes = await leerAjustes();
   if (valorAjuste<unknown>(ajustes, "cita_automatica", true) === false) return null;
@@ -920,6 +945,7 @@ export async function citarAutomaticamente(procesoId: string, opciones: { faltaR
   if (!p || !["pendiente", "antecedentes"].includes(p.estado)) return null;
   if (p.origen !== "chat_prueba" && !valoresFijos(ajustes).direccion.trim()) return null;
   if ((await citaVigenteDeProceso(procesoId)) || (await propuestaPendiente(procesoId))) return null;
+  if (await citadoAMano(procesoId)) return null;
   // Desde mañana (GH, 27-nov-2026): citado a las 8:15 para la 1:00 p. m. del mismo día no alcanzaba a organizarse.
   // La hora límite del mismo día sigue valiendo para la cita que propone el diálogo de una persona.
   // Solo se propone (GH, 1-dic-2026): la cita se guarda cuando el aspirante confirme.

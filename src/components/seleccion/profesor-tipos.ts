@@ -164,13 +164,15 @@ export interface AccionesCitar {
    * `textoPropio`: el mensaje ajustado para este aspirante (solo sale así con la ventana de 24 h abierta).
    * `preguntar`: solo le pregunta si puede venir; la cita se guarda cuando diga que sí.
    * `aprobarReingreso`: quien cita aprueba el reingreso (queda en el historial).
+   * `yaCitado`: ya lo citaron por otro medio: se guarda la cita confirmada sin enviarle nada.
    */
-  citar(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar?: boolean, aprobarReingreso?: boolean): Promise<ResultadoAgenda>;
+  citar(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar?: boolean, aprobarReingreso?: boolean, yaCitado?: boolean): Promise<ResultadoAgenda>;
   reprogramar(citaId: string, cuando: { fecha: string; hora: string }, por: "aspirante" | "empresa", textoPropio?: string | null): Promise<ResultadoAgenda>;
 }
 
 /** Lo que pasó al citar desde el diálogo, en palabras. */
 export function textoCitado(r: ResultadoAgenda, reprogramada: boolean): string {
+  if (r.yaCitado) return "Quedó citado (lo citaron por otro medio): no se le envió ningún mensaje.";
   if (r.preguntada) return `Se le preguntó si puede venir; la cita se guarda cuando diga que sí. ${textoEnvio(r.envio)}`;
   return `${reprogramada ? "Cita reprogramada." : "Citado."} ${textoEnvio(r.envio)}`;
 }

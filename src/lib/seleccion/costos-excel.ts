@@ -7,6 +7,9 @@
 import ExcelJS from "exceljs";
 import { CONCEPTOS_COSTO, etiquetaModelo, type ConsultaCosto, type ConsumoCosto, type DetalleCostos } from "./costos";
 import { consultaCobrada, origenConsulta } from "./indicadores";
+import { conversorTrm } from "./trm";
+import { valorCromaDelDia } from "./valor-croma";
+import { textoTrm } from "./costos";
 
 const INDIGO = "FF4F46E5";
 const GRIS = "FFF1F5F9";
@@ -57,8 +60,12 @@ export async function construirExcelCostos({
   const r = libro.addWorksheet("Resumen");
   r.addRow(["Costo de la selección de conductores"]).font = { bold: true, size: 14 };
   r.addRow([`Del ${d.rango.desde} al ${d.rango.hasta}`]);
-  r.addRow([`TRM: $${d.trm.toLocaleString("es-CO")} por dólar · Valor de una consulta a Croma: $${d.cromaCostoCop.toLocaleString("es-CO")}`]);
-  if (d.croma.sinValor) r.addRow(["El valor de la consulta a Croma está en 0 en Tiempos y reglas: las consultas se cuentan pero no suman al costo."]).font = { italic: true, color: { argb: "FFB45309" } };
+  r.addRow([
+    `${textoTrm(d)} · Valor de una consulta a Croma: ${Math.round(d.cromaCostoCop).toLocaleString("es-CO")}${
+      d.cromaCostoUsd != null ? ` (US$ ${d.cromaCostoUsd.toLocaleString("es-CO", { maximumFractionDigits: 4 })}: el plan de Croma entre las consultas que trae, con la TRM de cada día)` : ""
+    }`,
+  ]);
+  if (d.croma.sinValor) r.addRow(["Falta el valor del plan de Croma en Tiempos y reglas: las consultas se cuentan pero no suman al costo."]).font = { italic: true, color: { argb: "FFB45309" } };
   r.addRow([]);
   cabecera(r, ["Total", "Pesos", "Dólares", "Detalle"]);
   const tot = (et: string, cop: number, usd: number, det: string, negrita = false) => {
@@ -71,6 +78,7 @@ export async function construirExcelCostos({
   tot("Croma", d.croma.cop, d.croma.usd, `${d.croma.cobradas} cobradas · ${d.croma.reutilizadas} reutilizadas (sin costo) · ${d.croma.conError} con error (no se cuentan)`);
   tot("WhatsApp", d.whatsapp.cop, d.whatsapp.usd, "");
   tot("Total", d.total.cop, d.total.usd, "", true);
+  tot("Aparte (pruebas y novedades de Operativo)", d.aparte.cop, d.aparte.usd, `${d.aparte.llamadas.toLocaleString("es-CO")} llamadas · no suman al total ni al tope`);
   const pa = r.addRow(["Por aspirante", d.porAspiranteCop ?? "—", "", `${d.aspirantes} aspirantes en el periodo`]);
   pa.getCell(2).numFmt = PESOS;
   const pc = r.addRow(["Por contratado", d.porContratadoCop ?? "—", "", `${d.contratados} contratados en el periodo`]);
@@ -80,7 +88,7 @@ export async function construirExcelCostos({
   for (const c of d.conceptos) {
     const f = r.addRow([
       c.etiqueta,
-      c.grupo === "ia" ? "IA" : c.grupo === "croma" ? "Croma" : "WhatsApp",
+      c.grupo === "ia" ? "IA" : c.grupo === "croma" ? "Croma" : c.grupo === "aparte" ? "Aparte (no suma)" : "WhatsApp",
       c.unidades,
       c.unidad[1],
       c.cop,
@@ -131,7 +139,11 @@ export async function construirExcelCostos({
 
   // ── Detalle de IA ──────────────────────────────────────────────────────────
   const di = libro.addWorksheet("Detalle IA");
-  const cdi = cabecera(di, ["Fecha y hora", "Concepto", "Proveedor", "Modelo", "Tokens de entrada", "Tokens de salida", "Dólares", "Pesos", "Aspirante", "Cédula"]);
+  const cdi = cabecera(di, ["Fecha y hora", "Concepto", "Proveedor", "Modelo", "Tokens de entrada", "Tokens de salida", "Dólares", "TRM del día", "Pesos", "Aspirante", "Cédula"]);
+  const trmDe = conversorTrm(d.trmDias, d.trm);
+  // Cada consulta con el valor de Croma de su día (10-dic-2026).
+  const valoresCroma = d.cromaValores.length ? d.cromaValores : d.cromaCostoUsd != null ? [{ desde: "0000-01-01", usd: d.cromaCostoUsd }] : [];
+  const cromaUsdDe = (iso: string) => valorCromaDelDia(valoresCroma, iso);
   [...consumos]
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
     .forEach((c, i) => {
@@ -145,15 +157,16 @@ export async function construirExcelCostos({
         Number(c.tokens_entrada) || 0,
         Number(c.tokens_salida) || 0,
         usd,
-        usd * d.trm,
+        trmDe(c.created_at),
+        usd * trmDe(c.created_at),
         a?.nombre ?? (c.proceso_id ? "" : "Sin aspirante (prueba o laboratorio)"),
         a?.cedula ?? "",
       ]);
       if (i % 2 === 1) f.eachCell((x) => (x.fill = { type: "pattern", pattern: "solid", fgColor: { argb: GRIS } }));
     });
-  formatos(di, { 5: ENTERO, 6: ENTERO, 7: USD, 8: PESOS_DEC });
-  di.columns = [{ width: 17 }, { width: 26 }, { width: 12 }, { width: 28 }, { width: 15 }, { width: 15 }, { width: 13 }, { width: 12 }, { width: 32 }, { width: 14 }];
-  tabla(di, cdi, 10);
+  formatos(di, { 5: ENTERO, 6: ENTERO, 7: USD, 8: PESOS_DEC, 9: PESOS_DEC });
+  di.columns = [{ width: 17 }, { width: 26 }, { width: 12 }, { width: 28 }, { width: 15 }, { width: 15 }, { width: 13 }, { width: 12 }, { width: 12 }, { width: 32 }, { width: 14 }];
+  tabla(di, cdi, 11);
 
   // ── Detalle de Croma ───────────────────────────────────────────────────────
   const dc = libro.addWorksheet("Detalle Croma");
@@ -164,7 +177,7 @@ export async function construirExcelCostos({
     .forEach((v) => {
       const cobra = consultaCobrada(v);
       const a = v.proceso_id ? aspirantes.get(v.proceso_id) : undefined;
-      dc.addRow([fechaHora(v.created_at), d.fuentes.find((f) => f.fuente === v.fuente)?.etiqueta ?? v.fuente ?? "", v.estado ?? "", ORIGEN[origenConsulta(v)] ?? "", cobra ? "Sí" : "No", cobra ? d.cromaCostoCop : 0, v.cedula ?? "", a?.nombre ?? ""]);
+      dc.addRow([fechaHora(v.created_at), d.fuentes.find((f) => f.fuente === v.fuente)?.etiqueta ?? v.fuente ?? "", v.estado ?? "", ORIGEN[origenConsulta(v)] ?? "", cobra ? "Sí" : "No", cobra ? Math.round(cromaUsdDe(v.created_at) != null ? cromaUsdDe(v.created_at)! * trmDe(v.created_at) : d.cromaCostoCop) : 0, v.cedula ?? "", a?.nombre ?? ""]);
     });
   formatos(dc, { 6: PESOS });
   dc.columns = [{ width: 17 }, { width: 26 }, { width: 12 }, { width: 15 }, { width: 11 }, { width: 11 }, { width: 18 }, { width: 32 }];

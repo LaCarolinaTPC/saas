@@ -8,9 +8,6 @@ import { leerIndicadoresDelPeriodo } from "@/lib/comunicaciones/indicadores-serv
 import { leerIndicadoresRespuesta, leerIndicadoresSeleccion } from "@/lib/seleccion/indicadores-servidor";
 import { duracionLegible, type IndicadoresSeleccion } from "@/lib/seleccion/indicadores";
 import type { IndicadoresRespuesta } from "@/lib/seleccion/indicadores-respuesta";
-import { resolverRangoCostos } from "@/lib/seleccion/costos";
-import { leerCostosSeleccion } from "@/lib/seleccion/costos-servidor";
-import { CostoSeccion } from "./costo-seccion";
 import { configReporteDiario } from "./reporte-actions";
 import { ReporteDiarioConfig } from "./reporte-diario-config";
 import { evaluarAlertas, umbralesAlertas } from "@/lib/seleccion/alertas-indicadores";
@@ -32,7 +29,7 @@ const primero = (v: Parametro) => (Array.isArray(v) ? v[0] : v);
 /**
  * Indicadores de la selección de conductores (entrega 4, K1): los cinco que se
  * prometieron a la junta, el embudo por etapa, los tiempos, las causas de
- * cierre, por semana y por canal, y el costo frente al tope del mes. Desde el
+ * cierre, por semana y por canal (el costo está en su pestaña desde el 10-dic-2026). Desde el
  * 21-nov-2026 también el asistente de IA y el semáforo de la preselección, que
  * estaban en los indicadores de Comunicaciones.
  * Periodo en la URL, como en los de Comunicaciones: `dias` o `desde`/`hasta`.
@@ -42,18 +39,19 @@ export default async function IndicadoresSeleccionPage({ searchParams }: { searc
   if (!canAccess(perms, "candidatos")) redirect("/");
 
   const sp = await searchParams;
+  // El costo pasó a su propia pestaña (10-dic-2026): los enlaces viejos con su periodo van allá.
+  if (primero(sp.costo_desde) || primero(sp.costo_hasta)) {
+    const q = new URLSearchParams();
+    for (const k of ["costo_desde", "costo_hasta", "dias", "desde", "hasta"]) if (primero(sp[k])) q.set(k, primero(sp[k])!);
+    redirect(`${RUTA}/costo?${q}`);
+  }
   const periodo = resolverPeriodo({ dias: primero(sp.dias), desde: primero(sp.desde), hasta: primero(sp.hasta) });
-  // El costo tiene su propio periodo (el mes en curso por defecto); cada filtro conserva el del otro.
-  const urlCosto = { costo_desde: primero(sp.costo_desde), costo_hasta: primero(sp.costo_hasta) };
-  const periodoCosto = resolverRangoCostos({ desde: urlCosto.costo_desde, hasta: urlCosto.costo_hasta });
-  const periodoPagina = { dias: primero(sp.dias), desde: primero(sp.desde), hasta: primero(sp.hasta) };
   // 24-nov-2026: no se espera todo antes de mostrar la página. Las lecturas arrancan a la
   // vez y cada grupo de secciones aparece cuando llegan sus datos (<Suspense>).
   const selP = leerIndicadoresSeleccion(periodo.rango);
   const respP = leerIndicadoresRespuesta(periodo.rango);
   // Asistente de IA y preselección: se calculan con las conversaciones del periodo.
   const chatP = leerIndicadoresDelPeriodo(periodo.rango.desde, periodo.rango.hasta).catch(() => null);
-  const costosP = leerCostosSeleccion(periodoCosto.rango);
   const reporteP = configReporteDiario().catch(() => null);
   const dias = Math.round((new Date(`${periodo.rango.hasta}T12:00:00Z`).getTime() - new Date(`${periodo.rango.desde}T12:00:00Z`).getTime()) / 86_400_000) + 1;
 
@@ -79,7 +77,7 @@ export default async function IndicadoresSeleccionPage({ searchParams }: { searc
       <PestanasIndicadores actual="seleccion" periodo={periodoDeLaUrl(sp)} />
       <HerramientasIndicadores titulo="Indicadores de selección" contexto={`Del ${fechaLarga(periodo.rango.desde)} al ${fechaLarga(periodo.rango.hasta)}, sin los del chat de prueba`} />
 
-      <Filtros dias={periodo.dias} rango={periodo.rango} costo={urlCosto} />
+      <Filtros dias={periodo.dias} rango={periodo.rango} />
 
       {periodo.aviso && <Aviso>{periodo.aviso}</Aviso>}
 
@@ -98,15 +96,6 @@ export default async function IndicadoresSeleccionPage({ searchParams }: { searc
         </Suspense>
         <Suspense fallback={<Cargando titulos={["Cuánto tardan en cada etapa", "Por qué se cerraron"]} />}>
           <GrupoDetalle selP={selP} chatP={chatP} />
-        </Suspense>
-        <Suspense fallback={<Cargando titulos={["Costo"]} />}>
-          <GrupoCosto
-            costosP={costosP}
-            selP={selP}
-            aviso={periodoCosto.aviso}
-            periodoPagina={periodoPagina}
-            elegido={!!(urlCosto.costo_desde || urlCosto.costo_hasta) && !periodoCosto.aviso}
-          />
         </Suspense>
         <Suspense fallback={null}>
           <GrupoReporte reporteP={reporteP} />
@@ -202,25 +191,6 @@ async function GrupoDetalle({ selP, chatP }: { selP: SelP; chatP: ChatP }) {
   );
 }
 
-type PropsCosto = Parameters<typeof CostoSeccion>[0];
-
-async function GrupoCosto({
-  costosP,
-  selP,
-  aviso,
-  periodoPagina,
-  elegido,
-}: {
-  costosP: ReturnType<typeof leerCostosSeleccion>;
-  selP: SelP;
-  aviso: PropsCosto["aviso"];
-  periodoPagina: PropsCosto["periodoPagina"];
-  elegido: PropsCosto["elegido"];
-}) {
-  const [costos, { gasto }] = await Promise.all([costosP, selP]);
-  return <CostoSeccion d={costos.detalle} gasto={gasto} aviso={aviso} periodoPagina={periodoPagina} elegido={elegido} />;
-}
-
 async function GrupoReporte({ reporteP }: { reporteP: Promise<Awaited<ReturnType<typeof configReporteDiario>> | null> }) {
   const reporte = await reporteP;
   return reporte ? <ReporteDiarioConfig inicial={reporte} /> : null;
@@ -281,23 +251,16 @@ function Subtitulo({ children }: { children: React.ReactNode }) {
 
 const CAMPO = "h-7 rounded-md border border-border bg-white px-2 text-xs text-text-primary outline-none focus:border-primary";
 
-function Filtros({ dias, rango, costo }: { dias: number | null; rango: Rango; costo: Record<string, string | undefined> }) {
+function Filtros({ dias, rango }: { dias: number | null; rango: Rango }) {
   const conRango = dias == null;
   const hoy = diaBogota(new Date());
-  const conCosto = (base: Record<string, string>) => {
-    const q = new URLSearchParams(base);
-    for (const [k, v] of Object.entries(costo)) if (v) q.set(k, v);
-    const t = q.toString();
-    return t ? `${RUTA}?${t}` : RUTA;
-  };
   return (
     <form method="get" action={RUTA} className="mb-4 flex flex-wrap items-end gap-x-4 gap-y-3 rounded-2xl border border-border bg-white p-3">
-      {Object.entries(costo).map(([k, v]) => (v ? <input key={k} type="hidden" name={k} value={v} /> : null))}
       <nav className="flex rounded-lg border border-border bg-white p-0.5 text-xs" aria-label="Periodo">
         {PERIODOS.map((p) => (
           <Link
             key={p}
-            href={conCosto(p === 30 ? {} : { dias: String(p) })}
+            href={p === 30 ? RUTA : `${RUTA}?dias=${p}`}
             aria-current={p === dias ? "page" : undefined}
             className={`rounded-md px-3 py-1.5 ${p === dias ? "bg-primary font-medium text-white" : "text-text-secondary hover:bg-slate-50"}`}
           >

@@ -24,6 +24,7 @@ import {
   type MotivoTransferencia,
 } from "./motor";
 import { generarRespuesta } from "./proveedores";
+import { anotarPrueba } from "@/lib/seleccion/evaluacion/ejecutor";
 import { configDesdeFormulario, type AgenteFormulario } from "./formulario";
 import { retomarChat } from "../retomar-servidor";
 import { SISTEMA_EXTRACCION, interpretarExtraccion, transcribir, type DatosPrefiltro } from "@/lib/seleccion/extraccion";
@@ -198,7 +199,10 @@ export async function probarAgente(f: AgenteFormulario, mensajes: MensajeHistori
     ? generarRespuesta(config, claves, SISTEMA_EXTRACCION, [
         { role: "user", content: transcribir(mensajes.map((m, i) => ({ ...m, id: String(i) }))).texto },
       ])
-        .then((r) => interpretarExtraccion(r.texto))
+        .then(async (r) => {
+          await anotarPrueba(config.proveedor, r);
+          return interpretarExtraccion(r.texto);
+        })
         .catch(() => null)
     : Promise.resolve(null);
   const ctx = enSeleccion ? await contextoSeleccion().catch(() => null) : null;
@@ -220,6 +224,8 @@ export async function probarAgente(f: AgenteFormulario, mensajes: MensajeHistori
       }),
       construirHistorial(historial)
     );
+    // Lo que gasta la prueba (10-dic-2026): aparte, no suma al costo de la selección ni al tope.
+    await anotarPrueba(config.proveedor, r);
     const { texto, motivo } = decidirRespuesta(r, ctx?.autorizacion ?? "");
     return {
       ok: true,

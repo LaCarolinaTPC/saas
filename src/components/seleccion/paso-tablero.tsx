@@ -34,10 +34,16 @@ export function PasoTablero({
   destino,
   onAvanzo,
   onVerPestana,
+  desdeFicha = false,
+  onCancelar,
 }: {
   procesoId: string;
   nombre: string;
   destino: EtapaConPaso;
+  /** Lo pidió un botón de la ficha («Siguiente paso»), no el tablero (10-dic-2026). */
+  desdeFicha?: boolean;
+  /** Para cerrar el paso sin hacerlo (solo desde la ficha). */
+  onCancelar?: () => void;
   /** El proceso cambió de etapa (para releer el tablero y la ficha). */
   onAvanzo: () => void;
   onVerPestana: (p: "resumen" | "citas") => void;
@@ -94,7 +100,12 @@ export function PasoTablero({
   return (
     <section ref={caja} className={`scroll-mt-4 rounded-lg border px-3 py-3 text-sm ${llego ? "border-emerald-200 bg-emerald-50" : "border-[#C7D2FE] bg-[#EEF2FF]"}`}>
       <p className="flex flex-wrap items-center gap-1.5 font-semibold text-gray-900">
-        Mover en el tablero: {etiqueta(origen ?? actual)} <ArrowRight className="h-4 w-4" /> {etiqueta(destino)}
+        {desdeFicha ? "Siguiente paso" : "Mover en el tablero"}: {etiqueta(origen ?? actual)} <ArrowRight className="h-4 w-4" /> {etiqueta(destino)}
+        {onCancelar && !llego && (
+          <button type="button" onClick={onCancelar} disabled={ocupado} className="ml-auto text-xs font-medium text-gray-500 hover:text-gray-800 hover:underline">
+            Cancelar
+          </button>
+        )}
       </p>
 
       {llego ? (

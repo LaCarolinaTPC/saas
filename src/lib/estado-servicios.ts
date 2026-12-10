@@ -8,6 +8,9 @@
  */
 
 import { PORTALES_FUENTE } from "@/lib/verificacion/portales";
+import type { CreditosCroma } from "@/lib/verificacion/creditos-croma";
+import type { SaldoOpenRouter } from "@/lib/ia/saldo-openrouter";
+import type { SaldoPrepago } from "@/lib/servicios/saldos";
 
 export type IdServicio = "croma" | "ia" | "whatsapp" | "correo";
 export type NivelServicio = "ok" | "fallando" | "sin_datos" | "pausado" | "sin_configurar";
@@ -45,6 +48,12 @@ export interface EstadoServicio {
   paginaEstado?: PaginaEstado | null;
   /** Correo: el inicio de sesión en el SMTP, sin enviar nada (27-nov-2026). */
   smtp?: { ok: boolean; error: string | null; at: string } | null;
+  /** Croma: el último saldo de créditos que trajo una respuesta (10-dic-2026). */
+  creditos?: CreditosCroma | null;
+  /** IA: el saldo de OpenRouter, si hay clave (10-dic-2026). */
+  saldoOpenRouter?: SaldoOpenRouter | null;
+  /** IA: el saldo de Claude y de OpenRouter contra su porcentaje de aviso (10-dic-2026). */
+  saldos?: SaldoPrepago[];
 }
 
 export interface PaginaEstado {
@@ -275,6 +284,35 @@ function quienIa(l: { proveedor: string; modelo?: string | null }): string {
   return l.proveedor === "anthropic" && l.modelo ? `${p} · ${l.modelo}` : p;
 }
 
+/**
+ * Una revisión del proveedor que no gasta (10-dic-2026): hoy, el saldo de OpenRouter. `ok`: la
+ * clave sirve y queda saldo.
+ */
+export interface RevisionProveedorIa {
+  proveedor: string;
+  ok: boolean;
+  at: string;
+}
+
+type LlamadaIa = { fuente: string; proveedor: string; modelo?: string | null; ok: boolean; at: string; error?: string | null };
+
+/**
+ * Si el proveedor de la última falla definitiva (sin saldo, clave) ya se revisó y está bien, esas
+ * fallas de antes dejan de contar y la revisión cuenta como un intento que salió bien: el aviso se
+ * quita sin esperar a que alguien mande, por ejemplo, una nota de voz. `suyas`, de la más nueva a
+ * la más vieja. Pura.
+ */
+function conRevision<T extends LlamadaIa>(suyas: T[], revisiones: RevisionProveedorIa[]): T[] {
+  const falla = suyas.find((l) => !l.ok);
+  if (!falla || !fallaDefinitivaIa(falla.error)) return suyas;
+  const ms = (iso: string) => Date.parse(iso) || 0;
+  const rev = revisiones.find((r) => r.proveedor === falla.proveedor && r.ok && ms(r.at) > ms(falla.at));
+  if (!rev) return suyas;
+  const sigue = suyas.filter((l) => !(l.proveedor === rev.proveedor && !l.ok && ms(l.at) < ms(rev.at) && fallaDefinitivaIa(l.error)));
+  const revisada = { ...falla, ok: true, at: rev.at, error: null } as T;
+  return [revisada, ...sigue].sort((x, y) => ms(y.at) - ms(x.at));
+}
+
 /** Cuánto dura el aviso de una falla definitiva si nadie ha vuelto a usar ese servicio. */
 const DIAS_FALLA_DEFINITIVA = 7;
 
@@ -287,12 +325,13 @@ const DIAS_FALLA_DEFINITIVA = 7;
 export function evaluarIa(
   llamadas: { fuente: string; proveedor: string; modelo?: string | null; ok: boolean; at: string; error?: string | null }[],
   chat: EventoServicio[],
-  ahora: Date = new Date()
+  ahora: Date = new Date(),
+  revisiones: RevisionProveedorIa[] = []
 ): { partes: ParteServicio[]; resumen: Pick<EstadoServicio, "nivel" | "seguidos" | "errores24h" | "total24h" | "ultimoError" | "ultimoOkAt" | "nombre" | "consejo"> } {
   const orden = [...llamadas].sort((a, b) => b.at.localeCompare(a.at));
   const partes: ParteServicio[] = [...new Set(orden.map((l) => l.fuente))]
     .map((id): ParteServicio => {
-      const suyas = orden.filter((l) => l.fuente === id);
+      const suyas = conRevision(orden.filter((l) => l.fuente === id), revisiones);
       const r = evaluarEventos(suyas, ahora);
       const ultima = suyas[0];
       const definitiva = !ultima.ok && ahora.getTime() - new Date(ultima.at).getTime() <= DIAS_FALLA_DEFINITIVA * 24 * HORA ? fallaDefinitivaIa(ultima.error) : null;
@@ -397,7 +436,16 @@ async function calcular(): Promise<EstadoServicio[]> {
   const { cromaPausado } = await import("@/lib/verificacion/pausa");
   const { correoConfigurado } = await import("@/lib/correo/enviar");
   const { revisarSmtp, leerEstadoBrevo } = await import("@/lib/correo/salud");
+  const { leerCreditosCroma } = await import("@/lib/verificacion/creditos-croma-servidor");
+  const { leerSaldoOpenRouter } = await import("@/lib/ia/saldo-openrouter-servidor");
   const db = createAdminClient();
+  // El saldo de Croma va aparte: nunca lanza y no demora lo demás.
+  const creditos = process.env.CROMA_API_KEY?.trim() ? leerCreditosCroma() : Promise.resolve(null);
+  // El de OpenRouter, igual: si la clave sirve y hay saldo, se quita el aviso de «sin saldo» o «clave».
+  const saldoOr = leerSaldoOpenRouter();
+  // Claude y OpenRouter contra su porcentaje de aviso (Tiempos y reglas › Proveedores).
+  const { leerSaldosPrepago } = await import("@/lib/servicios/saldos-servidor");
+  const prepago = leerSaldosPrepago(saldoOr).catch(() => [] as SaldoPrepago[]);
   const llamadasIa = () => db.from("servicios_llamadas").select("fuente, proveedor, modelo, ok, error, created_at").eq("servicio", "ia");
   const [croma, ia, wa, correo, pausado, pagina, bitacora, smtp, brevo, iaChat, iaOtros] = await Promise.all([
     // Por fuente (26-nov-2026): las suficientes para tener las últimas de cada una.
@@ -423,6 +471,7 @@ async function calcular(): Promise<EstadoServicio[]> {
     llamadasIa().eq("fuente", "chat").order("created_at", { ascending: false }).limit(30),
     llamadasIa().neq("fuente", "chat").order("created_at", { ascending: false }).limit(150),
   ]);
+  const [saldo, saldoOpenRouter, saldos] = await Promise.all([creditos, saldoOr, prepago]);
   const filas = (r: { data: unknown }) => (r.data ?? []) as Record<string, unknown>[];
   const eventos: Record<Exclude<IdServicio, "croma">, EventoServicio[]> = {
     // «WhatsApp rechazó el envío» queda como error del asistente, pero es de WhatsApp.
@@ -444,10 +493,12 @@ async function calcular(): Promise<EstadoServicio[]> {
       at: f.created_at as string,
       error: f.error as string | null,
     })),
-    eventos.ia
+    eventos.ia,
+    new Date(),
+    saldoOpenRouter ? [{ proveedor: "openrouter", ok: saldoOpenRouter.ok, at: saldoOpenRouter.at }] : []
   );
   return (Object.keys(NOMBRES) as IdServicio[]).map((id): EstadoServicio => {
-    if (id === "ia") return { id, ...porUso.resumen, partes: porUso.partes };
+    if (id === "ia") return { id, ...porUso.resumen, partes: porUso.partes, saldoOpenRouter, saldos };
     if (id === "croma") {
       let nivel: NivelServicio = !process.env.CROMA_API_KEY?.trim() ? "sin_configurar" : pausado ? "pausado" : porFuente.resumen.nivel;
       // Su página de estado reporta problemas: aunque nuestras últimas respuestas fueran buenas, se avisa.
@@ -459,7 +510,7 @@ async function calcular(): Promise<EstadoServicio[]> {
         : fallando
           ? porFuente.resumen.consejo
           : null;
-      return { id, ...porFuente.resumen, nivel, nombre: fallando && !problemasPagina ? porFuente.resumen.nombre : NOMBRES.croma, consejo, partes: porFuente.partes, paginaEstado: pagina };
+      return { id, ...porFuente.resumen, nivel, nombre: fallando && !problemasPagina ? porFuente.resumen.nombre : NOMBRES.croma, consejo, partes: porFuente.partes, paginaEstado: pagina, creditos: saldo };
     }
     const ev = evaluarEventos(eventos[id]);
     const nivel = ev.nivel;

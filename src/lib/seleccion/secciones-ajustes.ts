@@ -102,7 +102,7 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
     id: "verificaciones",
     titulo: "Verificaciones con Croma",
     detalle:
-      "El SIMIT y el RUNT, y cuánto vale una consulta. Qué pasa con cada respuesta de Croma (hallazgos, fuente que no responde, nombre que no coincide) está en la pestaña Antecedentes.",
+      "El SIMIT y el RUNT. El valor del plan y el aviso de créditos están en «Proveedores: saldo y avisos». Qué pasa con cada respuesta de Croma (hallazgos, fuente que no responde, nombre que no coincide) está en la pestaña Antecedentes.",
     ajustes: {
       croma_pausado: {
         etiqueta: "Pausar Croma",
@@ -243,10 +243,48 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
     detalle: "Al llegar al 80 % del tope se avisa aquí; al 100 % se detienen los envíos y las consultas automáticas. Lo que hace una persona a mano sigue.",
     ajustes: {
       tope_mensual_cop: { etiqueta: "Tope mensual" },
-      trm: { etiqueta: "Pesos por dólar", ayuda: "Para convertir a pesos lo que cobran los proveedores en dólares.", sufijo: "COP" },
-      croma_costo_consulta: {
-        etiqueta: "Valor de una consulta a Croma",
-        ayuda: "Se multiplica por las consultas reales del mes (no las reutilizadas ni las simuladas). En 0 hasta conocer la tarifa.",
+      trm_automatica: {
+        etiqueta: "Actualizar la TRM cada día con la oficial",
+        ayuda: "Sí: cada mañana, antes del reporte diario, se guarda la TRM oficial de la Superintendencia Financiera (datos.gov.co), y cada gasto de la IA se pasa a pesos con la TRM del día en que ocurrió (también lo de días anteriores). No: todo se pasa con la que se escriba abajo.",
+      },
+      trm: {
+        etiqueta: "Pesos por dólar",
+        ayuda: "Con la TRM automática es la de hoy: se cambia sola cada mañana (en el historial figura la Superfinanciera) y se usa solo para un día que no tenga la suya. Sin ella, se usa esta para todo.",
+        sufijo: "COP",
+      },
+      // croma_costo_consulta se quitó el 10-dic-2026: se calcula del plan (Proveedores: saldo y avisos).
+    },
+  },
+  {
+    id: "proveedores",
+    titulo: "Proveedores: saldo y avisos",
+    detalle:
+      "Claude (la IA del asistente y los documentos), Croma (las consultas) y OpenRouter (las notas de voz). Cuando a uno le queda menos del porcentaje, se avisa en la barra de estado y por correo a los destinatarios de la alerta de servicios, y se recuerda cada 24 horas hasta que se recargue.",
+    ajustes: {
+      croma_plan_usd: {
+        etiqueta: "Cuánto se paga a Croma al mes",
+        ayuda: "Con los créditos del plan, que Croma informa en cada respuesta (cada consulta gasta 10), Gestivo calcula cuánto vale una consulta y la usa en el costo del asistente y en Indicadores, pasada a pesos con la TRM del día. Si se cambia de plan, cambie solo este valor.",
+        sufijo: "US$ al mes",
+      },
+      croma_creditos_aviso_pct: {
+        etiqueta: "Avisar cuando a Croma le quede menos de",
+        ayuda: "De los créditos del mes. Sin créditos, el RNMC pasa al portal de la Policía y lo demás queda para revisar a mano.",
+        sufijo: "%",
+      },
+      claude_saldo_usd: {
+        etiqueta: "Saldo de Claude",
+        ayuda: "Claude no deja leer el saldo con la clave de la API: escriba el que muestra su consola (platform.claude.com › Billing) cada vez que recargue. Gestivo le descuenta lo que la IA registra con Claude desde ese momento (el asistente y los documentos de Selección). En 0 no se mide ni se avisa.",
+        sufijo: "US$",
+      },
+      claude_aviso_pct: {
+        etiqueta: "Avisar cuando a Claude le quede menos de",
+        ayuda: "Del saldo escrito arriba. Sin saldo, el asistente de Selección deja de responder.",
+        sufijo: "%",
+      },
+      openrouter_aviso_pct: {
+        etiqueta: "Avisar cuando a OpenRouter le quede menos de",
+        ayuda: "De la última recarga. El saldo se lee de OpenRouter y la recarga se nota sola: no hay que escribir nada. Sin saldo, las notas de voz dejan de transcribirse.",
+        sufijo: "%",
       },
     },
   },

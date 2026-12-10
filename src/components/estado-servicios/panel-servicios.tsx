@@ -11,6 +11,8 @@ import { alertaDePruebaAccion, estadoServiciosAccion } from "@/app/(dashboard)/c
 import type { EstadoServicio } from "@/lib/estado-servicios";
 import { ETIQUETA_NIVEL, TONO_NIVEL, haceCuanto } from "./comun";
 import { DiagnosticoCorreoPanel } from "./diagnostico-correo";
+import { TextoCreditos } from "./creditos-croma";
+import { LineasSaldos } from "./saldos-prepago";
 
 export function PanelServicios() {
   const [datos, setDatos] = useState<EstadoServicio[] | { error: string } | null>(null);
@@ -53,6 +55,13 @@ export function PanelServicios() {
               </p>
             )}
             {s.consejo && <p className="mt-0.5 pl-4 text-red-700">{s.consejo}</p>}
+            {s.id === "croma" && (
+              <p className="mt-0.5 pl-4 text-text-tertiary">
+                Saldo:{" "}
+                {s.creditos ? <TextoCreditos c={s.creditos} /> : "todavía no se conoce (llega con la próxima respuesta de Croma)."}
+              </p>
+            )}
+            <LineasSaldos s={s} />
             {/* Croma por fuente (26-nov-2026): una puede caerse mientras las demás responden. */}
             {s.partes && s.partes.length > 0 && (
               <ul className="mt-1 space-y-0.5 pl-4">

@@ -9,6 +9,9 @@
  */
 import { diaBogota, etiquetaDia, sumarDias, tiempos, type Rango, type Tiempos } from "@/lib/comunicaciones/indicadores";
 import { CAUSA_ANTECEDENTES, CAUSAS_PRESELECCION, MEDIOS_POSTULACION, PROCESO_ESTADOS, type ProcesoEstado } from "@/lib/contratacion/constants";
+import { conversorTrm, type TrmDia } from "./trm";
+import { CONCEPTOS_APARTE } from "./consumos";
+import { valorCromaDelDia, type ValorCromaDia } from "./valor-croma";
 
 // ── Entrada ──────────────────────────────────────────────────────────────────
 
@@ -41,11 +44,15 @@ export interface VerificacionInd {
   proveedor: string | null;
   consultado_por: string | null;
   estado: string | null;
+  /** Para pasarla a dólares con la TRM de su día. */
+  created_at?: string;
 }
 
 export interface ConsumoInd {
   concepto: string;
   costo_usd: number | string | null;
+  /** Para pasarlo a pesos con la TRM de su día (10-dic-2026). */
+  created_at?: string;
 }
 
 /** Un proceso contratado en el periodo y cuándo empezó (primer mensaje o creación). */
@@ -68,9 +75,15 @@ export interface EntradaIndicadoresSeleccion {
   /** Costo registrado en el periodo (seleccion_consumos). */
   consumos: ConsumoInd[];
   contrataciones: ContratacionInd[];
-  /** Valor de una consulta a Croma en pesos (ajuste croma_costo_consulta) y TRM. */
+  /** Valor de una consulta a Croma en pesos escrito a mano (ajuste croma_costo_consulta) y TRM. */
   cromaCostoCop: number;
+  /** Valor de una consulta en dólares calculado del plan de Croma (10-dic-2026); manda sobre el de pesos. */
+  cromaCostoUsd?: number | null;
+  /** El valor de la consulta por día (10-dic-2026): cada una con el de su día. Manda sobre `cromaCostoUsd`. */
+  cromaValores?: ValorCromaDia[];
   trm: number;
+  /** TRM oficial por día: cada gasto con la de su día. Vacío: `trm` para todo. */
+  trmDias?: TrmDia[];
   faltantes: string[];
 }
 
@@ -346,20 +359,35 @@ export function calcularIndicadoresSeleccion(e: EntradaIndicadoresSeleccion): In
     { clave: "manual", etiqueta: "Revisadas a mano", n: manuales, detalle: "«Lo revisé a mano»: sin Croma" },
   ];
 
-  // 5. Costo: lo registrado más las consultas reales a Croma por su valor.
-  const porConcepto = new Map<string, number>();
-  for (const c of e.consumos) porConcepto.set(c.concepto, (porConcepto.get(c.concepto) ?? 0) + (Number(c.costo_usd) || 0));
-  const consultasCroma = e.verificaciones.filter(consultaCobrada).length;
+  // 5. Costo: lo registrado más las consultas reales a Croma por su valor. Cada gasto en dólares,
+  // a pesos con la TRM de su día (10-dic-2026); Croma ya está en pesos.
   const trm = e.trm > 0 ? e.trm : 3270;
-  if (e.cromaCostoCop > 0 && consultasCroma) {
-    porConcepto.set("antecedentes", (porConcepto.get("antecedentes") ?? 0) + (consultasCroma * e.cromaCostoCop) / trm);
+  const trmDe = conversorTrm(e.trmDias ?? [], trm);
+  const porConcepto = new Map<string, { usd: number; cop: number }>();
+  const sumar = (c: string, usd: number, cop: number) => {
+    const v = porConcepto.get(c) ?? { usd: 0, cop: 0 };
+    porConcepto.set(c, { usd: v.usd + usd, cop: v.cop + cop });
+  };
+  for (const c of e.consumos) {
+    // Pruebas y novedades de Operativo: no son costo de la selección (10-dic-2026).
+    if (CONCEPTOS_APARTE.includes(c.concepto)) continue;
+    const usd = Number(c.costo_usd) || 0;
+    sumar(c.concepto, usd, usd * trmDe(c.created_at));
   }
-  const totalUsd = [...porConcepto.values()].reduce((s, v) => s + v, 0);
-  const totalCop = Math.round(totalUsd * trm);
+  const cobradasCroma = e.verificaciones.filter(consultaCobrada);
+  const valoresCroma = e.cromaValores?.length ? e.cromaValores : Number(e.cromaCostoUsd) > 0 ? [{ desde: "0000-01-01", usd: Number(e.cromaCostoUsd) }] : [];
+  if (valoresCroma.length)
+    for (const v of cobradasCroma) {
+      const u = valorCromaDelDia(valoresCroma, v.created_at ?? "")!;
+      sumar("antecedentes", u, u * trmDe(v.created_at));
+    }
+  else if (e.cromaCostoCop > 0) for (const v of cobradasCroma) sumar("antecedentes", e.cromaCostoCop / trmDe(v.created_at), e.cromaCostoCop);
+  const totalUsd = [...porConcepto.values()].reduce((s, v) => s + v.usd, 0);
+  const totalCop = Math.round([...porConcepto.values()].reduce((s, v) => s + v.cop, 0));
   const costoPorConcepto: Fila[] = [...porConcepto.entries()]
-    .filter(([, v]) => v > 0)
-    .sort((a, b) => b[1] - a[1])
-    .map(([c, v]) => ({ clave: c, etiqueta: CONCEPTOS[c] ?? c, n: Math.round(v * trm) }));
+    .filter(([, v]) => v.cop > 0)
+    .sort((a, b) => b[1].cop - a[1].cop)
+    .map(([c, v]) => ({ clave: c, etiqueta: CONCEPTOS[c] ?? c, n: Math.round(v.cop) }));
 
   return {
     rango: { ...e.rango, dias: largo(e.rango) },
@@ -384,7 +412,7 @@ export function calcularIndicadoresSeleccion(e: EntradaIndicadoresSeleccion): In
         totalCop,
         porAspiranteCop: aspirantes ? Math.round(totalCop / aspirantes) : null,
         porContratadoCop: e.contrataciones.length ? Math.round(totalCop / e.contrataciones.length) : null,
-        consultasCroma,
+        consultasCroma: cobradasCroma.length,
       },
     },
     porEtapa,

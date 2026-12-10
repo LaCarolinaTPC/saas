@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { confirmar } from "@/components/ui/confirmar";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Bot, ExternalLink, History, Search, ShieldCheck, ShieldX, TriangleAlert } from "lucide-react";
+import { ArrowRight, Bot, ExternalLink, History, Search, ShieldCheck, ShieldX, TriangleAlert } from "lucide-react";
 import { estadoInfo, type ProcesoContratacion } from "@/lib/contratacion/constants";
 import { consultarSimit, type DocumentoProceso, updateProcesoEstado, type ConsultaExternaVista, type EventoProcesoVista, type PostulacionAnterior, reintentarFuenteEnCroma } from "@/lib/contratacion/actions";
 import { SemaforoDetalle } from "./semaforo";
@@ -23,8 +23,8 @@ import { SeccionDiaContratacion, SeccionDocumentosLeidos } from "./seccion-entre
 import { SeccionExperiencia } from "./seccion-experiencia";
 import { SeccionChat } from "./seccion-chat";
 import { fechaEnTexto, horaEnTexto } from "@/lib/seleccion/agenda";
-import { interpretarConsulta } from "@/lib/verificacion/interpretacion";
-import { evaluarAntecedentes, NOMBRE_FUENTE, hallazgoDe, type ConsultaGuardada } from "@/lib/seleccion/antecedentes";
+import { interpretarConsulta, policiaAntecedentesCumplidos } from "@/lib/verificacion/interpretacion";
+import { evaluarAntecedentes, NOMBRE_FUENTE, hallazgoDe, type ConsultaGuardada, type ReglasAntecedentes } from "@/lib/seleccion/antecedentes";
 import { consultaVigente, rnmcSinConfirmar, separarConsultas } from "@/lib/seleccion/consultas-vigentes";
 import { resumenVinculo, type VinculoEmpresa } from "@/lib/seleccion/vinculo";
 import { marcarGuardado } from "@/lib/guardado-reciente";
@@ -376,7 +376,7 @@ function resumirConsulta(c: ConsultaExternaVista): string {
   }
   if (c.fuente === "policia") {
     const r = c.resultado as { full_name?: string | null; has_records?: boolean | null } | null;
-    const ant = r?.has_records === true ? "con asuntos pendientes" : r?.has_records === false ? "sin asuntos pendientes" : "sin dato de antecedentes";
+    const ant = policiaAntecedentesCumplidos(r) ? "antecedentes ya cumplidos, sin asuntos pendientes" : r?.has_records === true ? "con asuntos pendientes" : r?.has_records === false ? "sin asuntos pendientes" : "sin dato de antecedentes";
     return `${r?.full_name ?? "sin nombre"} · ${ant}`;
   }
   if (c.fuente === "runt") {
@@ -486,6 +486,9 @@ export function PanelSeleccion({
   const [consultas, setConsultas] = useState<ConsultaExternaVista[]>([]);
   // La cédula es de esa persona (RUNT, Procuraduría…): con eso vale un RNMC limpio sin el nombre.
   const [identidadConfirmada, setIdentidadConfirmada] = useState(false);
+  // Las reglas de GH y su visto bueno (10-dic-2026): un hallazgo que pasa solo o ya aprobado no se ofrece a «Revisar a mano».
+  const [reglasAnt, setReglasAnt] = useState<ReglasAntecedentes | null>(null);
+  const [avalAntecedentes, setAvalAntecedentes] = useState(false);
   // Los intentos anteriores van detrás de un botón (7-dic-2026).
   const [verAnteriores, setVerAnteriores] = useState(false);
   // Mientras se leen, no se dice «no se ha consultado nada» ni «(0)» (23-nov-2026).
@@ -516,6 +519,9 @@ export function PanelSeleccion({
   }
   // Cambia cuando el paso del tablero hace avanzar el proceso: se releen las secciones.
   const [avances, setAvances] = useState(0);
+  // El mismo paso, pedido desde la ficha (10-dic-2026): después de la cita, pasar a exámenes o a escuela sin ir al tablero.
+  const [pasoFicha, setPasoFicha] = useState<EtapaConPaso | null>(null);
+  const destinoActivo = destino ?? pasoFicha;
   const ver = (p: Pestana) => !conPestanas || pestana === p;
 
   useEffect(() => {
@@ -528,6 +534,8 @@ export function PanelSeleccion({
         if (d.anteriores) setAnteriores(d.anteriores);
         if (d.consultas) setConsultas(d.consultas);
         setIdentidadConfirmada(d.identidadConfirmada);
+        setReglasAnt(d.reglas ?? null);
+        setAvalAntecedentes(d.avalAntecedentes === true);
         setLecturasConsultas((n) => n + 1);
         if (d.documentos) setDocumentos(d.documentos);
         setVinculo(d.vinculo);
@@ -552,13 +560,14 @@ export function PanelSeleccion({
     if (vivas.some((c) => c.fuente in NOMBRE_FUENTE)) {
       // Con la identidad, como en el servidor (7-dic-2026): sin ella, todo RNMC limpio (ya no trae el
       // nombre) salía «Error en Croma» y Gestión Humana lo revisaba a mano sin necesidad.
-      for (const f of evaluarAntecedentes(vivas as ConsultaGuardada[], { identidadConfirmada }).fuentes) {
+      for (const f of evaluarAntecedentes(vivas as ConsultaGuardada[], { identidadConfirmada, ...(reglasAnt ? { reglas: reglasAnt, nombre: proceso.nombre } : {}) }).fuentes) {
         const vale = consultaVigente(vivas.filter((c) => c.fuente === f.fuente));
         if (f.estado === "error" && vale && rnmcSinConfirmar(vale, identidadConfirmada))
           porConfirmar.push({ fuente: f.fuente, porConfirmar: true, motivo: "Croma respondió sin medidas pendientes, pero el certificado no trae el nombre y nada más confirma que la cédula sea de esta persona: verifique la licencia en el RUNT o registre aquí lo que encontró" });
         else if (f.estado === "error" || f.estado === "pendiente") pendientesCroma.push({ fuente: f.fuente, motivo: motivo(f.estado, f.detalle) });
         // El hallazgo ya lo confirmó una persona a mano (27-nov-2026): no se vuelve a ofrecer; lo decide GH en Antecedentes.
-        else if (f.estado === "hallazgo" && vale?.proveedor !== "manual") conHallazgo.push({ fuente: f.fuente, conHallazgo: true, motivo: "Trae un hallazgo: si lo revisó en el portal oficial, registre aquí lo que encontró" });
+        // Ni el que las reglas dejan pasar solo, ni el que GH ya aprobó: «Revisar a mano» confundía (10-dic-2026).
+        else if (f.estado === "hallazgo" && vale?.proveedor !== "manual" && f.accion !== "tolera" && !avalAntecedentes) conHallazgo.push({ fuente: f.fuente, conHallazgo: true, motivo: "Trae un hallazgo: si lo revisó en el portal oficial, registre aquí lo que encontró" });
       }
     }
     const simit = consultaVigente(vivas.filter((c) => c.fuente === "simit"));
@@ -627,9 +636,10 @@ export function PanelSeleccion({
 
   const pestanas: { id: Pestana; texto: string; aviso?: boolean }[] = [
     { id: "resumen", texto: "Resumen" },
-    ...(sinCitas ? [] : [{ id: "citas" as Pestana, texto: "Citas y profesor" }]),
     // La pestaña se llamaba «Croma»: ahora empieza por los antecedentes y sus reglas, y debajo van las consultas.
+    // Antes de «Citas» (10-dic-2026): en el orden de los pasos, primero los antecedentes y después la cita.
     { id: "croma", texto: consultasLeidas ? `Antecedentes (${vigentes.length})` : "Antecedentes (…)", aviso: pendientesCroma.length > 0 },
+    ...(sinCitas ? [] : [{ id: "citas" as Pestana, texto: "Citas y profesor" }]),
     { id: "documentos", texto: "Carpeta" },
     // Entrega 4: psicotécnica, entrevista e inducción.
     ...(sinCitas ? [] : [{ id: "contratacion" as Pestana, texto: "Día de contratación" }]),
@@ -640,11 +650,13 @@ export function PanelSeleccion({
 
   return (
     <div className={lateral ? "space-y-5" : "mt-6 space-y-5 border-t border-[#F1F5F9] pt-5"}>
-      {destino && puedeEditar && (
+      {destinoActivo && puedeEditar && (
         <PasoTablero
           procesoId={proceso.id}
           nombre={proceso.nombre}
-          destino={destino}
+          destino={destinoActivo}
+          desdeFicha={!destino}
+          onCancelar={destino ? undefined : () => setPasoFicha(null)}
           onAvanzo={() => {
             marcarGuardado();
             setAvances((n) => n + 1);
@@ -679,7 +691,31 @@ export function PanelSeleccion({
       )}
 
       {/* 7-dic-2026: con los antecedentes resueltos, qué sigue y el botón para hacerlo. */}
-      {!sinCitas && abierto && !(destino && puedeEditar) && (pestana === "resumen" || pestana === "croma") && (
+      {/* 10-dic-2026: ya citado, el resultado de la prueba de manejo se registra aquí mismo (antes solo arrastrando en el tablero o desde el profesor). */}
+      {!sinCitas && abierto && puedeEditar && modoCitas === "real" && !destinoActivo && ["citado", "prueba_manejo", "en_escuela"].includes(proceso.estado) && (pestana === "resumen" || pestana === "citas") && (
+        <section className="rounded-lg border border-[#E2E8F0] px-3 py-3 text-sm">
+          <p className="flex items-center gap-1.5 font-semibold text-gray-900">
+            <ArrowRight className="h-4 w-4" /> Siguiente paso: {proceso.estado === "en_escuela" ? "terminar la escuela" : "resultado de la prueba de manejo"}
+          </p>
+          <p className="mt-1 text-gray-600">
+            {proceso.estado === "en_escuela"
+              ? "Cuando termine la escuela, se le cita a los exámenes de la fase 1."
+              : "Si aprobó, se le cita a los exámenes de la fase 1 (mensaje y orden al laboratorio). Si necesita escuela, pasa a escuela."}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={() => setPasoFicha("en_examenes")} className="rounded-lg bg-[#4F46E5] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#4338CA]">
+              {proceso.estado === "en_escuela" ? "Terminó la escuela: pasar a exámenes" : "Aprobó: pasar a exámenes"}
+            </button>
+            {proceso.estado !== "en_escuela" && (
+              <button type="button" onClick={() => setPasoFicha("en_escuela")} className="rounded-lg border border-[#E2E8F0] px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                Necesita escuela
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {!sinCitas && abierto && !(destinoActivo && puedeEditar) && (pestana === "resumen" || pestana === "croma") && (
         <SiguientePaso
           proceso={proceso}
           puedeEditar={puedeEditar}

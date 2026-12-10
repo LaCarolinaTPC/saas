@@ -9,6 +9,7 @@
  * Antecedentes. Funciones puras.
  */
 import { nombreConfirmaPersona, nombresCoinciden } from "@/lib/verificacion/nombres";
+import { policiaAntecedentesCumplidos } from "@/lib/verificacion/interpretacion";
 
 export const FUENTES_ANTECEDENTES = ["policia", "procuraduria", "contraloria", "rnmc"] as const;
 export type FuenteAntecedentes = (typeof FUENTES_ANTECEDENTES)[number];
@@ -65,6 +66,11 @@ export type VeredictoAntecedentes = "limpio" | "tolerable" | "revision" | "desca
 export interface ReglasAntecedentes {
   /** Policía y Procuraduría solo traen el veredicto: una acción para cualquier hallazgo. */
   policia: AccionAntecedente;
+  /**
+   * Policía con antecedentes ya cumplidos: el certificado dice «actualmente no es requerido por
+   * autoridad judicial alguna» (10-dic-2026, GH: que pasen solos). Sin el ajuste, manda `policia`.
+   */
+  policiaCumplidos?: AccionAntecedente;
   procuraduria: AccionAntecedente;
   /** Contraloría: qué pasa si es responsable fiscal y no aplica ninguna tolerancia. */
   contraloria: AccionAntecedente;
@@ -185,6 +191,7 @@ function conductaDe(m: Record<string, unknown>): string {
 /** Ajuste de cada regla. La clave de la izquierda es el campo de `ReglasAntecedentes`. */
 export const AJUSTE_DE_REGLA: Record<keyof ReglasAntecedentes, string> = {
   policia: "ant_policia_accion",
+  policiaCumplidos: "ant_policia_cumplidos_accion",
   procuraduria: "ant_procuraduria_accion",
   contraloria: "ant_contraloria_accion",
   contraloriaValorTolerado: "ant_contraloria_valor_tolerado",
@@ -227,6 +234,8 @@ export function reglasDeAjustes(ajustes: readonly { clave: string; valor: unknow
     if (v) extra[CAMPO_SIN_RESPUESTA[f]] = v;
   }
   if (nombre === "pasa" || nombre === "revision") extra.nombreNoCoincide = nombre;
+  const cumplidos = valor("policiaCumplidos");
+  if (ACCIONES_ANTECEDENTE.includes(cumplidos as AccionAntecedente)) extra.policiaCumplidos = cumplidos as AccionAntecedente;
   for (const campo of [...Object.values(CAMPO_PALABRAS), "rnmcPalabrasToleradas" as const]) {
     const v = valor(campo);
     if (Array.isArray(v)) extra[campo] = v.map((x) => String(x).trim()).filter(Boolean);
@@ -350,6 +359,9 @@ export function hallazgoDe(fuente: FuenteAntecedentes, resultado: unknown, opcio
  * (`status`) y el detalle de los registros (`records`). El `message` no: es el texto
  * legal completo del certificado y trae «condena», «pena» o «judicial» en todos los casos.
  */
+/** La frase del certificado de la Policía de quien ya cumplió (sin tildes ni mayúsculas, como textoParaPalabras). */
+const FRASE_CUMPLIDOS = /actualmente no es requerido por autoridad judicial alguna/g;
+
 function textoParaPalabras(resultado: unknown): string {
   const r = (resultado && typeof resultado === "object" ? resultado : {}) as Record<string, unknown>;
   const registros = Array.isArray(r.records) ? textoPlano(r.records) : "";
@@ -411,7 +423,12 @@ export function accionDeHallazgo(
   const lista = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []);
   switch (fuente) {
     case "policia":
-      return { accion: reglas.policia, motivo: "Tiene asuntos pendientes con las autoridades judiciales." };
+      return {
+        accion: policiaAntecedentesCumplidos(r) ? (reglas.policiaCumplidos ?? reglas.policia) : reglas.policia,
+        motivo: policiaAntecedentesCumplidos(r)
+          ? "Registra antecedentes judiciales ya cumplidos (no tiene asuntos pendientes)."
+          : "Tiene asuntos pendientes con las autoridades judiciales.",
+      };
     case "procuraduria":
       return { accion: reglas.procuraduria, motivo: "Tiene antecedentes disciplinarios." };
     case "contraloria": {
@@ -517,7 +534,10 @@ export function evaluarAntecedentes(
     if (fuente === "rnmc") return null; // El RNMC mira sus medidas en accionDeHallazgo.
     const lista = reglas[CAMPO_PALABRAS[fuente]] ?? [];
     if (!lista.length) return null;
-    const texto = textoParaPalabras(resultado);
+    let texto = textoParaPalabras(resultado);
+    // «Actualmente no es requerido…» ya tiene su regla (antecedentes ya cumplidos): esa frase no
+    // dispara «es requerido» ni «requerido por autoridad»; las demás palabras, sí.
+    if (fuente === "policia" && reglas.policiaCumplidos && policiaAntecedentesCumplidos(resultado)) texto = texto.replace(FRASE_CUMPLIDOS, " ").trim();
     return texto ? (lista.find((p) => p.trim() && contienePalabra(texto, p)) ?? null) : null;
   };
   const base: FuenteEvaluada[] = FUENTES_ANTECEDENTES.map((fuente) => {

@@ -97,6 +97,8 @@ export async function guardarAjuste(clave: string, valor: unknown): Promise<Resu
     .eq("clave", clave);
   if (error) return { ok: false, error: error.message };
   await registrarCambio("ajuste", clave, "valor", a.valor, v.valor, perms.userEmail);
+  // Saldo, plan o porcentaje de un proveedor: la barra de estado lo muestra enseguida, sin esperar su caché.
+  if (/^(croma_plan_usd|croma_creditos_aviso_pct|claude_|openrouter_)/.test(clave)) (await import("@/lib/estado-servicios")).olvidarEstadoServicios();
   revalidatePath(RUTA);
   return { ok: true };
 }

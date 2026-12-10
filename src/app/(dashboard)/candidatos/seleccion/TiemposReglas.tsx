@@ -256,7 +256,6 @@ export function FilaAjuste({ fila, puedeEditar }: { fila: FilaPresentada; puedeE
         <p className="flex flex-wrap items-center gap-2 text-sm text-text-primary">
           {etiqueta}
           {!esSugerido && <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">Ajustado</span>}
-          {a.entrega > 2 && <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-text-tertiary">desde la entrega {a.entrega}</span>}
         </p>
         {ayuda && <p className="text-xs text-text-tertiary">{ayuda}</p>}
         {(!esSugerido || a.actualizado_por) && (
@@ -318,10 +317,11 @@ function GastoDelMesLinea() {
     };
   }, []);
   if (g === undefined) return null;
-  if (g === null) return <p className="mt-2 text-xs text-text-tertiary">El gasto se empieza a medir cuando se aplique la migración de la entrega 3.</p>;
+  if (g === null) return <p className="mt-2 text-xs text-text-tertiary">El gasto se empieza a medir cuando se aplique la migración del gasto de la IA.</p>;
   const color = g.nivel === "alcanzado" ? "bg-red-50 text-red-800" : g.nivel === "aviso" ? "bg-amber-50 text-amber-800" : "bg-slate-50 text-text-secondary";
-  const detalle = Object.entries(g.porConcepto)
-    .map(([k, v]) => `${CONCEPTO_GASTO[k] ?? k}: $${Math.round(v * g.trm).toLocaleString("es-CO")}`)
+  // Cada gasto ya viene en pesos con la TRM de su día; si la respuesta es vieja, con la de hoy.
+  const detalle = Object.entries(g.porConceptoCop ?? Object.fromEntries(Object.entries(g.porConcepto).map(([k, v]) => [k, v * g.trm])))
+    .map(([k, v]) => `${CONCEPTO_GASTO[k] ?? k}: $${Math.round(v).toLocaleString("es-CO")}`)
     .join(" · ");
   return (
     <div className={`mt-2 rounded-xl px-3 py-2 text-xs ${color}`}>

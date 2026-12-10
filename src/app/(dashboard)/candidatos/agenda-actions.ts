@@ -154,12 +154,13 @@ export async function siguientePasoCita(procesoId: string): Promise<SiguientePas
 }
 
 /** Cita de una vez o, con `preguntar` (4-dic-2026), solo le pregunta si puede venir: la cita se guarda cuando diga que sí. */
-export async function citar(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar = false, aprobarReingreso = false): Promise<ResultadoAgenda> {
+export async function citar(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar = false, aprobarReingreso = false, yaCitado = false): Promise<ResultadoAgenda> {
   try {
     const actor = await exigirEdicion();
     const propio = typeof textoPropio === "string" ? textoPropio : null;
     if (aprobarReingreso === true) await aprobarReingresoAlCitar(procesoId, actor);
-    const r = preguntar ? await proponerCita(procesoId, cuando, actor, { automatica: false, textoPropio: propio }) : await citarProceso(procesoId, cuando, actor, { textoPropio: propio });
+    // Ya lo citaron por otro medio (10-dic-2026): se registra sin enviarle nada.
+    const r = yaCitado === true ? await citarProceso(procesoId, cuando, actor, { yaCitado: true }) : preguntar ? await proponerCita(procesoId, cuando, actor, { automatica: false, textoPropio: propio }) : await citarProceso(procesoId, cuando, actor, { textoPropio: propio });
     refrescar();
     return r;
   } catch (e) {

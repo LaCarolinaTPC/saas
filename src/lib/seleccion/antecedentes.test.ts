@@ -229,3 +229,35 @@ test("identidad confirmada sin el RUNT: Procuraduría o Policía de Croma con el
   assert.equal(motivoIdentidadConfirmada({ ...base, licenciaVerificada: true, runt: { registrado: true, nombreNoCoincide: true } }), null);
   assert.equal(motivoIdentidadConfirmada({ ...base, licenciaVerificada: true, runt: { registrado: true, nombre: "OTRA PERSONA DISTINTA" } }), null);
 });
+
+test("antecedentes: Policía «actualmente no es requerido» sigue a revisión, pero dice que ya los cumplió (9-dic-2026)", () => {
+  const ev = evaluarAntecedentes(
+    con("policia", { has_records: true, status: "ACTUALMENTE NO ES REQUERIDO POR AUTORIDAD JUDICIAL ALGUNA" }),
+    { reglas: REGLAS_POR_DEFECTO, hoy: HOY }
+  );
+  const policia = ev.fuentes.find((f) => f.fuente === "policia")!;
+  assert.equal(policia.accion, "revision");
+  assert.match(policia.motivo!, /ya cumplidos \(no tiene asuntos pendientes\)/);
+  assert.doesNotMatch(policia.motivo!, /Tiene asuntos pendientes/);
+});
+
+test("antecedentes: con la regla de cumplidos en «Pasa solo», la frase no manda a revisión; otra palabra sí", () => {
+  const cumplido = { has_records: true, status: "Apellidos y Nombres: X\nACTUALMENTE NO ES REQUERIDO POR AUTORIDAD JUDICIAL ALGUNA\nEsta consulta es válida siempre y cuando el número de identificación y nombres, correspondan con el documento de identidad registrado y solo aplica para el territorio colombiano de acuerdo a lo establecido en el ordenamiento constitucional." };
+  const conPalabras = { ...REGLAS_POR_DEFECTO, policiaPalabras: ["actualmente no es requerido", "requerido por autoridad", "es requerido", "condenado"] };
+  const pasa = { ...conPalabras, policiaCumplidos: "tolera" as const };
+  // Sin la regla: como antes, a revisión.
+  assert.equal(evaluarAntecedentes(con("policia", cumplido), { reglas: conPalabras, hoy: HOY }).veredicto, "revision");
+  // Con la regla: pasa solo (queda como hallazgo tolerado).
+  const ev = evaluarAntecedentes(con("policia", cumplido), { reglas: pasa, hoy: HOY });
+  assert.equal(ev.veredicto, "tolerable");
+  assert.equal(ev.fuentes.find((f) => f.fuente === "policia")!.accion, "tolera");
+  // Otra palabra de la lista en el certificado: sigue a revisión.
+  const conOtra = { ...cumplido, status: `${cumplido.status} CONDENADO` };
+  assert.equal(evaluarAntecedentes(con("policia", conOtra), { reglas: pasa, hoy: HOY }).veredicto, "revision");
+  // Asuntos pendientes de verdad: manda la regla general.
+  assert.equal(evaluarAntecedentes(con("policia", { has_records: true, status: "TIENE ASUNTOS PENDIENTES" }), { reglas: pasa, hoy: HOY }).veredicto, "revision");
+  // El ajuste se lee solo si existe y es válido.
+  assert.equal(reglasDeAjustes([{ clave: "ant_policia_cumplidos_accion", valor: "tolera" }]).policiaCumplidos, "tolera");
+  assert.equal(reglasDeAjustes([]).policiaCumplidos, undefined);
+  assert.equal(reglasDeAjustes([{ clave: "ant_policia_cumplidos_accion", valor: "otra" }]).policiaCumplidos, undefined);
+});

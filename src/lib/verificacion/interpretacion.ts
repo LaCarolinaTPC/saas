@@ -16,6 +16,19 @@ const o = (v: unknown): Obj | null => (v && typeof v === "object" && !Array.isAr
 const lista = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const txt = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : typeof v === "number" ? String(v) : null);
 const siNo = (v: unknown): string => (v === true ? "Sí" : v === false ? "No" : "Sin dato");
+/**
+ * Policía: «actualmente no es requerido por autoridad judicial alguna» (10-dic-2026). Es el
+ * certificado de quien tuvo antecedentes y ya los cumplió: Croma lo marca has_records = true, pero
+ * no tiene asuntos pendientes. A quien nunca tuvo, el certificado le dice «no tiene asuntos
+ * pendientes con las autoridades judiciales». Pura.
+ */
+export function policiaAntecedentesCumplidos(resultado: unknown): boolean {
+  const r = o(resultado);
+  if (!r || r.has_records !== true) return false;
+  const t = `${txt(r.status) ?? ""} ${txt(r.message) ?? ""}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return /no es requerido por autoridad/.test(t);
+}
+
 const pesos = (v: unknown) => (typeof v === "number" ? `$${Math.round(v).toLocaleString("es-CO")}` : "Sin dato");
 
 export function interpretarConsulta(fuente: string, resultado: unknown): DatoInterpretado[] {
@@ -27,7 +40,12 @@ export function interpretarConsulta(fuente: string, resultado: unknown): DatoInt
   switch (fuente) {
     case "policia":
       add("Nombre en el certificado", txt(r.full_name));
-      add("¿Asuntos pendientes con autoridades judiciales?", siNo(r.has_records), r.has_records === true);
+      if (policiaAntecedentesCumplidos(r)) {
+        add("¿Asuntos pendientes con autoridades judiciales?", "No");
+        add("¿Registra antecedentes?", "Sí, ya cumplidos: el certificado dice «actualmente no es requerido»", true);
+      } else {
+        add("¿Asuntos pendientes con autoridades judiciales?", siNo(r.has_records), r.has_records === true);
+      }
       add("Veredicto", txt(r.status));
       add("Consultado por la fuente", txt(r.checked_at));
       break;

@@ -123,3 +123,83 @@ test("costos: etiquetas y pesos", () => {
   assert.equal(pesosDetalle(1234.6), "$1.235");
   assert.equal(pesosDetalle(null), "—");
 });
+
+test("costos: cada gasto con la TRM de su día; Croma en pesos tal cual", () => {
+  const d = calcularDetalleCostos({
+    rango: { desde: "2026-11-01", hasta: "2026-11-24" },
+    consumos: [
+      consumo({ concepto: "asistente", costo_usd: 1, created_at: "2026-11-20T15:00:00Z" }),
+      consumo({ concepto: "asistente", costo_usd: 1, created_at: "2026-11-21T15:00:00Z" }),
+    ],
+    consultas: [{ proveedor: "croma", fuente: "runt", estado: "ok", consultado_por: "Agente IA", created_at: "2026-11-21T15:00:00Z" }],
+    cromaCostoCop: 400,
+    trm: 9999, // la de hoy: no se usa si la tabla tiene el día
+    trmDias: [
+      { desde: "2026-11-20", valor: 4000 },
+      { desde: "2026-11-21", valor: 3500 },
+    ],
+    aspirantes: 0,
+    contratados: 0,
+  });
+  assert.ok(Math.abs(d.ia.cop - 7500) < 1e-6);
+  assert.equal(d.croma.cop, 400);
+  assert.ok(Math.abs(d.total.cop - 7900) < 1e-6);
+  assert.ok(Math.abs(d.croma.usd - 400 / 3500) < 1e-9);
+  assert.deepEqual(d.trmRango, { min: 3500, max: 4000 });
+  assert.deepEqual(
+    d.porDia.map((x) => [x.fecha, Math.round(x.iaCop), x.cromaCop]),
+    [
+      ["2026-11-20", 4000, 0],
+      ["2026-11-21", 3500, 400],
+    ]
+  );
+});
+
+test("costos: Croma con el valor del plan en dólares, cada consulta con la TRM de su día", () => {
+  // Plan de US$ 20 con 20.000 créditos = 2.000 consultas: US$ 0,01 cada una.
+  const d = calcularDetalleCostos({
+    rango: { desde: "2026-11-01", hasta: "2026-11-24" },
+    consumos: [],
+    consultas: [
+      { proveedor: "croma", fuente: "runt", estado: "ok", consultado_por: "Agente IA", created_at: "2026-11-20T15:00:00Z" },
+      { proveedor: "croma", fuente: "simit", estado: "ok", consultado_por: "Agente IA", created_at: "2026-11-21T15:00:00Z" },
+    ],
+    cromaCostoCop: 999, // el escrito a mano no se usa si se conoce el del plan
+    cromaCostoUsd: 0.01,
+    trm: 9999,
+    trmDias: [
+      { desde: "2026-11-20", valor: 4000 },
+      { desde: "2026-11-21", valor: 3500 },
+    ],
+    aspirantes: 0,
+    contratados: 0,
+  });
+  assert.ok(Math.abs(d.croma.cop - 75) < 1e-6);
+  assert.ok(Math.abs(d.croma.usd - 0.02) < 1e-9);
+  assert.equal(d.cromaCostoUsd, 0.01);
+  assert.ok(Math.abs(d.cromaCostoCop - 37.5) < 1e-6);
+  assert.equal(d.croma.sinValor, false);
+});
+
+test("costos: pruebas y novedades de Operativo van aparte, fuera del total y del costo por aspirante", () => {
+  const d = calcularDetalleCostos({
+    rango: { desde: "2026-12-01", hasta: "2026-12-10" },
+    consumos: [
+      consumo({ concepto: "asistente", costo_usd: 1, created_at: "2026-12-05T15:00:00Z" }),
+      consumo({ concepto: "prueba", costo_usd: 2, created_at: "2026-12-05T15:00:00Z" }),
+      consumo({ concepto: "novedades", costo_usd: 0.5, created_at: "2026-12-06T15:00:00Z" }),
+    ],
+    consultas: [],
+    cromaCostoCop: 0,
+    trm: 4000,
+    aspirantes: 2,
+    contratados: 0,
+  });
+  assert.equal(d.total.usd, 1);
+  assert.equal(d.total.cop, 4000);
+  assert.equal(d.porAspiranteCop, 2000);
+  assert.deepEqual(d.aparte, { usd: 2.5, cop: 10_000, llamadas: 2 });
+  assert.equal(d.ia.llamadas, 1);
+  assert.deepEqual(d.conceptos.filter((c) => c.grupo === "aparte").map((c) => [c.clave, c.unidades]), [["prueba", 1], ["novedades", 1]]);
+  assert.deepEqual(d.porDia.map((x) => [x.fecha, x.iaCop]), [["2026-12-05", 4000]]);
+});

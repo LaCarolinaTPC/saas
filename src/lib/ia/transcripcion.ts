@@ -10,6 +10,8 @@
 import { getClaveIA } from "./claves";
 import { conGrabacion } from "./grabacion";
 import { medirLlamada } from "@/lib/servicios/registro-llamadas";
+import { costoVoz } from "@/lib/seleccion/consumos";
+import { cargarPreciosIa } from "@/lib/seleccion/precios-ia-servidor";
 
 /** «Voz» en Candidatos › Selección › IA (antes, el ajuste `transcripcion_modelo` de selección). */
 export type ModeloTranscripcion = "gpt4o_mini" | "whisper";
@@ -24,8 +26,8 @@ const MODELOS: Record<ModeloTranscripcion, { openrouter: string; openai: string 
 /** Para el nombre del modelo en consumos (sin el prefijo del proveedor). */
 export const MODELO_TRANSCRIPCION = MODELOS.gpt4o_mini.openai;
 
-/** Precio de referencia cuando el proveedor no devuelve el costo (USD por minuto). */
-const USD_POR_MINUTO: Record<ModeloTranscripcion, number> = { gpt4o_mini: 0.003, whisper: 0.0002 };
+/** Precio de último recurso (USD por minuto), si no se conoce el del modelo en la lista de precios. */
+const USD_POR_MINUTO: Record<ModeloTranscripcion, number> = { gpt4o_mini: 0.003, whisper: 0.006 };
 /** Un audio de WhatsApp (Opus, ~24 kbps) pesa unos 180 KB por minuto. */
 const BYTES_POR_MINUTO = 180_000;
 
@@ -58,7 +60,15 @@ export async function hayTranscripcion(): Promise<boolean> {
   return !!(or || oa);
 }
 
-const estimado = (bytes: number, modelo: ModeloTranscripcion) => (bytes / BYTES_POR_MINUTO) * USD_POR_MINUTO[modelo];
+/**
+ * Costo cuando el proveedor no lo informa (10-dic-2026): con el precio del modelo al día (lista de
+ * OpenRouter), por tokens o por minutos de audio (estimados por el peso); si no se conoce, el de
+ * último recurso.
+ */
+const estimado = (bytes: number, modelo: ModeloTranscripcion, idModelo: string, tokensEntrada = 0, tokensSalida = 0) => {
+  const minutos = bytes / BYTES_POR_MINUTO;
+  return costoVoz(idModelo, { tokensEntrada, tokensSalida, minutos }) ?? minutos * USD_POR_MINUTO[modelo];
+};
 
 async function porOpenRouter(clave: string, datos: Uint8Array, ext: string, modelo: ModeloTranscripcion): Promise<ResultadoTranscripcion> {
   const res = await fetch("https://openrouter.ai/api/v1/audio/transcriptions", {
@@ -78,12 +88,15 @@ async function porOpenRouter(clave: string, datos: Uint8Array, ext: string, mode
   };
   if (!res.ok) return { ok: false, error: `OpenRouter no transcribió (${res.status}): ${(j.error?.message ?? "").slice(0, 200)}` };
   const costo = Number(j.usage?.cost);
+  const tokensEntrada = Number(j.usage?.input_tokens) || 0;
+  const tokensSalida = Number(j.usage?.output_tokens) || 0;
   return {
     ok: true,
     texto: (j.text ?? "").trim(),
-    costoUsd: Number.isFinite(costo) && costo > 0 ? costo : estimado(datos.byteLength, modelo),
-    tokensEntrada: Number(j.usage?.input_tokens) || 0,
-    tokensSalida: Number(j.usage?.output_tokens) || 0,
+    // El costo que cobró OpenRouter; si no lo informa, con su precio del día.
+    costoUsd: Number.isFinite(costo) && costo > 0 ? costo : estimado(datos.byteLength, modelo, MODELOS[modelo].openrouter, tokensEntrada, tokensSalida),
+    tokensEntrada,
+    tokensSalida,
     proveedor: "openrouter",
     modelo: MODELOS[modelo].openrouter,
   };
@@ -105,12 +118,11 @@ async function porOpenAI(clave: string, datos: Uint8Array, ext: string, contentT
   const j = (await res.json()) as { text?: string; usage?: { input_tokens?: number; output_tokens?: number } };
   const tokensEntrada = Number(j.usage?.input_tokens) || 0;
   const tokensSalida = Number(j.usage?.output_tokens) || 0;
-  // gpt-4o-mini-transcribe: USD 1,25 / 5 por millón de tokens de entrada / salida.
-  const porTokens = (tokensEntrada * 1.25 + tokensSalida * 5) / 1_000_000;
   return {
     ok: true,
     texto: (j.text ?? "").trim(),
-    costoUsd: porTokens > 0 ? porTokens : estimado(datos.byteLength, modelo),
+    // Con el precio del día (OpenRouter publica los mismos de OpenAI): por tokens o por minuto.
+    costoUsd: estimado(datos.byteLength, modelo, MODELOS[modelo].openai, tokensEntrada, tokensSalida),
     tokensEntrada,
     tokensSalida,
     proveedor: "openai",
@@ -153,6 +165,8 @@ async function transcribirAudioSinGrabar(
   const contentType = mime.split(";")[0].trim() || `audio/${ext}`;
   const datos = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const errores: string[] = [];
+  // Los precios de la voz al día, por si el proveedor no informa el costo (10-dic-2026).
+  await cargarPreciosIa();
   // Cada intento queda en las estadísticas de proveedores (26-nov-2026).
   const evaluar = (r: ResultadoTranscripcion) => ({ ok: r.ok, error: r.ok ? null : r.error });
   const intentos = [

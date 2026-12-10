@@ -7,7 +7,9 @@
  * Desde el 4-dic-2026, a quien todavía no está citado primero se le pregunta
  * si puede venir (la cita se guarda cuando dice que sí), salvo que la persona
  * marque que ya acordó la fecha con él. Si trabajó antes en la empresa, aquí
- * mismo se aprueba el reingreso (7-dic-2026).
+ * mismo se aprueba el reingreso (7-dic-2026). Si ya lo citaron por otro medio
+ * (llamada, en persona), «Ya está citado» guarda la cita confirmada sin enviarle
+ * nada, para seguir desde la ficha (10-dic-2026).
  */
 import { useEffect, useRef, useState } from "react";
 import { CalendarClock, Loader2, X } from "lucide-react";
@@ -40,6 +42,7 @@ export function CitarDialog({
   const [hora, setHora] = useState("");
   const [por, setPor] = useState<"aspirante" | "empresa">("aspirante");
   const [preguntar, setPreguntar] = useState(false);
+  const [yaCitado, setYaCitado] = useState(false);
   const [vista, setVista] = useState<VistaCitacion | null>(null);
   // N4 (25-nov-2026): el texto se puede ajustar para este aspirante. null = el del catálogo.
   const [propio, setPropio] = useState<string | null>(null);
@@ -119,7 +122,7 @@ export function CitarDialog({
       setEnviando(false);
       return setError("El mensaje debe tener entre 10 y 1.500 caracteres.");
     }
-    const r = await (datos.vigente ? acciones.reprogramar(datos.vigente.id, cuando, por, texto) : acciones.citar(procesoId, cuando, texto, preguntar, Boolean(reingreso) && apruebaReingreso)).catch((e: Error) => ({
+    const r = await (datos.vigente ? acciones.reprogramar(datos.vigente.id, cuando, por, texto) : acciones.citar(procesoId, cuando, yaCitado ? null : texto, yaCitado ? false : preguntar, Boolean(reingreso) && apruebaReingreso, yaCitado)).catch((e: Error) => ({
       ok: false as const,
       error: e.message,
     }));
@@ -209,7 +212,7 @@ export function CitarDialog({
               )}
               {aviso && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{aviso}</p>}
 
-              {datos.puedePreguntar && !datos.vigente && (
+              {!datos.vigente && (
                 <fieldset className="text-sm">
                   <legend className="mb-1 font-medium text-gray-700">¿Ya acordó la fecha con el aspirante?</legend>
                   {datos.preguntada && (
@@ -231,21 +234,23 @@ export function CitarDialog({
                       )}
                     </p>
                   )}
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className={`grid gap-2 ${datos.puedePreguntar ? "sm:grid-cols-3" : "grid-cols-2"}`}>
                     {(
                       [
-                        [true, "Todavía no", "Le pregunta si puede venir. La cita se guarda cuando diga que sí."],
-                        [false, "Sí, ya la acordamos", "Guarda la cita y le envía la citación."],
+                        ...(datos.puedePreguntar ? ([["preguntar", "Todavía no", "Le pregunta si puede venir. La cita se guarda cuando diga que sí."]] as const) : []),
+                        ["citar", "Sí, ya la acordamos", "Guarda la cita y le envía la citación."],
+                        ["registrar", "Ya está citado", "Lo citaron por otro medio (llamada, en persona): guarda la cita sin enviarle nada."],
                       ] as const
                     ).map(([v, t, nota]) => (
                       <button
-                        key={t}
+                        key={v}
                         type="button"
                         onClick={() => {
-                          setPreguntar(v);
-                          cambiar(fecha, hora, por, v);
+                          setYaCitado(v === "registrar");
+                          setPreguntar(v === "preguntar");
+                          cambiar(fecha, hora, por, v === "preguntar");
                         }}
-                        className={`rounded-lg border px-3 py-2 text-left ${preguntar === v ? "border-[#4F46E5] bg-[#EEF2FF] text-[#4338CA]" : "border-[#E2E8F0] text-gray-700"}`}
+                        className={`rounded-lg border px-3 py-2 text-left ${(yaCitado ? "registrar" : preguntar ? "preguntar" : "citar") === v ? "border-[#4F46E5] bg-[#EEF2FF] text-[#4338CA]" : "border-[#E2E8F0] text-gray-700"}`}
                       >
                         <span className="block font-medium">{t}</span>
                         <span className="block text-xs opacity-80">{nota}</span>
@@ -282,6 +287,11 @@ export function CitarDialog({
                 </fieldset>
               )}
 
+              {yaCitado ? (
+                <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-gray-600">
+                  No se le envía ningún mensaje. Queda citado para ese día en la agenda del profesor y el proceso pasa a «Citado».
+                </p>
+              ) : (
               <div>
                 <p className="mb-1 text-sm font-medium text-gray-700">Mensaje para el aspirante</p>
                 {editable ? (
@@ -314,6 +324,7 @@ export function CitarDialog({
                   </p>
                 )}
               </div>
+              )}
             </div>
           ))
         )}
@@ -334,7 +345,9 @@ export function CitarDialog({
             {enviando && <Loader2 className="h-4 w-4 animate-spin" />}
             {reprogramar
               ? "Mover la cita y avisar"
-              : preguntar
+              : yaCitado
+                ? "Guardar como citado"
+                : preguntar
                 ? vista?.canal === "no_sale"
                   ? "Dejar la pregunta como borrador"
                   : "Preguntarle si puede"

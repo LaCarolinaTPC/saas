@@ -53,6 +53,8 @@ const RANGO_UNIDAD: Record<string, [number, number]> = {
   pesos: [0, 1_000_000_000],
   // 24-nov-2026: umbrales de las alertas y cortes de la psicotécnica.
   porcentaje: [0, 100],
+  // 10-dic-2026: el valor del plan de Croma (con decimales, p. ej. 49,99).
+  dolares: [0, 100_000],
 };
 
 /**
@@ -84,6 +86,7 @@ export const OPCIONES_AJUSTE: Record<string, Record<string, string>> = {
   ant_simit_accion: ACCIONES_REQUISITO,
   ant_licencia_accion: ACCIONES_REQUISITO,
   ant_policia_accion: ACCIONES_HALLAZGO,
+  ant_policia_cumplidos_accion: ACCIONES_HALLAZGO,
   ant_procuraduria_accion: ACCIONES_HALLAZGO,
   ant_contraloria_accion: ACCIONES_HALLAZGO,
   ant_rnmc_accion_exceso: ACCIONES_HALLAZGO,
@@ -245,6 +248,8 @@ export function mostrarValor(unidad: string, valor: unknown): string {
       return `$${Number(valor).toLocaleString("es-CO")}`;
     case "porcentaje":
       return `${valor} %`;
+    case "dolares":
+      return `US$ ${Number(valor).toLocaleString("es-CO")}`;
     case "lista":
       return Array.isArray(valor) ? valor.join(", ") || "—" : String(valor);
     default:

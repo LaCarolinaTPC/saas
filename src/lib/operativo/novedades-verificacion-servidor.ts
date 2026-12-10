@@ -13,7 +13,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getClavesIA } from "@/lib/ia/claves";
 import { errorProveedorLegible, fallaDeRed } from "@/lib/ia/errores";
-import { errorAnthropicLegible } from "@/lib/comunicaciones/agente/proveedores";
+import { costoClaude, errorAnthropicLegible } from "@/lib/comunicaciones/agente/proveedores";
+import { cargarPreciosIa } from "@/lib/seleccion/precios-ia-servidor";
 import { medirLlamada } from "@/lib/servicios/registro-llamadas";
 import type { Novedad } from "./novedades-reglas";
 import {
@@ -34,7 +35,13 @@ export interface ResultadoBusqueda {
 
 type Vista = { url: string; titulo: string | null };
 
-async function conOpenRouter(clave: string, consulta: string): Promise<{ texto: string; vistas: Vista[]; modelo: string }> {
+/** Lo que gastó una búsqueda (10-dic-2026): se registra aparte, como «novedades». */
+type Gasto = { tokensEntrada: number; tokensSalida: number; costoUsd: number | null };
+
+/** Una búsqueda web de Claude cuesta US$ 10 por cada mil (precio de Anthropic y de OpenRouter, 10-dic-2026). */
+const USD_BUSQUEDA_WEB = 0.01;
+
+async function conOpenRouter(clave: string, consulta: string): Promise<{ texto: string; vistas: Vista[]; modelo: string; gasto: Gasto }> {
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${clave}`, "Content-Type": "application/json", "X-Title": "Gestivo" },
@@ -58,6 +65,7 @@ async function conOpenRouter(clave: string, consulta: string): Promise<{ texto: 
     model?: string;
     choices?: { message?: { content?: string | null; annotations?: { type?: string; url_citation?: { url?: string; title?: string } }[] } }[];
     error?: { message?: string; code?: string | number };
+    usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
   };
   if (!res.ok) {
     const codigo = j.error?.code;
@@ -67,15 +75,20 @@ async function conOpenRouter(clave: string, consulta: string): Promise<{ texto: 
   const vistas = (m?.annotations ?? [])
     .filter((a) => a.type === "url_citation" && a.url_citation?.url)
     .map((a) => ({ url: a.url_citation!.url!, titulo: a.url_citation?.title ?? null }));
-  return { texto: m?.content ?? "", vistas, modelo: j.model ?? MODELO_OPENROUTER };
+  // El costo que cobró OpenRouter (con la búsqueda web incluida), si lo informa.
+  const costo = Number(j.usage?.cost);
+  const gasto = { tokensEntrada: Number(j.usage?.prompt_tokens) || 0, tokensSalida: Number(j.usage?.completion_tokens) || 0, costoUsd: Number.isFinite(costo) && costo >= 0 && j.usage?.cost != null ? costo : null };
+  return { texto: m?.content ?? "", vistas, modelo: j.model ?? MODELO_OPENROUTER, gasto };
 }
 
-async function conClaude(clave: string, consulta: string): Promise<{ texto: string; vistas: Vista[]; modelo: string }> {
+async function conClaude(clave: string, consulta: string): Promise<{ texto: string; vistas: Vista[]; modelo: string; gasto: Gasto }> {
   const client = new Anthropic({ apiKey: clave, timeout: TIMEOUT_MS, maxRetries: 1 });
   const mensajes: Anthropic.MessageParam[] = [{ role: "user", content: consulta }];
   const vistas: Vista[] = [];
   let texto = "";
   let modelo = MODELO_CLAUDE;
+  const gasto = { tokensEntrada: 0, tokensSalida: 0, costoUsd: 0 };
+  await cargarPreciosIa();
   // «pause_turn»: el servidor cortó un turno largo de búsquedas; se le devuelve tal cual para que siga.
   for (let vuelta = 0; vuelta < 3; vuelta++) {
     const r = await client.messages
@@ -97,6 +110,11 @@ async function conClaude(clave: string, consulta: string): Promise<{ texto: stri
         throw new Error(errorAnthropicLegible(e, MODELO_CLAUDE));
       });
     modelo = r.model;
+    // Cada vuelta con los precios de Claude del día, más las búsquedas web que hizo.
+    const u = r.usage;
+    gasto.tokensEntrada += u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+    gasto.tokensSalida += u.output_tokens;
+    gasto.costoUsd += costoClaude(r.model, u) + (u.server_tool_use?.web_search_requests ?? 0) * USD_BUSQUEDA_WEB;
     for (const b of r.content) {
       // Un error de la búsqueda llega como objeto (no como lista): se ignora.
       if (b.type === "web_search_tool_result" && Array.isArray(b.content)) {
@@ -108,7 +126,7 @@ async function conClaude(clave: string, consulta: string): Promise<{ texto: stri
     if (r.stop_reason !== "pause_turn") break;
     mensajes.push({ role: "assistant", content: r.content });
   }
-  return { texto, vistas, modelo };
+  return { texto, vistas, modelo, gasto: { ...gasto, costoUsd: Math.round(gasto.costoUsd * 1_000_000) / 1_000_000 } };
 }
 
 /** Abre el enlace y dice si la página tiene ese titular. null si no abre, no es HTML o no coincide. */
@@ -140,6 +158,13 @@ export async function buscarNovedadEnWeb(n: Pick<Novedad, "fecha" | "categoria" 
     () => (proveedor === "openrouter" ? conOpenRouter(claves.openrouter!, consulta) : conClaude(claves.anthropic!, consulta)),
     (x) => ({ ok: true, modelo: x.modelo })
   );
+  // Lo que gastó (10-dic-2026): aparte, como «novedades»; no suma al costo de la selección ni al tope.
+  try {
+    const { registrarConsumo } = await import("@/lib/seleccion/consumos-servidor");
+    await registrarConsumo({ concepto: "novedades", proveedor, modelo: r.modelo, tokensEntrada: r.gasto.tokensEntrada, tokensSalida: r.gasto.tokensSalida, costoUsd: r.gasto.costoUsd ?? undefined });
+  } catch {
+    // Sin la migración 20261210180425 no se registra.
+  }
   const leida = leerRespuesta(r.texto);
   if (!leida) throw new Error("La respuesta de la búsqueda no se entendió. Intente de nuevo.");
   const enBusqueda = new Set(r.vistas.map((v) => urlComparable(v.url)));

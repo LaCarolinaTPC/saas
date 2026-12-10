@@ -51,7 +51,7 @@ const TIMEOUT_MS = (ESPERA_SEGUNDOS + MARGEN_SEGUNDOS) * 1000;
  */
 const TIMEOUT_ANTECEDENTES_MS = 110_000;
 
-function configCroma(): { url: string; clave: string } | null {
+export function configCroma(): { url: string; clave: string } | null {
   const clave = process.env.CROMA_API_KEY?.trim();
   if (!clave) return null;
   const url = (process.env.CROMA_API_URL?.trim() || CROMA_URL).replace(/\/$/, "");
@@ -125,8 +125,8 @@ async function llamarCroma(
   const idTrabajo = esTrabajo ? decodeURIComponent(init.ruta.slice("/jobs/".length)) : null;
   const pedido = idTrabajo ? trabajosEnCurso.get(idTrabajo) : undefined;
   const fuente = pedido?.fuente ?? fuenteDeRutaCroma(init.ruta);
-  const registrar = (ok: boolean, status: number | null, error: string | null) => {
-    registrarLlamada({ servicio: "croma", proveedor: "croma", fuente, ok, status, error, duracionMs: Date.now() - (pedido?.inicio ?? inicio) });
+  const registrar = (ok: boolean, status: number | null, error: string | null, creditos: SaldoCroma | null = null) => {
+    registrarLlamada({ servicio: "croma", proveedor: "croma", fuente, ok, status, error, duracionMs: Date.now() - (pedido?.inicio ?? inicio), creditos });
     if (idTrabajo) trabajosEnCurso.delete(idTrabajo);
   };
   let res: Response;
@@ -147,16 +147,18 @@ async function llamarCroma(
     throw e;
   }
   const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  // El saldo de créditos viene en cada respuesta (10-dic-2026); se guarda con la llamada.
+  const creditos = leerEncabezadosCreditos(res.headers, { esTrabajo });
   // Estadísticas (26-nov-2026): una respuesta definitiva se registra; «en curso» espera a que termine.
   const trabajo = (json?.job ?? null) as { id?: string; status?: string } | null;
   const estadoTrabajo = trabajo?.status;
-  if (res.status >= 400) registrar(false, res.status, errorCroma(res.status, json).error ?? null);
+  if (res.status >= 400) registrar(false, res.status, errorCroma(res.status, json).error ?? null, creditos);
   else if (estadoTrabajo === "queued" || estadoTrabajo === "running" || res.status === 202) {
     if (!esTrabajo && trabajo?.id) trabajosEnCurso.set(trabajo.id, { fuente, inicio });
   } else if (esTrabajo && estadoTrabajo && estadoTrabajo !== "completed") {
     const e = (json?.error ?? null) as { message?: string } | null;
-    registrar(false, res.status, e?.message ?? `El trabajo de Croma terminó en «${estadoTrabajo}».`);
-  } else registrar(true, res.status, null);
+    registrar(false, res.status, e?.message ?? `El trabajo de Croma terminó en «${estadoTrabajo}».`, creditos);
+  } else registrar(true, res.status, null, creditos);
   return { status: res.status, json };
 }
 
@@ -335,6 +337,7 @@ export function primerApellido(nombreCompleto: string | null | undefined): strin
 // Comparación de nombres: en ./nombres (pura; también la usan las reglas de antecedentes).
 import { nombresCoinciden } from "./nombres";
 import { registrarLlamada } from "@/lib/servicios/registro-llamadas";
+import { leerEncabezadosCreditos, type SaldoCroma } from "./creditos-croma";
 export { nombresCoinciden };
 
 export interface ResultadoRunt {

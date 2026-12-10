@@ -18,9 +18,13 @@ export interface LlamadaServicio {
   status?: number | null;
   duracionMs: number;
   error?: string | null;
+  /** Croma: el saldo que traía la respuesta (encabezados X-RateLimit-*), 10-dic-2026. */
+  creditos?: { restantes: number; limite: number | null; reinicioAt: string | null } | null;
 }
 
 let sinTabla = false;
+/** Sin la migración 20261210154458 (columnas del saldo de Croma) se registra sin el saldo. */
+let sinColumnasCreditos = false;
 
 function activo(): boolean {
   return typeof window === "undefined" && !sinTabla && Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY) && process.env.SERVICIOS_SIN_REGISTRO !== "1";
@@ -29,18 +33,26 @@ function activo(): boolean {
 async function insertar(l: LlamadaServicio): Promise<void> {
   try {
     const { createAdminClient } = await import("@/lib/supabase/admin");
-    const { error } = await createAdminClient()
-      .from("servicios_llamadas")
-      .insert({
-        servicio: l.servicio,
-        proveedor: l.proveedor,
-        fuente: l.fuente,
-        modelo: l.modelo ?? null,
-        ok: l.ok,
-        status: l.status ?? null,
-        duracion_ms: Math.max(0, Math.round(l.duracionMs)),
-        error: l.error ? String(l.error).slice(0, 500) : null,
-      });
+    const fila = {
+      servicio: l.servicio,
+      proveedor: l.proveedor,
+      fuente: l.fuente,
+      modelo: l.modelo ?? null,
+      ok: l.ok,
+      status: l.status ?? null,
+      duracion_ms: Math.max(0, Math.round(l.duracionMs)),
+      error: l.error ? String(l.error).slice(0, 500) : null,
+    };
+    const creditos = sinColumnasCreditos ? null : (l.creditos ?? null);
+    const tabla = createAdminClient().from("servicios_llamadas");
+    let { error } = await tabla.insert(
+      creditos ? { ...fila, creditos_restantes: creditos.restantes, creditos_limite: creditos.limite, creditos_reinicio: creditos.reinicioAt } : fila
+    );
+    // Falta la columna del saldo (PGRST204 / 42703): la llamada se registra igual, sin él.
+    if (creditos && error && (error.code === "PGRST204" || error.code === "42703")) {
+      sinColumnasCreditos = true;
+      ({ error } = await tabla.insert(fila));
+    }
     // Sin la migración 20261126191610 no se vuelve a intentar en este proceso.
     if (error && (error.code === "PGRST205" || error.code === "42P01")) sinTabla = true;
   } catch {

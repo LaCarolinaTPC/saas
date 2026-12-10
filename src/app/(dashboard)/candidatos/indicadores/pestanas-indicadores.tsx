@@ -5,11 +5,13 @@ import Link from "next/link";
  * WhatsApp (esta estuvo en Comunicaciones hasta el 21-nov-2026). Cada una lee
  * su periodo de la URL; al cambiar se conserva `dias`, `desde` y `hasta`.
  */
-export function PestanasIndicadores({ actual, periodo }: { actual: "seleccion" | "whatsapp" | "proveedores" | "examenes"; periodo?: URLSearchParams }) {
+export function PestanasIndicadores({ actual, periodo }: { actual: "seleccion" | "costo" | "whatsapp" | "proveedores" | "examenes"; periodo?: URLSearchParams }) {
   const q = periodo?.toString();
   const con = (ruta: string) => (q ? `${ruta}?${q}` : ruta);
   const pestanas = [
     { id: "seleccion", nombre: "Selección", href: con("/candidatos/indicadores") },
+    // 10-dic-2026: el costo en su propia pestaña, para encontrarlo sin bajar por todo.
+    { id: "costo", nombre: "Costo", href: con("/candidatos/indicadores/costo") },
     { id: "whatsapp", nombre: "Atención del WhatsApp", href: con("/candidatos/indicadores/whatsapp") },
     { id: "examenes", nombre: "Exámenes médicos", href: "/candidatos/indicadores/examenes" },
     { id: "proveedores", nombre: "Proveedores", href: con("/candidatos/indicadores/proveedores") },

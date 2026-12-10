@@ -7,6 +7,8 @@ import { leerTodo, type Consulta } from "@/lib/comunicaciones/leer-todo";
 import { inicioDiaBogota, sumarDias, type Rango } from "@/lib/comunicaciones/indicadores";
 import { calcularDetalleCostos, type ConsultaCosto, type ConsumoCosto, type DetalleCostos } from "./costos";
 import { leerAjustes, valorAjuste } from "./servidor";
+import { leerTrmDias } from "./trm-servidor";
+import { leerValoresCroma } from "@/lib/verificacion/creditos-croma-servidor";
 
 export interface CostosLeidos {
   detalle: DetalleCostos;
@@ -24,7 +26,7 @@ export async function leerCostosSeleccion(rango: Rango): Promise<CostosLeidos> {
   const q = (tabla: string) => (sel: string, conteo: boolean): Consulta =>
     db.from(tabla).select(sel, conteo ? { count: "exact", head: true } : undefined).gte("created_at", inicio).lt("created_at", fin);
 
-  const [consumos, consultas, ajustes, aspirantes, contratadosEv] = await Promise.all([
+  const [consumos, consultas, ajustes, aspirantes, contratadosEv, trmDias, cromaUsd] = await Promise.all([
     leerTodo<ConsumoCosto>(
       "seleccion_consumos",
       ["concepto", "proveedor", "modelo", "tokens_entrada", "tokens_salida", "costo_usd", "proceso_id", "conversacion_id", "created_at"],
@@ -55,6 +57,10 @@ export async function leerCostosSeleccion(rango: Rango): Promise<CostosLeidos> {
       .gte("created_at", inicio)
       .lt("created_at", fin)
       .limit(5000),
+    // La TRM de cada día del periodo (10-dic-2026).
+    leerTrmDias(inicio),
+    // Lo que vale una consulta a Croma, del plan (10-dic-2026).
+    leerValoresCroma(),
   ]);
 
   const contratados = new Set(
@@ -68,7 +74,9 @@ export async function leerCostosSeleccion(rango: Rango): Promise<CostosLeidos> {
     consumos,
     consultas,
     cromaCostoCop: Number(valorAjuste<unknown>(ajustes, "croma_costo_consulta", 0)) || 0,
+    cromaValores: cromaUsd,
     trm: Number(valorAjuste<unknown>(ajustes, "trm", 3270)) || 3270,
+    trmDias,
     aspirantes: aspirantes.count ?? 0,
     contratados,
   });

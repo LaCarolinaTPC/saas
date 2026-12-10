@@ -26,9 +26,10 @@ import {
   vincularCandidatoVacante,
 } from "@/lib/contratacion/servidor";
 import {
-  avisarCierrePorAntecedentes, evaluarAntecedentesProceso, leerAjustes, marcarListoParaCitar, marcarRevisionAntecedentes, motivoIdentidad, reevaluarPreseleccion, valorAjuste,
+  avisarCierrePorAntecedentes, evaluarAntecedentesProceso, leerAjustes, marcarListoParaCitar, marcarRevisionAntecedentes, motivoIdentidad, reevaluarPreseleccion, reglasAntecedentes, valorAjuste,
   type EvaluacionProceso,
 } from "@/lib/seleccion/servidor";
+import type { ReglasAntecedentes } from "@/lib/seleccion/antecedentes";
 import { consultarAntecedentesProceso, consultarSimitProceso, revalidarRnmcSinNombre, type ResultadoConsultaSimit } from "@/lib/verificacion/servidor";
 import { revisarFuenteManual, type DatosRevisionManual, type FuenteRevision } from "./revision-manual";
 import type { LecturaCertificado } from "@/lib/verificacion/lectura-certificado";
@@ -975,18 +976,29 @@ export async function datosFichaProceso(p: { id: string; cedula: string | null; 
   vinculo: VinculoEmpresa | null;
   /** La cédula es de esa persona: con eso vale un RNMC limpio sin el nombre (7-dic-2026). */
   identidadConfirmada: boolean;
+  /**
+   * Las reglas de antecedentes y si Gestión Humana ya dio el visto bueno (10-dic-2026): la ficha
+   * no ofrece «Revisar a mano» un hallazgo que las reglas dejan pasar o que ya se aprobó.
+   */
+  reglas: ReglasAntecedentes | null;
+  avalAntecedentes: boolean;
 }> {
   const perms = await getCurrentPermissions();
   if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver candidatos.");
-  const [eventos, anteriores, consultas, documentos, vinculo, identidadConfirmada] = await Promise.all([
+  const [eventos, anteriores, consultas, documentos, vinculo, identidadConfirmada, reglas, decision] = await Promise.all([
     listarEventosProceso(p.id).catch(() => null),
     postulacionesAnteriores({ procesoId: p.id, cedula: p.cedula, telefono: p.celular }).catch(() => null),
     listarConsultasExternas(p.id).catch(() => null),
     listarDocumentosProceso(p.id).catch(() => null),
     vinculoEmpresaProceso(p.id).catch(() => null),
     motivoIdentidad(p.id).then((m) => m !== null, () => false),
+    reglasAntecedentes().catch(() => null),
+    Promise.resolve(createAdminClient().from("procesos_contratacion").select("antecedentes_decision").eq("id", p.id).maybeSingle()).then(
+      (r) => r.data?.antecedentes_decision === "aprobado",
+      () => false
+    ),
   ]);
-  return { eventos, anteriores, consultas, documentos, vinculo, identidadConfirmada };
+  return { eventos, anteriores, consultas, documentos, vinculo, identidadConfirmada, reglas, avalAntecedentes: decision };
 }
 
 /** «Reintentar en Croma» una fuente revisada a mano (27-nov-2026). Gasta una consulta. */

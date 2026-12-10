@@ -156,12 +156,13 @@ export async function vistaCitacionPrueba(
   return vistaCitacion(procesoId, cuando, reprogramar ? claveReprogramacion(por) : "citacion");
 }
 
-export async function citarPrueba(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar = false, aprobarReingreso = false): Promise<ResultadoAgenda> {
+export async function citarPrueba(procesoId: string, cuando: { fecha: string; hora: string }, textoPropio?: string | null, preguntar = false, aprobarReingreso = false, yaCitado = false): Promise<ResultadoAgenda> {
   try {
     const actor = await exigirPrueba();
     await exigirProcesoDePrueba(procesoId);
     const propio = typeof textoPropio === "string" ? textoPropio : null;
     if (aprobarReingreso === true) await aprobarReingresoAlCitar(procesoId, actor);
+    if (yaCitado === true) return await citarProceso(procesoId, cuando, actor, { yaCitado: true });
     if (preguntar) return await proponerCita(procesoId, cuando, actor, { automatica: false, textoPropio: propio });
     return await citarProceso(procesoId, cuando, actor, { textoPropio: propio });
   } catch (e) {

@@ -47,6 +47,7 @@ export const TABLA_ANTECEDENTES: FuenteReglas[] = [
     casos: [
       { etiqueta: "No tiene asuntos pendientes", fijo: "pasa" },
       { clave: "ant_policia_accion", etiqueta: "Tiene asuntos pendientes con las autoridades judiciales" },
+      { clave: "ant_policia_cumplidos_accion", etiqueta: "Registra antecedentes ya cumplidos (el certificado dice «actualmente no es requerido por autoridad judicial alguna»)", ayuda: "Es el certificado de quien tuvo antecedentes y ya los cumplió; no tiene asuntos pendientes. Con «Pasa solo», esa frase tampoco cuenta como palabra de la lista de abajo (las demás palabras sí)." },
       { clave: "ant_policia_palabras_revision", etiqueta: "Palabras que siempre van a revisión manual", ayuda: "Una por línea o separadas por comas. Si alguna aparece en el veredicto o en el detalle que devuelve la fuente, el caso va a revisión manual aunque la regla de arriba diga «Pasa solo» (y aunque la fuente no lo marque como hallazgo). Es una lista amplia para ir afinándola: quite las que manden casos de más y agregue las que vea en los certificados. Por ejemplo, el certificado «actualmente no es requerido por autoridad judicial alguna» es de quien tuvo antecedentes y ya los cumplió." },
       { clave: "ant_policia_sin_respuesta", etiqueta: "La consulta no responde", ayuda: "Croma falló o la fuente está caída. «Revisión manual» aplica cuando la consulta falla; mientras está en curso, espera." },
     ],

@@ -30,6 +30,8 @@ import {
 import { gastoDelMes, type GastoDelMes } from "./consumos-servidor";
 import { guardadoCompartido } from "@/lib/cache-compartido";
 import { leerAjustes, valorAjuste } from "./servidor";
+import { leerTrmDias } from "./trm-servidor";
+import { leerValoresCroma } from "@/lib/verificacion/creditos-croma-servidor";
 
 const VIGENCIA_MS = 5 * 60_000;
 const guardado = new Map<string, { hasta: number; datos: Promise<IndicadoresSeleccion> }>();
@@ -50,7 +52,7 @@ async function leer(rango: Rango): Promise<IndicadoresSeleccion> {
   const q = (tabla: string) => (sel: string, conteo: boolean): Consulta =>
     db.from(tabla).select(sel, conteo ? { count: "exact", head: true } : undefined);
 
-  const [procesos, eventos, citasCrudas, verificaciones, consumos, ajustes] = await Promise.all([
+  const [procesos, eventos, citasCrudas, verificaciones, consumos, ajustes, trmDias, cromaUsd] = await Promise.all([
     leerTodo<ProcesoInd>(
       "procesos_contratacion",
       ["id", "created_at", "estado", "medio_postulacion", "origen", "causa_no_contrato", "hoja_vida_recibida_at"],
@@ -78,7 +80,7 @@ async function leer(rango: Rango): Promise<IndicadoresSeleccion> {
     ),
     leerTodo<VerificacionInd>(
       "verificaciones_externas",
-      ["proveedor", "consultado_por", "estado"],
+      ["proveedor", "consultado_por", "estado", "created_at"],
       [],
       (sel, c) => q("verificaciones_externas")(sel, c).gte("created_at", inicio).lt("created_at", fin),
       ["created_at", "id"],
@@ -86,13 +88,17 @@ async function leer(rango: Rango): Promise<IndicadoresSeleccion> {
     ),
     leerTodo<ConsumoInd>(
       "seleccion_consumos",
-      ["concepto", "costo_usd"],
+      ["concepto", "costo_usd", "created_at"],
       [],
       (sel, c) => q("seleccion_consumos")(sel, c).gte("created_at", inicio).lt("created_at", fin),
       ["created_at", "id"],
       faltantes
     ),
     leerAjustes().catch(() => []),
+    // La TRM de cada día del periodo (10-dic-2026).
+    leerTrmDias(inicio),
+    // Lo que vale una consulta a Croma, del plan (10-dic-2026).
+    leerValoresCroma(),
   ]);
 
   // Contratados en el periodo (cualquiera que sea su fecha de creación) y cuándo empezaron.
@@ -142,7 +148,9 @@ async function leer(rango: Rango): Promise<IndicadoresSeleccion> {
     consumos,
     contrataciones,
     cromaCostoCop: Number(valorAjuste<unknown>(ajustes, "croma_costo_consulta", 0)) || 0,
+    cromaValores: cromaUsd,
     trm: Number(valorAjuste<unknown>(ajustes, "trm", 3270)) || 3270,
+    trmDias,
     faltantes: [...new Set(faltantes)],
   });
 }
