@@ -57,6 +57,11 @@ export function ModalContratar({
   const [ocupado, setOcupado] = useState(false);
   const [fecha, setFecha] = useState(() => fechaInicial || hoyBogota());
   const [justificacion, setJustificacion] = useState("");
+  // 11-dic-2026: sin fecha en el formulario, la de ingreso en GEMA si ya entró (si no, hoy).
+  const deGema = datos?.fechaContrato?.origen === "gema" ? datos.fechaContrato.fecha : null;
+  useEffect(() => {
+    if (!fechaInicial && deGema) setFecha(deGema);
+  }, [fechaInicial, deGema]);
 
   useEffect(() => {
     let vivo = true;

@@ -70,6 +70,11 @@
     "soloAdmin": false
   },
   {
+    "href": "/candidatos/indicadores/costo",
+    "titulo": "Costo de la selección",
+    "soloAdmin": false
+  },
+  {
     "href": "/candidatos/indicadores/examenes",
     "titulo": "Exámenes médicos de ingreso",
     "soloAdmin": false

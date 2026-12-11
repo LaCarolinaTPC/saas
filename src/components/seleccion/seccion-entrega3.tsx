@@ -613,6 +613,13 @@ export function SeccionContratacion({
   });
   // 1-dic-2026 (GH): la fecha de contratación puede no ser hoy; por defecto, hoy.
   const [fechaContrato, setFechaContrato] = useState(() => hoyBogota());
+  // 11-dic-2026 (caso Aldair Dorado): arranca con la que ya tiene el proceso o la de ingreso en
+  // GEMA; antes era siempre hoy y pisaba la fecha guardada. Si la persona la cambia, manda la suya.
+  const fechaTocada = useRef(false);
+  const sugerida = datos?.fechaContrato ?? null;
+  useEffect(() => {
+    if (sugerida?.fecha && !fechaTocada.current) setFechaContrato(sugerida.fecha);
+  }, [sugerida?.fecha]);
   const contratar = (justificacion?: string) => {
     contratando.current = true;
     return contratarFicha(procesoId, justificacion, fechaContrato).then((r) => {
@@ -656,9 +663,16 @@ export function SeccionContratacion({
             value={fechaContrato}
             min={enDiasDesdeHoy(-FECHA_CONTRATO_DIAS_ATRAS)}
             max={enDiasDesdeHoy(FECHA_CONTRATO_DIAS_ADELANTE)}
-            onChange={(e) => setFechaContrato(e.target.value)}
+            onChange={(e) => {
+              fechaTocada.current = true;
+              setFechaContrato(e.target.value);
+            }}
           />
-          {fechaContrato !== hoyBogota() && <span className="text-xs text-gray-500">(no es hoy)</span>}
+          {sugerida && fechaContrato === sugerida.fecha ? (
+            <span className="text-xs text-gray-500">{sugerida.origen === "gema" ? "(la de ingreso en GEMA)" : "(la que ya tenía el proceso)"}</span>
+          ) : (
+            fechaContrato !== hoyBogota() && <span className="text-xs text-gray-500">(no es hoy)</span>
+          )}
         </label>
       )}
       <div className="mt-3 flex flex-wrap gap-2">

@@ -2,11 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, IdCard, Mail, Phone } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
-import { getCandidate } from "@/lib/actions";
+import { getActiveVacancies, getCandidate } from "@/lib/actions";
 import { formatDateBogota, timeAgoBogota } from "@/lib/utils";
 import { EditarCandidato } from "./editar-candidato";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
 import { etapaDePostulacion as etapaDe, type ProcesoContratacion } from "@/lib/contratacion/constants";
 import { ProcesoDelCandidato } from "@/components/seleccion/proceso-del-candidato";
 import { colores } from "@/lib/tema-color";
@@ -46,9 +45,10 @@ export default async function CandidateProfilePage({
 
   // Proceso de selección de este candidato (el más reciente): estado, lo que
   // respondió Croma, citas, lo que registró el profesor, documentos e historial.
-  const [{ data: procesos }, perms] = await Promise.all([
+  const [{ data: procesos }, vacantes] = await Promise.all([
     createAdminClient().from("procesos_contratacion").select("*, vacancies(title)").eq("candidate_id", id).order("created_at", { ascending: false }).limit(10),
-    getCurrentPermissions(),
+    // Para la ficha editable (el mismo formulario del lápiz de la lista).
+    getActiveVacancies().catch(() => []),
   ]);
   const proceso = ((procesos ?? [])[0] as ProcesoContratacion | undefined) ?? null;
 
@@ -64,7 +64,7 @@ export default async function CandidateProfilePage({
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
-      <div className="mx-auto max-w-[1100px] px-4 py-6 sm:px-6">
+      <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6">
         <Link
           href="/candidatos"
           className="mb-6 inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-700"
@@ -112,7 +112,11 @@ export default async function CandidateProfilePage({
         <Separator className="mb-6" />
 
         {proceso ? (
-          <ProcesoDelCandidato proceso={proceso} otros={(procesos ?? []).length - 1} puedeEditar={puedeEditarEn(perms, "candidatos")} />
+          <ProcesoDelCandidato
+            proceso={proceso}
+            otros={(procesos ?? []).length - 1}
+            vacantes={((vacantes ?? []) as { id: string; title: string }[]).map((v) => ({ id: v.id, title: v.title }))}
+          />
         ) : (
           <p className="rounded-lg border border-[#F1F5F9] bg-white p-5 text-sm text-gray-500">
             Este candidato no tiene proceso de contratación.

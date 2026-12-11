@@ -263,8 +263,8 @@ export function validarPago(estado: string, fechaPago: string, referencia: strin
   if (estado !== "aprobado") return "Solo se marcan como pagados los hitos aprobados.";
   if (!FECHA_RE.test(fechaPago)) return "Indique la fecha de pago.";
   if (fechaPago > hoy) return "La fecha de pago no puede ser futura.";
-  const ref = referencia.trim();
-  if (!ref) return "Indique la referencia del pago (concepto de nómina, comprobante o planilla).";
+  // 11-dic-2026 (GH): la referencia es opcional; en blanco se guarda vacía (la base pide que no sea nula).
+  const ref = (referencia ?? "").trim();
   if (ref.length > 120) return "La referencia no puede pasar de 120 caracteres.";
   return null;
 }

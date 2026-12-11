@@ -40,7 +40,7 @@ export async function descargarPdfHitos(hitos: HitoFila[], filtros: FiltrosHitos
     const e = estadoHito(h.estado);
     const detalle = [
       h.aprobado_at ? `${h.estado === "rechazado" ? "Rechazó" : "Aprobó"} ${h.aprobado_por_email ?? ""} · ${formatDateBogota(h.aprobado_at)}` : null,
-      h.fecha_pago ? `Pagado ${formatDateBogota(h.fecha_pago)} · ${h.referencia_pago ?? ""}` : null,
+      h.fecha_pago ? `Pagado ${formatDateBogota(h.fecha_pago)}${h.referencia_pago?.trim() ? ` · ${h.referencia_pago}` : ""}` : null,
       !h.aprobado_at && !h.fecha_pago ? h.motivo : null,
     ].filter(Boolean).join("\n");
     return [

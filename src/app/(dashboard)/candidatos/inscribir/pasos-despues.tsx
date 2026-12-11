@@ -695,7 +695,8 @@ export function PasoContratacion({
   alCambiar,
 }: Props & { irA: (paso: PasoInscripcion) => void; alCambiar: () => void }) {
   const d = vista.despues;
-  const [fecha, setFecha] = useState(hoyBogota());
+  // 11-dic-2026: la que ya tiene el proceso, si tiene (antes siempre hoy).
+  const [fecha, setFecha] = useState(() => d?.fechaContrato || hoyBogota());
   // Las secciones de la ficha se vuelven a leer cuando cambia algo en otra de ellas.
   const [version, setVersion] = useState(0);
   const cambio = useCallback(() => {

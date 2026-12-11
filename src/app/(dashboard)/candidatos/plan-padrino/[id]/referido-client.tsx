@@ -203,7 +203,7 @@ export function ReferidoClient({ datos, alertas = [], puedeRegistrar, puedeAprob
                         <span className="ml-1 text-xs font-medium text-gray-500">· {BENEFICIARIO_LABEL[h.beneficiario]}{h.nombre_beneficiario ? ` (${h.nombre_beneficiario})` : ""}</span>
                         <span className="block text-xs text-gray-400">Se causa el {formatDateBogota(h.fecha_causacion)}</span>
                         {h.motivo && <span className="block text-xs text-gray-500">{h.motivo}</span>}
-                        {h.fecha_pago && <span className="block text-xs text-emerald-700">Pagado {formatDateBogota(h.fecha_pago)} · {h.referencia_pago}</span>}
+                        {h.fecha_pago && <span className="block text-xs text-emerald-700">Pagado {formatDateBogota(h.fecha_pago)}{h.referencia_pago?.trim() ? ` · ${h.referencia_pago}` : ""}</span>}
                       </span>
                       <span className="shrink-0 text-right">
                         <span className="block font-medium tabular-nums text-gray-900">{COP.format(h.valor)}</span>

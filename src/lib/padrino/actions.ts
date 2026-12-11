@@ -533,7 +533,7 @@ export async function marcarPagados(input: { ids: string[]; fechaPago: string; r
     const ahora = new Date().toISOString();
     const { data: upd, error: e } = await admin
       .from("padrino_hitos")
-      .update({ estado: "pagado", fecha_pago: input.fechaPago, referencia_pago: input.referencia.trim(), pagado_por_email: perms.userEmail, pagado_at: ahora, updated_at: ahora })
+      .update({ estado: "pagado", fecha_pago: input.fechaPago, referencia_pago: (input.referencia ?? "").trim(), pagado_por_email: perms.userEmail, pagado_at: ahora, updated_at: ahora })
       .in("id", hitos.map((h) => h.id as string))
       .eq("estado", "aprobado")
       .select("id");
@@ -542,7 +542,7 @@ export async function marcarPagados(input: { ids: string[]; fechaPago: string; r
     const pagados = idsPagados.size;
     for (const h of hitos) {
       if (!idsPagados.has(h.id as string)) continue;
-      await bitacoraHito(h.referido_id as string, h.id as string, "hito_pagado", { numero: h.numero, beneficiario: h.beneficiario ?? "padrino", valor: h.valor, fecha_pago: input.fechaPago, referencia: input.referencia.trim() }, perms);
+      await bitacoraHito(h.referido_id as string, h.id as string, "hito_pagado", { numero: h.numero, beneficiario: h.beneficiario ?? "padrino", valor: h.valor, fecha_pago: input.fechaPago, referencia: (input.referencia ?? "").trim() || null }, perms);
     }
     for (const refId of new Set(hitos.filter((h) => idsPagados.has(h.id as string)).map((h) => h.referido_id as string))) {
       await actualizarEstadoReferido(refId, perms);

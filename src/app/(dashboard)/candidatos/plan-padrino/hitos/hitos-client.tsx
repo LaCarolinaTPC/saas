@@ -240,7 +240,7 @@ export function HitosClient({
                     <td className="min-w-[220px] max-w-[520px] px-4 py-3 text-xs text-gray-500">
                       {h.motivo && <span className={vencido ? "text-amber-700" : ""}>{h.motivo}</span>}
                       {h.aprobado_at && <span className="block">{h.estado === "rechazado" ? "Rechazó" : "Aprobó"} {h.aprobado_por_email} · {formatDateBogota(h.aprobado_at)}{h.observacion_aprobacion ? ` · ${h.observacion_aprobacion}` : ""}</span>}
-                      {h.fecha_pago && <span className="block text-emerald-700">Pagado {formatDateBogota(h.fecha_pago)} · {h.referencia_pago}</span>}
+                      {h.fecha_pago && <span className="block text-emerald-700">Pagado {formatDateBogota(h.fecha_pago)}{h.referencia_pago?.trim() ? ` · ${h.referencia_pago}` : ""}</span>}
                     </td>
                     {puedeAprobar && filtros.vista === "por_aprobar" && (
                       <td className="px-4 py-3 text-right">
@@ -370,7 +370,7 @@ function PagoDialog({ hitos, hoy, onClose, onListo }: { hitos: HitoFila[]; hoy: 
           <input type="date" value={fecha} max={hoy} onChange={(e) => setFecha(e.target.value)} className={`${inputCls} mt-1 block w-full`} />
         </label>
         <label className="block text-xs font-medium text-gray-600">
-          Referencia (concepto de nómina, comprobante o planilla)
+          Referencia (opcional: concepto de nómina, comprobante o planilla)
           <input value={referencia} onChange={(e) => setReferencia(e.target.value)} maxLength={120} className={`${inputCls} mt-1 block w-full`} />
         </label>
       </div>
@@ -378,7 +378,7 @@ function PagoDialog({ hitos, hoy, onClose, onListo }: { hitos: HitoFila[]; hoy: 
       <div className="mt-4 flex justify-end gap-2">
         <Button variant="outline" onClick={onClose}>Cancelar</Button>
         <Button
-          disabled={pendiente || !referencia.trim() || !fecha}
+          disabled={pendiente || !fecha}
           onClick={() =>
             start(async () => {
               const r = await marcarPagados({ ids: hitos.map((h) => h.id), fechaPago: fecha, referencia });

@@ -15,6 +15,7 @@ import {
   agregarReferencia, anularAdjuntoSeleccion, carpetaDeProceso, marcarItemCarpeta, validarReferencia, type CarpetaVista,
 } from "@/lib/seleccion/carpeta-servidor";
 import { aprobarContratacion, condicionesDeProceso, type CondicionesProceso } from "@/lib/seleccion/contratacion-servidor";
+import { fechaContratoSugerida } from "@/lib/seleccion/contratado-en-gema-servidor";
 import { gastoDelMes, type GastoDelMes } from "@/lib/seleccion/consumos-servidor";
 import { marcarTipoContacto, tipoDeContacto, type TipoContacto } from "@/lib/seleccion/laboratorio-servidor";
 import { avisosPendientes, citasDeExamenes, confirmarAviso, descartarAviso, type CitaExamen } from "@/lib/seleccion/laboratorio-lectura";
@@ -57,16 +58,24 @@ export interface DatosEntrega3 {
   carpeta: CarpetaVista | null;
   condiciones: CondicionesProceso;
   puede: { editar: boolean; aprobar: boolean; excepcion: boolean };
+  /** Con la que arranca «Contratar»: la del proceso o la de ingreso en GEMA (null: hoy). */
+  fechaContrato: { fecha: string; origen: "proceso" | "gema" } | null;
 }
 
 /** Lo que muestra la ficha de la entrega 3. */
 export async function datosEntrega3(procesoId: string): Promise<DatosEntrega3> {
   const perms = await exigirLectura();
-  const [examenes, carpeta, condiciones] = await Promise.all([examenesDeProceso(procesoId), carpetaDeProceso(procesoId), condicionesDeProceso(procesoId)]);
+  const [examenes, carpeta, condiciones, fechaContrato] = await Promise.all([
+    examenesDeProceso(procesoId),
+    carpetaDeProceso(procesoId),
+    condicionesDeProceso(procesoId),
+    fechaContratoSugerida(procesoId).catch(() => null),
+  ]);
   return {
     examenes,
     carpeta,
     condiciones,
+    fechaContrato,
     puede: {
       editar: puedeEditarEn(perms, "candidatos"),
       aprobar: tienePermiso(perms, "candidatos.aprobar_contratacion"),

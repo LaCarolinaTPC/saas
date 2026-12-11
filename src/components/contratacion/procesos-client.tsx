@@ -729,10 +729,20 @@ export function ProcesoFormDialog({
   titulo,
   destino,
   estadoAlAbrir,
+  enPagina = false,
+  onDescartar,
 }: {
   proceso: ProcesoContratacion | null;
   vacancies: VacanteOption[];
+  /** Al guardar, contratar o eliminar (y al cerrar la ventana). En la página: recargar. */
   onClose: () => void;
+  /**
+   * 11-dic-2026 (GH): la ficha dentro del perfil del candidato (/candidatos/[id]), que es la
+   * que más usan, sin ventana: no se cierra (ni X ni Esc), «Descartar cambios» vuelve a lo
+   * guardado y avisa antes de salir de la página con cambios sin guardar.
+   */
+  enPagina?: boolean;
+  onDescartar?: () => void;
   inicial?: Partial<ProcesoInput>;
   onCreado?: (id: string) => void;
   titulo?: string;
@@ -795,6 +805,8 @@ export function ProcesoFormDialog({
   const cambiaRecomendado = !!proceso && puedeCorregirRecomendado && (form.recomendado ?? null) !== (proceso.recomendado ?? null);
   // 1-dic-2026 (GH): ya contratado, cambiar la fecha de contratación pide la causa (queda en el historial).
   const cambiaFechaContrato = proceso?.estado === "contratado" && (form.fecha_contrato || "") !== (proceso?.fecha_contrato || "");
+  // 11-dic-2026 (caso Rago): con fecha de contrato pero sin contratar, avisar que la fecha sola no lo contrata.
+  const fechaSinContratar = !!proceso && !!form.fecha_contrato && form.estado !== "contratado" && proceso.estado !== "contratado" && proceso.estado !== "cierre";
   // Ya contratado, la fecha la cambia solo quien tiene el permiso especial.
   const fechaContratoBloqueada = proceso?.estado === "contratado" && !permisos("candidatos.cambiar_fecha_contrato");
   // La fecha de ingreso del conductor o empleado y si viene de GEMA (se pregunta si también se cambia).
@@ -844,7 +856,9 @@ export function ProcesoFormDialog({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
-      if (e.key === "Escape") void pedirCerrar();
+      if (e.key === "Escape") {
+        if (!enPagina) void pedirCerrar();
+      }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         formRef.current?.requestSubmit();
@@ -852,7 +866,18 @@ export function ProcesoFormDialog({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pedirCerrar]);
+  }, [pedirCerrar, enPagina]);
+
+  // En la página no hay ventana que cerrar: salir (otra pantalla, recargar) con cambios avisa.
+  useEffect(() => {
+    if (!enPagina || !cambiado) return;
+    const avisar = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", avisar);
+    return () => window.removeEventListener("beforeunload", avisar);
+  }, [enPagina, cambiado]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -886,18 +911,23 @@ export function ProcesoFormDialog({
   const showDeuda = form.simit === "deuda" || form.simit === "acuerdo_pago";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-2 sm:p-4">
+    <div className={enPagina ? "mb-6" : "fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-2 sm:p-4"}>
       {/* 24-nov-2026: con un proceso, en pantalla ancha, dos columnas que se desplazan por separado
-          (datos a la izquierda, selección a la derecha) y encabezado y botones siempre a la vista. */}
+          (datos a la izquierda, selección a la derecha) y encabezado y botones siempre a la vista.
+          En la página, las columnas crecen con la página y los botones quedan pegados abajo. */}
       <form
         ref={formRef}
         onSubmit={handleSubmit}
-        className={`flex w-full flex-col rounded-xl bg-white shadow-xl ${proceso ? "max-w-[1400px] lg:h-[calc(100vh-2rem)]" : "max-w-2xl"}`}
+        className={
+          enPagina
+            ? "flex w-full flex-col rounded-xl border border-[#E2E8F0] bg-white"
+            : `flex w-full flex-col rounded-xl bg-white shadow-xl ${proceso ? "max-w-[1400px] lg:h-[calc(100vh-2rem)]" : "max-w-2xl"}`
+        }
       >
         <div className="flex items-center justify-between gap-3 border-b border-[#F1F5F9] px-5 py-3">
           <div className="min-w-0">
             <h3 className="truncate text-lg font-semibold text-gray-900">
-              {titulo ?? (proceso ? proceso.nombre || "Editar proceso" : "Nuevo proceso de contratación")}
+              {titulo ?? (enPagina ? "Proceso de selección" : proceso ? proceso.nombre || "Editar proceso" : "Nuevo proceso de contratación")}
             </h3>
             {proceso && (
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
@@ -938,9 +968,11 @@ export function ProcesoFormDialog({
               </div>
             )}
           </div>
-          <button type="button" onClick={() => void pedirCerrar()} className="text-gray-400 hover:text-gray-600" aria-label="Cerrar">
-            <X className="h-5 w-5" />
-          </button>
+          {!enPagina && (
+            <button type="button" onClick={() => void pedirCerrar()} className="text-gray-400 hover:text-gray-600" aria-label="Cerrar">
+              <X className="h-5 w-5" />
+            </button>
+          )}
         </div>
 
         {soloLectura && (
@@ -1265,6 +1297,7 @@ export function ProcesoFormDialog({
                   {[form.fecha_citacion, form.fecha_prueba_manejo, form.fecha_examenes, form.fecha_examenes_fase2, form.fecha_contrato].filter(Boolean).length} de 5 con fecha
                 </span>
               )}
+              {fechaSinContratar && <span className="font-normal normal-case tracking-normal text-amber-700">· tiene fecha de contrato pero no está contratado</span>}
             </summary>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
               <Field label="Fecha de citación">
@@ -1290,6 +1323,19 @@ export function ProcesoFormDialog({
                 />
                 {fechaContratoBloqueada && <p className="mt-1 text-[11px] text-gray-500">Ya contratado: la cambia quien tiene el permiso «cambiar la fecha de contratación».</p>}
               </Field>
+              {fechaSinContratar && (
+                <div className="sm:col-span-2 xl:col-span-3 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-[12px] text-amber-900">
+                  <p>
+                    <strong>Esta fecha no lo contrata.</strong> El proceso sigue en «{estadoInfo(proceso?.estado)?.label ?? proceso?.estado}»: solo guarda la fecha.
+                    Para contratarlo, use «Contratar»: revisa lo que falta y deja contratar con excepción a quien tiene el permiso.
+                  </p>
+                  {puedeEditar && (
+                    <Button type="button" onClick={() => setFaltaContratar(true)} className="mt-2 h-8 bg-amber-600 px-3 text-xs text-white hover:bg-amber-700">
+                      Contratar con fecha {fmtDate(form.fecha_contrato ?? "")}
+                    </Button>
+                  )}
+                </div>
+              )}
               {cambiaFechaContrato && (
                 <div className="sm:col-span-2 xl:col-span-3 rounded-md border border-amber-200 bg-amber-50 p-2.5">
                   <Field label="Causa del cambio de la fecha de contratación (queda en el historial)">
@@ -1405,7 +1451,7 @@ export function ProcesoFormDialog({
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2 border-t border-[#F1F5F9] px-5 py-3">
+        <div className={`flex items-center justify-end gap-2 border-t border-[#F1F5F9] px-5 py-3 ${enPagina ? "sticky bottom-0 z-10 rounded-b-xl bg-white" : ""}`}>
           {proceso && puedeEditar && !borrando && (
             <button type="button" onClick={() => setBorrando(true)} className="mr-auto inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-sm font-medium text-red-600 hover:bg-red-50">
               <Trash2 className="h-3.5 w-3.5" /> Eliminar proceso
@@ -1417,9 +1463,17 @@ export function ProcesoFormDialog({
               {soloLectura ? "Solo lectura" : cambiado ? "Cambios sin guardar (Ctrl+S guarda)" : "Sin cambios por guardar · lo de la derecha se guarda solo"}
             </span>
           )}
-          <Button type="button" variant="outline" onClick={() => void pedirCerrar()} disabled={isPending}>
-            {proceso && !cambiado ? "Cerrar" : "Cancelar"}
-          </Button>
+          {enPagina ? (
+            cambiado && (
+              <Button type="button" variant="outline" onClick={() => onDescartar?.()} disabled={isPending}>
+                Descartar cambios
+              </Button>
+            )
+          ) : (
+            <Button type="button" variant="outline" onClick={() => void pedirCerrar()} disabled={isPending}>
+              {proceso && !cambiado ? "Cerrar" : "Cancelar"}
+            </Button>
+          )}
           <Button
             type="submit"
             disabled={isPending || soloLectura || (!!proceso && !cambiado)}

@@ -142,5 +142,8 @@ test("pago: solo aprobados, fecha no futura y referencia", () => {
   assert.equal(validarPago("aprobado", "2026-11-30", "Nómina 2026-11-2", "2026-12-01"), null);
   assert.match(validarPago("por_aprobar", "2026-11-30", "x", "2026-12-01") ?? "", /aprobados/);
   assert.match(validarPago("aprobado", "2026-12-05", "x", "2026-12-01") ?? "", /futura/);
-  assert.match(validarPago("aprobado", "2026-11-30", " ", "2026-12-01") ?? "", /referencia/);
+  // La referencia es opcional (11-dic-2026); solo tiene tope.
+  assert.equal(validarPago("aprobado", "2026-11-30", " ", "2026-12-01"), null);
+  assert.equal(validarPago("aprobado", "2026-11-30", "", "2026-12-01"), null);
+  assert.match(validarPago("aprobado", "2026-11-30", "x".repeat(121), "2026-12-01") ?? "", /120/);
 });
