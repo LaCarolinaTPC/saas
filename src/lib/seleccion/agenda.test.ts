@@ -10,6 +10,7 @@ import {
   horaDelDia,
   horaEnTexto,
   interpretarRespuestaCita,
+  leerRespuestaCita,
   proximaCita,
   proximaFechaReconocimiento,
   reprogramacionesDe,
@@ -114,6 +115,58 @@ test("respuesta del aspirante a la cita (los botones llegan como texto)", () => 
   assert.equal(interpretarRespuestaCita("¿a qué hora es?"), null);
   assert.equal(interpretarRespuestaCita("si pero quería saber si puedo llevar la hoja de vida en una usb porque no tengo impresora"), null);
   assert.equal(interpretarRespuestaCita(""), null);
+});
+
+// Caso real del 11-dic-2026 (soporte): textos como salieron, sin datos de la persona.
+const SAB = "2026-12-12";
+const LUN = "2026-12-14";
+const PREGUNTA_SAB = "Hola. Pasaste la primera revisión de tu proceso como conductor 🙌\nEl siguiente paso es la prueba de manejo en La Carolina.\n📍 *Lugar:* Carrera 14 #54-110, Soledad\n¿Puedes venir el *sábado 12 de diciembre a las 8:00 a. m.*? Respóndenos por aquí, por favor. Recuerda que tu traslado corre completamente por tu cuenta.";
+const INSISTE_SAB = "El traslado es decisión tuya y corre completamente por tu cuenta.\n\n¿Podrías venir ese sábado 12 de diciembre a las 8:00 a. m. con tus propios medios?";
+const OFRECE_LUN = "Entiendo. Te ofrecemos otra opción: el lunes 14 de diciembre a la 1:00 p. m. en La Carolina, Carrera 14 #54-110, Soledad.\n\n¿Podrías venir ese día?";
+const CITACION_LUN = "Hola. Te esperamos el *lunes 14 de diciembre a la 1:00 p. m.* en La Carolina para la prueba de manejo.\n👤 *Pregunta por:* Yisseth\n¿Nos confirmas que vienes?";
+const PERSONA = "Entiendo. Como ese día no te sirve, una persona de Gestión Humana te escribirá para acordar la cita.";
+const RECORDATORIO = "Buenos días. *Te esperamos hoy a las 8:00 a. m. en La Carolina* para tu prueba de manejo 🚌\n¡No faltes a tu cita! Confirma tu asistencia respondiendo *CONFIRMO* por este chat.";
+const leer = (texto: string, anterior: string | null, fecha = SAB, estado: Parameters<typeof leerRespuestaCita>[1]["estado"] = "propuesta") => {
+  const r = leerRespuestaCita(texto, { fecha, anterior, estado });
+  return r.enDuda ? "en_duda" : r.respuesta;
+};
+
+test("el «sí» solo vale para la fecha del último mensaje (caso del 11-dic-2026)", () => {
+  assert.equal(leer("No es muy pronto para el día jueves", PREGUNTA_SAB), "pide_otra_fecha");
+  assert.equal(leer("No", INSISTE_SAB), "pide_otra_fecha");
+  assert.equal(leer("Si", OFRECE_LUN), "en_duda"); // antes: salía la citación del sábado
+  assert.equal(leer("Yo le estaré avisando", CITACION_LUN, LUN), null);
+  assert.equal(leer("No me sirve", CITACION_LUN, LUN), "pide_otra_fecha");
+  assert.equal(leer("Ok", PERSONA), "en_duda"); // antes: la cita del sábado quedaba confirmada
+  assert.equal(leer("Ok", PERSONA, SAB, "programada"), "en_duda");
+});
+
+test("lo que confirma sigue confirmando", () => {
+  for (const t of ["Sí, puedo", "Si", "ok", "Listo"]) assert.equal(leer(t, PREGUNTA_SAB), "confirma", t);
+  assert.equal(leer("Sí, voy", CITACION_LUN, LUN), "confirma");
+  assert.equal(leer("Si", INSISTE_SAB), "confirma");
+  assert.equal(leer("si el lunes", CITACION_LUN, LUN), "confirma");
+  assert.equal(leer("Sí", null), "confirma");
+  // El recordatorio dice «hoy», sin fecha.
+  assert.equal(leer("CONFIRMO", RECORDATORIO, SAB, "programada"), "confirma");
+  assert.equal(leer("ok", RECORDATORIO, SAB, "programada"), "confirma");
+  assert.equal(leer("Sí, voy", RECORDATORIO, SAB, "pide_otra_fecha"), "confirma");
+  assert.equal(leer("Listo", "Te esperamos el sábado 12 de diciembre a las 8:00 a. m.", SAB, "programada"), "confirma");
+});
+
+test("lo que no es claro lo resuelve el asistente", () => {
+  assert.equal(leer("Si pero el lunes", PREGUNTA_SAB), "en_duda");
+  assert.equal(leer("Listo, en enero", PREGUNTA_SAB), "en_duda");
+  assert.equal(leer("Si el 14", PREGUNTA_SAB), "en_duda");
+  assert.equal(leer("Si", "¿Por qué no puedes ir el sábado 12 de diciembre?"), "en_duda");
+  assert.equal(leer("Si", "No te preocupes. ¿Te sirve el lunes?"), "en_duda");
+  assert.equal(leer("Listo, ahí estaré pendiente", PERSONA, SAB, "programada"), "en_duda");
+  // Un «no» a otra pregunta no es rechazar la cita.
+  assert.equal(leer("No", "Tu prueba es el sábado 12 de diciembre a las 8:00 a. m. ¿Tienes alguna otra duda?", SAB, "confirmada"), null);
+  assert.equal(leer("No me sirve", OFRECE_LUN, SAB, "confirmada"), null);
+  // Lo explícito vale siempre.
+  assert.equal(leer("Necesito otra fecha", OFRECE_LUN), "pide_otra_fecha");
+  assert.equal(leer("Ya no me interesa", PERSONA), "no_interesa");
 });
 
 test("reprogramaciones: solo cuentan las del aspirante", () => {

@@ -369,6 +369,86 @@ export function interpretarRespuestaCita(texto: string): RespuestaCita {
   return null;
 }
 
+/** Días y meses nombrados en un texto ya normalizado que no son los de `fecha`. */
+function nombraOtroDia(t: string, fecha: string): boolean {
+  const [, mes, dia] = fecha.split("-").map(Number);
+  const suyo = DIAS[diaIso(fecha) % 7];
+  if (DIAS.some((d) => d !== suyo && new RegExp(`\\b${normalizar(d)}\\b`).test(t))) return true;
+  if (MESES.some((m, i) => i + 1 !== mes && new RegExp(`\\b${m}\\b`).test(t))) return true;
+  return [...t.matchAll(/\b(\d{1,2}) de ([a-z]+)\b/g)].some((x) => MESES.includes(x[2]) && Number(x[1]) !== dia)
+    || [...t.matchAll(/\bel (\d{1,2})\b/g)].some((x) => Number(x[1]) !== dia);
+}
+
+/**
+ * De qué habla el último mensaje que le enviamos antes de su respuesta:
+ * - «persona»: le dijimos que una persona le escribirá;
+ * - «otra_fecha»: nombra un día distinto del de la cita (el que le ofreció el asistente);
+ * - «cita»: nombra el día de la cita;
+ * - «otro»: no nombra ninguno.
+ */
+export type ReferenciaRespuesta = "persona" | "otra_fecha" | "cita" | "otro";
+
+export function referenciaDeMensaje(anterior: string, fecha: string): ReferenciaRespuesta {
+  const t = normalizar(anterior);
+  if (/\b(una persona|gestion humana|un asesor|una asesora|alguien|un companero|una companera)\b.{0,60}\b(te|le|se) (escrib|contact|llam|comunic)\w*/.test(t)) return "persona";
+  if (nombraOtroDia(t, fecha)) return "otra_fecha";
+  const [, mes, dia] = fecha.split("-").map(Number);
+  return new RegExp(`\\b${dia} de ${MESES[mes - 1]}\\b|\\b${normalizar(DIAS[diaIso(fecha) % 7])}\\b`).test(t) ? "cita" : "otro";
+}
+
+/** ¿La última pregunta del mensaje es si puede venir? null: el mensaje no pregunta nada. */
+function preguntaSiViene(anterior: string): boolean | null {
+  const ultima = anterior.match(/[^¿?]*\?/g)?.at(-1);
+  if (!ultima) return null;
+  const t = normalizar(ultima);
+  if (/\bpor que\b/.test(t)) return false;
+  return /\b(pued\w*|podria\w*|podras|vien\w*|venir|vendr\w*|confirma\w*|asist\w*|ir|sirve|queda bien|te parece|de acuerdo)\b/.test(t);
+}
+
+/**
+ * La respuesta del aspirante a la cita, mirando a qué mensaje responde
+ * (caso del 11-dic-2026: dijo «No» al sábado 12, el asistente le ofreció el
+ * lunes 14, contestó «Si» y salió la citación del sábado; después le dijimos
+ * que una persona le escribiría y su «Ok» confirmó el sábado).
+ *
+ * Un «sí» solo confirma `fecha` si el mensaje anterior habla de esa fecha. Si
+ * habla de otra, o no es claro, `enDuda`: lo atiende el asistente, que sabe qué
+ * día ofreció, o una persona si el asistente está pausado. Un «no» suelto solo
+ * cuenta si le preguntamos si podía venir ese día.
+ *
+ * `estado`: el de la cita guardada, o «propuesta» si todavía no se guarda.
+ */
+export function leerRespuestaCita(
+  texto: string,
+  p: { fecha: string; anterior: string | null; estado: EstadoCita | "propuesta" }
+): { respuesta: RespuestaCita; enDuda: boolean } {
+  const r = interpretarRespuestaCita(texto);
+  const anterior = p.anterior?.trim();
+  const si = (respuesta: RespuestaCita) => ({ respuesta, enDuda: false });
+  if (r === "no_interesa" || r === "pide_otra_fecha") return si(r);
+  const t = normalizar(texto);
+  const ref = anterior ? referenciaDeMensaje(anterior, p.fecha) : null;
+
+  if (r === "confirma") {
+    const duda = { respuesta: null, enDuda: true };
+    // «Sí, pero el lunes», «listo, en enero»: acepta otro día, no este.
+    if (nombraOtroDia(t, p.fecha)) return duda;
+    if (!ref) return si(r);
+    if (ref === "otra_fecha") return duda;
+    if (ref === "cita" && preguntaSiViene(anterior!) !== false) return si(r);
+    if (p.estado === "propuesta") return duda;
+    // Con la cita guardada, el recordatorio («te esperamos hoy») no nombra el día: sigue valiendo.
+    const explicita = /^(si )*(voy|confirmo|confirmado|asisto|asistire|ahi estare|alla estare|alli estare)\b/.test(t) && !/\b(pendiente|atent[oa])\b/.test(t);
+    if (ref === "persona") return explicita && p.estado !== "pide_otra_fecha" ? si(r) : duda;
+    return explicita || p.estado !== "pide_otra_fecha" ? si(r) : duda;
+  }
+
+  if (ref !== "cita" || !t || t.split(" ").length > 12) return si(null);
+  if (/\b(no me (sirve|queda|es posible|da tiempo)|no (es|esta) muy pronto|(muy|demasiado) pronto|ese dia no|no puedo|no podria|no podre|no voy a poder|no creo que pueda|no tengo como ir)\b/.test(t)) return si("pide_otra_fecha");
+  if (/^no( no)*( señora?)?$/.test(t) && preguntaSiViene(anterior!)) return si("pide_otra_fecha");
+  return si(null);
+}
+
 /** Reprogramaciones pedidas por el aspirante (las de la empresa no cuentan). */
 export function reprogramacionesDe(citas: Pick<Cita, "tipo" | "estado" | "reprogramada_por">[], tipo: TipoCita = "prueba_manejo"): number {
   return citas.filter((c) => c.tipo === tipo && c.estado === "reprogramada" && c.reprogramada_por !== "empresa").length;

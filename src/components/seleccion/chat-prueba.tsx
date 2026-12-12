@@ -952,10 +952,12 @@ export function ChatPrueba({
     // «Sí, voy» la confirma y «Necesito otra fecha» la marca. Con una cita propuesta (todavía
     // «Pendiente» o «Antecedentes», 1-dic-2026), «Sí, voy» la guarda.
     // 4-dic-2026: si dice que sí a la pregunta antes de citar, le sale la citación y el asistente no responde.
+    // 12-dic-2026: el «sí» solo vale para la fecha del último mensaje que le enviamos.
+    const anterior = chat.findLast((m) => m.direccion === "saliente" && m.contenido.trim())?.contenido ?? null;
     if (procesoPrueba && ["pendiente", "antecedentes"].includes(procesoPrueba.estado) && contenido && !media) {
       const procesoId = procesoPrueba.id;
       setProbando(true);
-      void respuestaCitaPrueba(procesoId, contenido)
+      void respuestaCitaPrueba(procesoId, contenido, anterior)
         .catch(() => ({ nota: null, atendida: false, mensajes: [] }))
         .then((r) => {
           setProbando(false);
@@ -970,7 +972,7 @@ export function ChatPrueba({
       return;
     }
     if (procesoPrueba && ["citado", "prueba_manejo", "reconocimiento_ruta"].includes(procesoPrueba.estado) && contenido && !media) {
-      void respuestaCitaPrueba(procesoPrueba.id, contenido)
+      void respuestaCitaPrueba(procesoPrueba.id, contenido, anterior)
         .then((r) => {
           setNotaCita(r.nota);
           if (r.nota) avisarPrueba();

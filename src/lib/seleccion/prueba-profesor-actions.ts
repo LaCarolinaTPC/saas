@@ -12,7 +12,7 @@ import { reingresoPorAprobar } from "./vinculo-servidor";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentPermissions, puedeEditarEn, tienePermiso } from "@/lib/permissions";
 import { ACTOR_SISTEMA, actorUsuario, cambiarEstadoProceso } from "@/lib/contratacion/servidor";
-import { ETIQUETA_TIPO_CITA, TIPOS_CON_SEGUIMIENTO, accionAgenda, citaVigente, fechaEnTexto, horaEnTexto, interpretarRespuestaCita, type AjustesAgenda, type Cita, type ExcepcionProfesor } from "./agenda";
+import { ETIQUETA_TIPO_CITA, TIPOS_CON_SEGUIMIENTO, accionAgenda, citaVigente, fechaEnTexto, horaEnTexto, leerRespuestaCita, type AjustesAgenda, type Cita, type ExcepcionProfesor } from "./agenda";
 import {
   citaPropuesta,
   citarProceso,
@@ -208,13 +208,17 @@ export async function citasPrueba(procesoId: string): Promise<{ citas: Cita[]; r
   return { citas, reprogramacionesMax: a.reprogramacionesMax };
 }
 
+const NOTA_EN_DUDA = "Gestivo: ese «sí» no responde a la fecha de la cita (el último mensaje habla de otro día o de otra cosa): no se confirma nada y lo atiende el asistente.";
+
 /**
  * Lo que haría el webhook con la respuesta del aspirante a la cita («Sí, voy»,
  * «Necesito otra fecha»): confirma o marca que pide otra fecha. Si dijo que sí
  * a la pregunta antes de citar (4-dic-2026), devuelve la citación que le sale
  * y `atendida` (el asistente no responde ese mensaje, como en el webhook).
+ * `anterior`: el último mensaje que le enviamos; un «sí» solo vale para la
+ * fecha de ese mensaje (12-dic-2026).
  */
-export async function respuestaCitaPrueba(procesoId: string, texto: string): Promise<{ nota: string | null; atendida?: boolean; mensajes?: MensajePrueba[] }> {
+export async function respuestaCitaPrueba(procesoId: string, texto: string, anterior: string | null = null): Promise<{ nota: string | null; atendida?: boolean; mensajes?: MensajePrueba[] }> {
   const actor = await exigirPrueba();
   await exigirProcesoDePrueba(procesoId);
   // La que sigue en pie más próxima: la prueba de manejo o la salida de reconocimiento de ruta.
@@ -223,7 +227,11 @@ export async function respuestaCitaPrueba(procesoId: string, texto: string): Pro
     .sort((x, y) => `${x.fecha} ${x.hora}`.localeCompare(`${y.fecha} ${y.hora}`))[0];
   if (!cita) {
     // Cita propuesta sin confirmar (1-dic-2026): lo mismo que el webhook.
-    const { resultado, mensajes } = await recogerMensajesPrueba(() => responderPropuestaConCitacion(procesoId, interpretarRespuestaCita(String(texto ?? "").slice(0, 500)), actor));
+    const prop = await propuestaPendiente(procesoId);
+    if (!prop) return { nota: null };
+    const { respuesta, enDuda } = leerRespuestaCita(String(texto ?? "").slice(0, 500), { fecha: prop.fecha, anterior, estado: "propuesta" });
+    if (enDuda) return { nota: NOTA_EN_DUDA };
+    const { resultado, mensajes } = await recogerMensajesPrueba(() => responderPropuestaConCitacion(procesoId, respuesta, actor));
     const { hecho } = resultado;
     if (hecho === "aceptada") {
       return {
@@ -238,7 +246,8 @@ export async function respuestaCitaPrueba(procesoId: string, texto: string): Pro
     if (hecho === "no_interesa") return { nota: "Gestivo: dijo que ya no le interesa; el chat pasaría a una persona para cerrar por desistimiento." };
     return { nota: null };
   }
-  const r = interpretarRespuestaCita(String(texto ?? "").slice(0, 500));
+  const { respuesta: r, enDuda } = leerRespuestaCita(String(texto ?? "").slice(0, 500), { fecha: cita.fecha, anterior, estado: cita.estado });
+  if (enDuda) return { nota: NOTA_EN_DUDA };
   if (r === "confirma" && cita.estado !== "confirmada") {
     await confirmarCita(cita.id, actor);
     return { nota: "Gestivo: la cita quedó confirmada." };

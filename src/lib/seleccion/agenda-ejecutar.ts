@@ -21,7 +21,7 @@ import { enHorario, horaBogota } from "@/lib/comunicaciones/seguimiento";
 import { leerConfigSeguimiento } from "@/lib/comunicaciones/seguimiento-ejecutar";
 import { fechaBogota } from "@/lib/tesoreria/recobros";
 import { sumarDias } from "@/lib/tesoreria/calendario-pago";
-import { TIPOS_CON_SEGUIMIENTO, tocaRecordatorioExamenF2, accionAgenda, citasAfectadas, hhmm, horaDelDia, interpretarRespuestaCita, citaVigente, type Cita } from "./agenda";
+import { TIPOS_CON_SEGUIMIENTO, tocaRecordatorioExamenF2, accionAgenda, citasAfectadas, hhmm, horaDelDia, leerRespuestaCita, citaVigente, type Cita } from "./agenda";
 import {
   CLAVE_RECORDATORIO,
   avisarProceso,
@@ -226,6 +226,24 @@ export async function ejecutarAgenda(ahora: Date = new Date(), opciones: { soloP
   return r;
 }
 
+/** Lo que escribió y el último mensaje que le habíamos enviado antes (los que no salieron no cuentan). */
+async function mensajeYAnterior(conversacionId: string, mensajeId: string): Promise<{ texto: string; anterior: string | null } | null> {
+  const db = createAdminClient();
+  const { data: m } = await db.from("wa_mensajes").select("contenido, direccion, timestamp").eq("id", mensajeId).maybeSingle();
+  if (!m || m.direccion !== "entrante") return null;
+  const { data: previos } = await db
+    .from("wa_mensajes")
+    .select("contenido")
+    .eq("conversacion_id", conversacionId)
+    .eq("direccion", "saliente")
+    .or("estado.is.null,estado.neq.failed")
+    .neq("contenido", "")
+    .lte("timestamp", m.timestamp as string)
+    .order("timestamp", { ascending: false })
+    .limit(1);
+  return { texto: String(m.contenido ?? ""), anterior: (previos?.[0]?.contenido as string | undefined) ?? null };
+}
+
 /**
  * Respuesta del aspirante a la citación o al recordatorio (los botones «Sí,
  * voy» y «Necesito otra fecha» llegan como texto). La llama el webhook antes
@@ -239,6 +257,10 @@ export async function ejecutarAgenda(ahora: Date = new Date(), opciones: { soloP
  * `atendida`: dijo que sí a la pregunta antes de citar y le salió la
  * citación (4-dic-2026): esa es la respuesta y el asistente no contesta. La
  * cita se guarda cuando confirme esa citación (5-dic-2026).
+ *
+ * 12-dic-2026: un «sí» solo vale para la fecha del último mensaje que le
+ * enviamos (leerRespuestaCita). Si el asistente le ofreció otro día, lo
+ * resuelve el asistente; si está pausado, una persona.
  */
 export async function procesarRespuestaCita(
   conversacionId: string,
@@ -256,12 +278,14 @@ export async function procesarRespuestaCita(
   if (!cita) {
     // Cita propuesta sin confirmar (1-dic-2026): «Sí, voy» la guarda confirmada; si pide otra
     // fecha, el asistente le ofrece el siguiente día. Pausado en este chat, queda para una persona.
-    if (await propuestaPendiente(procesoId)) {
-      const { data: m } = await db.from("wa_mensajes").select("contenido, direccion").eq("id", mensajeId).maybeSingle();
-      if (!m || m.direccion !== "entrante") return { respuesta: null, atendida: false };
-      const r = interpretarRespuestaCita(String(m.contenido ?? ""));
+    const prop = await propuestaPendiente(procesoId);
+    if (prop) {
+      const m = await mensajeYAnterior(conversacionId, mensajeId);
+      if (!m) return { respuesta: null, atendida: false };
+      const { respuesta: r, enDuda } = leerRespuestaCita(m.texto, { fecha: prop.fecha, anterior: m.anterior, estado: "propuesta" });
       const { hecho, citacion } = await responderPropuestaConCitacion(procesoId, r, ACTOR_SISTEMA);
-      if (hecho === "no_interesa" || ((hecho === "otra_fecha" || hecho === "vencida") && conv?.agente_pausado)) {
+      const sinResolver = enDuda || (r === "confirma" && !hecho);
+      if (hecho === "no_interesa" || ((hecho === "otra_fecha" || hecho === "vencida" || sinResolver) && conv?.agente_pausado)) {
         await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conversacionId);
       }
       // Doble confirmación (5-dic-2026): el «sí» a la pregunta solo envía la citación. Ese mensaje no pasa
@@ -275,9 +299,10 @@ export async function procesarRespuestaCita(
     if (ultima?.estado === "no_asistio" && conv?.agente_pausado) await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conversacionId);
     return { respuesta: null, atendida: false };
   }
-  const { data: m } = await db.from("wa_mensajes").select("contenido, direccion").eq("id", mensajeId).maybeSingle();
-  if (!m || m.direccion !== "entrante") return { respuesta: null, atendida: false };
-  const r = interpretarRespuestaCita(String(m.contenido ?? ""));
+  const m = await mensajeYAnterior(conversacionId, mensajeId);
+  if (!m) return { respuesta: null, atendida: false };
+  const { respuesta: r, enDuda } = leerRespuestaCita(m.texto, { fecha: cita.fecha, anterior: m.anterior, estado: cita.estado });
+  if (enDuda && conv?.agente_pausado) await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conversacionId);
   if (r === "confirma") {
     if (cita.estado !== "confirmada") await confirmarCita(cita.id, ACTOR_SISTEMA);
   } else if (r === "pide_otra_fecha") {
