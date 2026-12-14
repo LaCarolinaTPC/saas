@@ -45,7 +45,7 @@ graph TD
 *   **Reemplazo por Día:** Para datasets sin llave única estable (anotaciones, cumplimientos, abonos), el módulo utiliza un proceso de borrado/inserción atómico por día (función `gema_reemplazar_dia`).
 *   **Ventanas de Sincronización:**
     *   **Incremental (45 días):** Utilizada por los datasets de cierre para absorber cambios retroactivos en recaudos.
-    *   **Telemetría:** `puntos_virtuales` procesa datos basándose en una ventana de tiempo (deadline) para no exceder los límites de ejecución del servidor (ej. Vercel 300s).
+    *   **Telemetría:** `puntos_virtuales` procesa datos basándose en una ventana de tiempo (deadline) para no exceder los límites de ejecución del servidor (ej. Vercel 300s). Un día ya cerrado en GEMA (3 a. m. del siguiente) que queda entero mueve el marcador al día siguiente, para no repetirlo; si quedan días cerrados sin traer, la corrida termina «parcial» y dice cuáles.
 *   **Flexibilidad de Columnas:** Dada la evolución del esquema en GEMA, se utilizan funciones de búsqueda dinámica para campos como `descuentos_otros` y `observaciones_descuento`, lo que evita errores si cambian los nombres de las columnas en la DB origen.
 
 ## 5. Puntos de Entrada y Funciones Principales

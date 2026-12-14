@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Gestivo Ruta: una tableta que guía al conductor</title>
+<meta name="author" content="Alexander Ardila">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=block">
+<style>
+@page { size: 215.9mm 279.4mm; margin: 0 }
+:root { --rojo:#d5201a; --amarillo:#ffe800; --negro:#211818; --gris:#625a58; --linea:#ddd7d3; --claro:#f7f4f1; --crema:#fffbd1; --indigo:#4f46e5; --indigo-claro:#eef0ff }
+* { box-sizing:border-box; margin:0; padding:0 }
+html { -webkit-print-color-adjust:exact; print-color-adjust:exact }
+body { font:400 10.6pt/1.42 Barlow,"Segoe UI",sans-serif; color:var(--negro) }
+svg text { font-family:Barlow,"Segoe UI",sans-serif }
+.hoja { position:relative; width:215.9mm; height:279.3mm; padding:12.5mm 18mm 18mm; overflow:hidden; break-after:page }
+.hoja:last-child { break-after:auto }
+.hoja::before { content:""; position:absolute; inset:0 0 auto 0; height:3mm; background:linear-gradient(90deg,var(--rojo) 0 72%,var(--amarillo) 72% 100%) }
+.cab { display:flex; justify-content:space-between; align-items:center; margin-bottom:7mm }
+.cab img { width:27mm; display:block }
+.gestivo { display:flex; align-items:center; gap:1.8mm; font-weight:700; font-size:12pt; letter-spacing:.02em }
+.gestivo svg { width:6.2mm; height:6.2mm }
+.pie { position:absolute; left:18mm; right:18mm; bottom:7.5mm; display:flex; justify-content:space-between; font-size:8.8pt; color:var(--gris); border-top:.3mm solid var(--linea); padding-top:2mm }
+h1,h2 { font-family:"Barlow Condensed",Barlow,sans-serif; font-weight:700; line-height:1.04; text-wrap:balance }
+h1 { font-size:33pt; margin-bottom:3mm }
+h2 { font-size:23pt; margin-bottom:2.2mm }
+h3 { font-size:12.4pt; font-weight:700; line-height:1.25 }
+p.intro { max-width:168mm; margin-bottom:5mm }
+table { width:100%; border-collapse:collapse }
+th { text-align:left; font-weight:600; font-size:9.8pt; color:var(--gris); padding:0 4mm 1.6mm 0; border-bottom:.5mm solid var(--negro) }
+td { vertical-align:top; padding:2mm 4mm 2mm 0; border-bottom:.3mm solid var(--linea) }
+td:first-child { font-weight:600 }
+ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li::marker { color:var(--rojo) }
+.caja { display:inline-block; width:4.4mm; height:4.4mm; border:.45mm solid var(--negro); background:#fff; flex:none }
+
+/* Portada */
+.portada .cab img { width:43mm }
+.portada .gestivo { font-size:19pt } .portada .gestivo svg { width:10mm; height:10mm }
+.portada .cab { margin-bottom:7mm }
+.heroe { display:grid; grid-template-columns:1fr 84mm; gap:8mm; align-items:center }
+.entrada { font-size:12.4pt; line-height:1.42 }
+.firma { color:var(--gris); margin-top:3mm }
+.pedido { background:var(--amarillo); padding:4.5mm 6mm 5mm; margin:7mm 0 7mm }
+.pedido h2 { font-size:19pt; margin-bottom:3mm }
+.pedido ol { list-style:none; display:grid; grid-template-columns:repeat(3,1fr); gap:6mm }
+.pedido li b { display:block; font-size:11.2pt; line-height:1.25; margin-bottom:.8mm }
+.tres { display:grid; grid-template-columns:repeat(3,1fr); gap:6mm; margin-top:3mm }
+.tres div { border-top:.8mm solid var(--indigo); padding-top:2.2mm }
+.tres b { display:block; font-size:11.6pt; margin-bottom:.6mm }
+.nota { margin-top:6mm; color:var(--gris); font-size:9.8pt }
+
+/* Maqueta con leyenda */
+.maqueta { display:block; width:100% }
+.leyenda { list-style:none; display:grid; grid-template-columns:1fr 1fr; gap:2.6mm 8mm; margin-top:4mm }
+.leyenda li { display:grid; grid-template-columns:7mm 1fr; gap:3mm }
+.leyenda i { width:7mm; height:7mm; border-radius:50%; background:var(--negro); color:#fff; font:700 11pt/7mm "Barlow Condensed"; text-align:center; font-style:normal }
+.leyenda b { font-weight:600 }
+.principios { margin-top:4.5mm; background:var(--claro); border-left:1.2mm solid var(--rojo); padding:3.5mm 5mm }
+.principios h3 { margin-bottom:1mm }
+
+/* Avisos */
+.avisos { display:grid; grid-template-columns:1fr 1fr; gap:6mm }
+.aviso { border:.4mm solid var(--linea); border-top:1.2mm solid var(--indigo); padding:4.5mm 5mm 5mm; display:flex; flex-direction:column }
+.aviso .tit { display:flex; align-items:center; gap:3mm; margin-bottom:2.2mm }
+.aviso .tit svg { width:11mm; height:11mm; flex:none }
+.aviso h3 { font-size:14.5pt }
+.voz { margin-top:3mm; background:var(--indigo-claro); border-radius:2.5mm; padding:2.6mm 3.5mm; font-weight:500; display:grid; grid-template-columns:5mm 1fr; gap:2.5mm }
+.voz svg { width:5mm; height:5mm; margin-top:.3mm }
+.sale { margin-top:auto; padding-top:3mm; font-size:9.8pt; color:var(--gris) } .sale b { color:var(--negro); font-weight:600 }
+
+/* Tiene / falta */
+.dos { display:grid; grid-template-columns:1fr 1fr; gap:9mm; margin-top:6mm }
+.dos h3 { padding-bottom:1.5mm; border-bottom:.5mm solid var(--negro); margin-bottom:1mm }
+.lista { list-style:none } .lista li { display:grid; grid-template-columns:5mm 1fr; gap:2.5mm; padding:1.9mm 0; border-bottom:.3mm solid var(--linea); line-height:1.36 }
+.lista svg { width:4.6mm; height:4.6mm; margin-top:.4mm }
+
+/* Ruta de etapas */
+.ruta { list-style:none; position:relative }
+.ruta > li { position:relative; padding:0 0 3.6mm 17mm }
+.ruta > li::before { content:""; position:absolute; left:4.6mm; top:2mm; bottom:-2mm; width:1.8mm; background:var(--rojo) }
+.ruta > li:last-child { padding-bottom:0 } .ruta > li:last-child::before { display:none }
+.parada { position:absolute; left:0; top:0; width:11mm; height:11mm; border-radius:50%; background:#fff; border:1.8mm solid var(--rojo); display:grid; place-items:center; font:700 14pt/1 "Barlow Condensed" }
+.ruta h3 { font-size:14pt; padding-top:1.6mm; margin-bottom:.5mm }
+.ruta .par { display:grid; grid-template-columns:1fr 54mm; gap:6mm }
+.ruta .listo { margin-top:1mm; color:var(--gris) } .ruta .listo b { color:var(--negro); font-weight:600 }
+.quien { background:var(--crema); border-top:.8mm solid var(--amarillo); padding:2mm 3.5mm 2.4mm; font-size:10pt; line-height:1.36; align-self:start }
+.quien b { display:block; font-weight:600 }
+
+/* Piloto */
+.medidas { display:grid; grid-template-columns:repeat(4,1fr); gap:4.5mm; margin-bottom:3mm }
+.medida { border:.4mm solid var(--linea); padding:3mm 3.5mm 3.2mm }
+.medida svg { width:100%; display:block; margin-bottom:2mm }
+.medida b { display:block; font-size:11.4pt; line-height:1.22; margin-bottom:1mm }
+.medida span { font-size:9.8pt; line-height:1.34; display:block; color:var(--gris) }
+.grupo { margin-top:4.5mm }
+.grupo > h3 { background:var(--negro); color:#fff; padding:1.5mm 3.5mm; font-size:11.6pt }
+.item { display:grid; grid-template-columns:5mm 1fr; gap:4mm; padding:1.9mm 3.5mm; border-bottom:.3mm solid var(--linea) }
+.item .caja { margin-top:.5mm } .item b { font-weight:600; font-size:11.2pt }
+
+/* Decisiones */
+.dec { display:grid; grid-template-columns:10mm 1fr; padding:2.5mm 0 2.7mm; border-top:.3mm solid var(--linea) }
+.dec:first-of-type { border-top:.5mm solid var(--negro) }
+.dec .n { font:700 21pt/1 "Barlow Condensed"; color:var(--rojo) }
+.ops { margin-top:1.8mm; display:grid; grid-template-columns:1fr 1fr; gap:2mm 7mm }
+.ops span { display:flex; gap:2.6mm; line-height:1.35 }
+.raya { border-bottom:.3mm solid var(--negro); display:inline-block; width:30mm; height:1em }
+.seccion { margin-top:5.5mm }
+.riesgos col:first-child { width:30% }
+.riesgos td { padding-top:1.6mm; padding-bottom:1.6mm }
+.reglas { display:grid; grid-template-columns:1fr 1fr; gap:4mm 8mm }
+.reglas div { border-top:.8mm solid var(--indigo); padding-top:2mm }
+.reglas h3 { margin-bottom:.8mm }
+.riesgos tr:last-child td { border-bottom:0 }
+
+/* Casos */
+.casos { display:grid; grid-template-columns:1fr 1fr; gap:3.5mm 8mm; padding:0 4mm }
+.casos figure { margin:0 } .casos svg { display:block; width:100% }
+.casos figcaption { margin-top:1.6mm; font-size:10pt; line-height:1.34 } .casos figcaption b { font-weight:600 }
+/* Configuración */
+.paso { display:grid; grid-template-columns:10mm 1fr 62mm; gap:0 5mm; padding:3mm 0; border-top:.3mm solid var(--linea); align-items:center }
+.paso:first-child { border-top:.5mm solid var(--negro) }
+.paso .n { font:700 24pt/1 "Barlow Condensed"; color:var(--rojo); align-self:start }
+.paso h3 { font-size:13.4pt; margin-bottom:1mm } .paso svg { display:block; width:100% }
+.quienp { margin-top:1.4mm; color:var(--gris) } .quienp b { color:var(--negro); font-weight:600 }
+/* Anexo */
+.anexo { display:inline-block; background:var(--indigo); color:#fff; font-weight:600; font-size:9.6pt; letter-spacing:.08em; text-transform:uppercase; padding:.6mm 2.6mm; margin-bottom:2mm }
+.compara col:nth-child(1){width:22%} .compara col:nth-child(2){width:39%}
+.compara td:nth-child(3) { font-weight:500 }
+.compara td, .costos td { padding-top:1.6mm; padding-bottom:1.6mm }
+.hoja ul.simple b { font-weight:600 }
+.tres-pasos { list-style:none; display:grid; grid-template-columns:repeat(3,1fr); gap:6mm }
+.tres-pasos li { border-top:.8mm solid var(--indigo); padding-top:2.2mm; position:relative; padding-left:9mm }
+.tres-pasos i { position:absolute; left:0; top:2.2mm; font:700 21pt/1 "Barlow Condensed"; color:var(--indigo); font-style:normal }
+.tres-pasos b { display:block; font-size:11.4pt; margin-bottom:.6mm }
+.costos col:nth-child(1){width:26%} .costos col:nth-child(2){width:27%}
+.costos td.v { font-weight:700; white-space:nowrap } .costos small { display:block; font-weight:400; font-size:9.2pt; color:var(--gris) }
+.totales { display:grid; grid-template-columns:repeat(3,1fr); gap:5mm; margin-top:2.5mm }
+.totales div { background:var(--crema); border-top:.8mm solid var(--amarillo); padding:3mm 4mm 3.4mm }
+.flota { margin-top:2.5mm; border-left:1mm solid var(--rojo); background:var(--crema); padding:2.2mm 4mm } .flota b { font-weight:700 }
+.totales span { display:block; font-size:10pt } .totales b { display:block; font:700 17pt/1.15 "Barlow Condensed"; white-space:nowrap } .totales small { color:var(--gris); font-size:9.2pt }
+/* Fuentes */
+.fuentes col:nth-child(1){width:21%} .fuentes col:nth-child(2){width:46%}
+.fuentes td { padding-top:1.5mm; padding-bottom:1.5mm; line-height:1.32 }
+.fuentes td b { font-weight:700 } .fuentes .ya{color:#1f7a3d} .fuentes .con,.fuentes .des{color:var(--indigo)} .fuentes .pd,.fuentes .rev{color:var(--rojo)}
+</style>
+</head>
+<body>
+
+<!-- Dibujos reutilizados -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="escudo" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#4F46E5"/><path d="M16 5C12.7 5 9 6.5 9 6.5V17.5C9 22 12 25.5 16 27C20 25.5 23 22 23 17.5V6.5C23 6.5 19.3 5 16 5Z" stroke="#fff" stroke-width="1.5" stroke-linejoin="round" fill="none"/><path d="M12 16L14.5 18.5L20 13" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+    <symbol id="bocina" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="#4f46e5"/><path d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12" stroke="#4f46e5" stroke-width="1.8" fill="none" stroke-linecap="round"/></symbol>
+    <symbol id="chulo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#4f46e5"/><path d="M7 12.5l3.2 3.2L17 9" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="mas" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.2" fill="#fff" stroke="#211818" stroke-width="1.6"/><path d="M12 7v10M7 12h10" stroke="#211818" stroke-width="2" stroke-linecap="round"/></symbol>
+
+    <clipPath id="pantalla"><rect x="22" y="22" width="756" height="476" rx="14"/></clipPath>
+    <symbol id="tableta" viewBox="0 0 800 520">
+      <rect width="800" height="520" rx="34" fill="#1b1b1f"/>
+      <g clip-path="url(#pantalla)">
+        <rect x="22" y="22" width="756" height="476" fill="#e8ebee"/>
+        <rect x="350" y="60" width="150" height="110" fill="#d3e6cf"/>
+        <g stroke="#fff" stroke-linecap="butt" fill="none">
+          <path d="M22 180H580M22 300H580M22 430H580M22 70H580" stroke-width="12"/>
+          <path d="M120 22V498M300 22V498M440 22V498M540 22V498M210 22V498" stroke-width="10"/>
+        </g>
+        <!-- zona de aviso -->
+        <circle cx="300" cy="330" r="74" fill="#d5201a" fill-opacity=".13" stroke="#d5201a" stroke-width="2.5" stroke-dasharray="7 6"/>
+        <!-- ruta -->
+        <path d="M300 498V330Q300 300 330 300H580" stroke="#fff" stroke-width="24" fill="none" stroke-linecap="round"/>
+        <path d="M300 498V330Q300 300 330 300H580" stroke="#4f46e5" stroke-width="15" fill="none" stroke-linecap="round"/>
+        <!-- paradero -->
+        <circle cx="420" cy="300" r="15" fill="#fff" stroke="#4f46e5" stroke-width="4"/>
+        <text x="420" y="306.5" text-anchor="middle" font-size="18" font-weight="700" fill="#4f46e5">P</text>
+        <!-- novedad -->
+        <path d="M520 268l24 42h-48z" fill="#ffe800" stroke="#211818" stroke-width="3" stroke-linejoin="round"/>
+        <text x="520" y="304" text-anchor="middle" font-size="24" font-weight="700" fill="#211818">!</text>
+        <!-- bus -->
+        <circle cx="300" cy="404" r="27" fill="#fff" stroke="#211818" stroke-width="2"/>
+        <path d="M300 386l14 32-14-8-14 8z" fill="#4f46e5"/>
+        <!-- próximo giro -->
+        <rect x="38" y="38" width="262" height="100" rx="12" fill="#211818"/>
+        <path d="M72 116V92q0-14 14-14h20" stroke="#fff" stroke-width="9" fill="none" stroke-linecap="round"/>
+        <path d="M102 62l22 16-22 16z" fill="#fff"/>
+        <text x="146" y="88" font-size="42" font-weight="700" fill="#fff">120 m</text>
+        <text x="146" y="118" font-size="19" fill="#e5e0dc">Gire a la derecha</text>
+        <!-- velocidad -->
+        <circle cx="96" cy="356" r="60" fill="#fff" stroke="#d5201a" stroke-width="5"/>
+        <text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#d5201a">38</text>
+        <text x="96" y="394" text-anchor="middle" font-size="16" fill="#625a58">km/h</text>
+        <circle cx="182" cy="400" r="27" fill="#fff" stroke="#d5201a" stroke-width="8"/>
+        <text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">30</text>
+        <!-- franja de aviso -->
+        <rect x="22" y="446" width="558" height="52" fill="#d5201a"/>
+        <path d="M44 465v14h9l11 9v-32l-11 9z" fill="#fff"/>
+        <path d="M71 464a11 11 0 010 16" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <text x="90" y="480" font-size="23" font-weight="700" fill="#fff">Baje la velocidad · Zona escolar</text>
+        <!-- panel derecho -->
+        <rect x="580" y="22" width="198" height="476" fill="#fff"/>
+        <text x="598" y="58" font-size="13" font-weight="600" fill="#625a58" letter-spacing="1">RUTA</text>
+        <text x="598" y="86" font-size="25" font-weight="700" fill="#211818">Ruta piloto</text>
+        <text x="598" y="108" font-size="15" fill="#625a58">Bus 568 · viaje 3</text>
+        <path d="M598 126H762" stroke="#ddd7d3" stroke-width="2"/>
+        <text x="598" y="154" font-size="13" font-weight="600" fill="#625a58" letter-spacing="1">PRÓXIMO PARADERO</text>
+        <text x="598" y="182" font-size="23" font-weight="700" fill="#211818">Paradero 12</text>
+        <text x="598" y="203" font-size="15" fill="#625a58">a 240 m</text>
+        <path d="M598 221H762" stroke="#ddd7d3" stroke-width="2"/>
+        <text x="598" y="249" font-size="13" font-weight="600" fill="#625a58" letter-spacing="1">REGULARIDAD</text>
+        <rect x="598" y="260" width="164" height="38" rx="19" fill="#eef0ff"/>
+        <text x="680" y="285" text-anchor="middle" font-size="17" font-weight="600" fill="#4f46e5">2 min adelantado</text>
+        <path d="M598 318H762" stroke="#ddd7d3" stroke-width="2"/>
+        <text x="598" y="346" font-size="13" font-weight="600" fill="#625a58" letter-spacing="1">NOVEDAD EN LA RUTA</text>
+        <rect x="598" y="358" width="164" height="84" rx="8" fill="#ffe800"/>
+        <text x="610" y="385" font-size="19" font-weight="700" fill="#211818">Vía cerrada</text>
+        <text x="610" y="407" font-size="14.5" fill="#211818">a 400 m, sobre la ruta</text>
+        <text x="610" y="427" font-size="14.5" fill="#211818">Operativo · 10:40</text>
+        <circle cx="604" cy="472" r="5" fill="#2e9e52"/>
+        <text x="616" y="477" font-size="14" fill="#625a58">Con señal · 10:42</text>
+      </g>
+    </symbol>
+    <!-- piezas para las pantallas por caso -->
+    <g id="marco"><rect width="800" height="520" rx="34" fill="#1b1b1f"/></g>
+    <g id="fondo">
+      <rect x="22" y="22" width="756" height="476" fill="#e8ebee"/>
+      <rect x="350" y="60" width="150" height="110" fill="#d3e6cf"/>
+      <g stroke="#fff" fill="none"><path d="M22 180H580M22 300H580M22 430H580M22 70H580" stroke-width="12"/><path d="M120 22V498M300 22V498M440 22V498M540 22V498M210 22V498" stroke-width="10"/></g>
+      <rect x="580" y="22" width="198" height="476" fill="#fff"/>
+      <text x="598" y="58" font-size="13" font-weight="600" fill="#625a58" letter-spacing="1">RUTA</text>
+      <text x="598" y="86" font-size="25" font-weight="700" fill="#211818">Ruta piloto</text>
+      <text x="598" y="108" font-size="15" fill="#625a58">Bus 568 · viaje 3</text>
+      <path d="M598 126H762M598 221H762M598 318H762" stroke="#ddd7d3" stroke-width="2"/>
+      <text x="598" y="154" font-size="13" font-weight="600" fill="#625a58" letter-spacing="1">PRÓXIMO PARADERO</text>
+      <text x="598" y="182" font-size="23" font-weight="700" fill="#211818">Paradero 12</text>
+      <text x="598" y="203" font-size="15" fill="#625a58">a 240 m</text>
+      <text x="598" y="249" font-size="13" font-weight="600" fill="#625a58" letter-spacing="1">REGULARIDAD</text>
+    </g>
+    <g id="trazo">
+      <path d="M300 498V330Q300 300 330 300H580" stroke="#fff" stroke-width="24" fill="none" stroke-linecap="round"/>
+      <path d="M300 498V330Q300 300 330 300H580" stroke="#4f46e5" stroke-width="15" fill="none" stroke-linecap="round"/>
+      <circle cx="420" cy="300" r="15" fill="#fff" stroke="#4f46e5" stroke-width="4"/>
+      <text x="420" y="306.5" text-anchor="middle" font-size="18" font-weight="700" fill="#4f46e5">P</text>
+    </g>
+    <g id="bus"><circle cx="300" cy="404" r="27" fill="#fff" stroke="#211818" stroke-width="2"/><path d="M300 386l14 32-14-8-14 8z" fill="#4f46e5"/></g>
+    <g id="giro">
+      <rect x="38" y="38" width="262" height="100" rx="12" fill="#211818"/>
+      <path d="M72 116V92q0-14 14-14h20" stroke="#fff" stroke-width="9" fill="none" stroke-linecap="round"/><path d="M102 62l22 16-22 16z" fill="#fff"/>
+      <text x="146" y="88" font-size="42" font-weight="700" fill="#fff">120 m</text>
+      <text x="146" y="118" font-size="19" fill="#e5e0dc">Gire a la derecha</text>
+    </g>
+    <g id="atiempo"><rect x="598" y="260" width="164" height="38" rx="19" fill="#e3f4e8"/><text x="680" y="285" text-anchor="middle" font-size="17" font-weight="600" fill="#1f7a3d">A tiempo</text></g>
+    <g id="consenal"><circle cx="604" cy="472" r="5" fill="#2e9e52"/><text x="616" y="477" font-size="14" fill="#625a58">Con señal · 10:42</text></g>
+    <g id="bocinab"><path d="M44 465v14h9l11 9v-32l-11 9z"/><path d="M71 464a11 11 0 010 16" stroke-width="3" fill="none" stroke-linecap="round"/></g>
+    <g id="vel-ok">
+      <circle cx="96" cy="356" r="60" fill="#fff" stroke="#211818" stroke-width="4"/>
+      <text x="96" y="394" text-anchor="middle" font-size="16" fill="#625a58">km/h</text>
+    </g>
+    <g id="vel-mal">
+      <circle cx="96" cy="356" r="60" fill="#fff" stroke="#d5201a" stroke-width="7"/>
+      <text x="96" y="394" text-anchor="middle" font-size="16" fill="#625a58">km/h</text>
+    </g>
+    <g id="disco"><circle cx="182" cy="400" r="27" fill="#fff" stroke="#d5201a" stroke-width="8"/></g>
+  </defs>
+</svg>
+
+<!-- 1 -->
+<section class="hoja portada">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <div class="heroe">
+    <div>
+      <h1>Gestivo Ruta: una tableta que guía al conductor</h1>
+      <p class="entrada">Una tableta fija en el bus que muestra la ruta, da las indicaciones con voz y avisa al conductor cuando debe bajar la velocidad o hay una novedad en el camino. La información sale de Gestivo.</p>
+      <p class="firma">Propuesta para gerencia, elaborada por Alexander Ardila</p>
+    </div>
+    <svg class="maqueta" viewBox="0 0 800 520"><use href="#tableta"/></svg>
+  </div>
+
+  <div class="pedido">
+    <h2>Qué necesitamos que gerencia apruebe</h2>
+    <ol>
+      <li><b>Un piloto en una ruta</b>Con tres buses, antes de pensar en toda la flota.</li>
+      <li><b>La compra para el piloto</b>Tabletas, soportes con cargador y un plan de datos por tableta.</li>
+      <li><b>Seis decisiones</b>Están en la página 12, cada una con nuestra recomendación.</li>
+    </ol>
+  </div>
+
+  <h2>Para qué sirve</h2>
+  <div class="tres">
+    <div><b>Conducción más segura</b>El conductor recibe el aviso en el momento y en el sitio, no en un reporte días después.</div>
+    <div><b>La operación llega al bus</b>Un cierre de vía o un evento que Operativo registra aparece en la tableta de los buses de esa ruta.</div>
+    <div><b>Un servicio más parejo</b>El conductor sabe si va adelantado o atrasado y cuál es su próximo paradero.</div>
+  </div>
+
+  <h2 style="margin-top:7mm">Por qué se puede hacer ahora</h2>
+  <p class="intro" style="margin-bottom:0">Gestivo ya recibe de GEMA el despacho del día y la posición de unos 150 buses, ya permite cargar el trazado y los paraderos de cada ruta, ya detecta cuándo un bus se sale de ella y ya tiene el registro de novedades de la operación. La tableta es la forma de llevarle todo eso al conductor.</p>
+  <p class="nota">«Gestivo Ruta» es un nombre provisional. Las pantallas de este documento son ilustraciones de cómo se vería.</p>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>1 de 14</span></div>
+</section>
+
+<!-- 2 -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <h2>Qué ve el conductor</h2>
+  <p class="intro">Una sola pantalla, pensada para entenderla de un vistazo. El mapa gira con el bus, como en Waze, y lo importante se dice en voz alta.</p>
+  <svg class="maqueta" viewBox="-40 -14 880 548">
+    <use href="#tableta" width="800" height="520"/>
+    <g font-family="Barlow Condensed, Barlow" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">
+      <g><circle cx="300" cy="38" r="19" fill="#211818" stroke="#fff" stroke-width="3"/><text x="300" y="47">1</text></g>
+      <g><circle cx="24" cy="318" r="19" fill="#211818" stroke="#fff" stroke-width="3"/><text x="24" y="327">2</text></g>
+      <g><circle cx="378" cy="350" r="19" fill="#211818" stroke="#fff" stroke-width="3"/><text x="378" y="359">3</text></g>
+      <g><circle cx="580" cy="446" r="19" fill="#211818" stroke="#fff" stroke-width="3"/><text x="580" y="455">4</text></g>
+      <g><circle cx="778" cy="172" r="19" fill="#211818" stroke="#fff" stroke-width="3"/><text x="778" y="181">5</text></g>
+      <g><circle cx="778" cy="400" r="19" fill="#211818" stroke="#fff" stroke-width="3"/><text x="778" y="409">6</text></g>
+    </g>
+  </svg>
+  <ol class="leyenda">
+    <li><i>1</i><div><b>Próximo giro.</b> Hacia dónde y a qué distancia. La voz lo anuncia antes de llegar.</div></li>
+    <li><i>2</i><div><b>Velocidad y límite.</b> La velocidad del bus y el límite del tramo. Se pone en rojo al pasarlo.</div></li>
+    <li><i>3</i><div><b>La ruta y las zonas.</b> El recorrido que debe seguir, los paraderos y las zonas de cuidado, como un colegio.</div></li>
+    <li><i>4</i><div><b>El aviso del momento.</b> Una franja grande con lo que debe hacer, que también se oye.</div></li>
+    <li><i>5</i><div><b>Paradero y regularidad.</b> El próximo paradero y si va adelantado o atrasado.</div></li>
+    <li><i>6</i><div><b>Novedades.</b> Lo que Operativo registró para esa ruta, con la distancia a la que está.</div></li>
+  </ol>
+  <div class="principios">
+    <h3>Tres reglas de diseño para no distraer</h3>
+    <ul class="simple">
+      <li>Con el bus en movimiento no hay nada que tocar ni que escribir.</li>
+      <li>Todo aviso importante se dice con voz, para no tener que mirar la pantalla.</li>
+      <li>El conductor no inicia sesión ni elige ruta: la tableta sabe en qué bus está y qué viaje tiene.</li>
+    </ul>
+  </div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>2 de 14</span></div>
+</section>
+
+<!-- casos -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <h2>Qué ve el conductor en cada caso</h2>
+  <p class="intro" style="margin-bottom:4mm">La pantalla es la misma. Cambian la franja de abajo, el color de la velocidad y lo que dice la voz.</p>
+  <div class="casos">
+    <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#trazo"/><use href="#bus"/><use href="#giro"/><use href="#vel-ok"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">42</text><use href="#disco"/><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">50</text><use href="#atiempo"/><use href="#consenal"/></g></svg>
+      <figcaption><b>En ruta, todo normal.</b> Sin franja ni voz. Solo el próximo giro, la velocidad y el paradero.</figcaption></figure>
+    <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#trazo"/><use href="#bus"/><use href="#giro"/><use href="#vel-mal"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#d5201a">62</text><use href="#disco"/><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">50</text><rect x="22" y="446" width="558" height="52" fill="#d5201a"/><use href="#bocinab" fill="#fff" stroke="#fff"/><text x="90" y="480" font-size="23" font-weight="700" fill="#fff">Baje la velocidad · Límite 50</text><use href="#atiempo"/><use href="#consenal"/></g></svg>
+      <figcaption><b>Exceso de velocidad.</b> La velocidad se pone en rojo y la voz lo dice. Se quita sola al bajar.</figcaption></figure>
+    <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><circle cx="300" cy="300" r="78" fill="#d5201a" fill-opacity=".13" stroke="#d5201a" stroke-width="2.5" stroke-dasharray="7 6"/><use href="#trazo"/><use href="#bus"/><use href="#giro"/><use href="#vel-ok"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">36</text><use href="#disco"/><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">30</text><rect x="22" y="446" width="558" height="52" fill="#ffe800"/><use href="#bocinab" fill="#211818" stroke="#211818"/><text x="90" y="480" font-size="23" font-weight="700" fill="#211818">Zona escolar a 100 m · Límite 30</text><use href="#atiempo"/><use href="#consenal"/></g></svg>
+      <figcaption><b>Zona de cuidado.</b> Avisa antes de entrar a un colegio, una curva o un punto de accidentes, con su límite.</figcaption></figure>
+    <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#trazo"/><path d="M210 380H292" stroke="#d5201a" stroke-width="5" stroke-dasharray="9 7" fill="none"/><use href="#bus" transform="translate(-90,-24)"/><rect x="38" y="38" width="262" height="100" rx="12" fill="#d5201a"/><path d="M66 88h46" stroke="#fff" stroke-width="9" stroke-linecap="round"/><path d="M104 70l24 18-24 18z" fill="#fff"/><text x="146" y="88" font-size="42" font-weight="700" fill="#fff">90 m</text><text x="146" y="118" font-size="19" fill="#fff">Ruta a la derecha</text><use href="#vel-ok"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">25</text><rect x="22" y="446" width="558" height="52" fill="#d5201a"/><use href="#bocinab" fill="#fff" stroke="#fff"/><text x="90" y="480" font-size="23" font-weight="700" fill="#fff">Se salió de la ruta · Regrese</text><use href="#atiempo"/><use href="#consenal"/></g></svg>
+      <figcaption><b>Fuera de la ruta.</b> Muestra hacia dónde queda el recorrido. Igual avisa si va en sentido contrario.</figcaption></figure>
+    <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#trazo"/><path d="M520 268l24 42h-48z" fill="#ffe800" stroke="#211818" stroke-width="3" stroke-linejoin="round"/><text x="520" y="304" text-anchor="middle" font-size="24" font-weight="700" fill="#211818">!</text><use href="#bus"/><use href="#giro"/><use href="#vel-ok"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">38</text><use href="#disco"/><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">50</text><rect x="22" y="446" width="558" height="52" fill="#ffe800"/><use href="#bocinab" fill="#211818" stroke="#211818"/><text x="90" y="480" font-size="23" font-weight="700" fill="#211818">Vía cerrada a 400 m</text><use href="#atiempo"/><text x="598" y="346" font-size="13" font-weight="600" fill="#625a58" letter-spacing="1">NOVEDAD EN LA RUTA</text><rect x="598" y="358" width="164" height="84" rx="8" fill="#ffe800"/><text x="610" y="385" font-size="19" font-weight="700" fill="#211818">Vía cerrada</text><text x="610" y="407" font-size="14.5" fill="#211818">a 400 m, sobre la ruta</text><text x="610" y="427" font-size="14.5" fill="#211818">Operativo · 10:40</text><use href="#consenal"/></g></svg>
+      <figcaption><b>Novedad en el camino.</b> Aparece en el mapa y en el panel, y la voz avisa al acercarse.</figcaption></figure>
+    <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#trazo"/><use href="#bus"/><use href="#giro"/><use href="#vel-ok"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">40</text><use href="#disco"/><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">50</text><rect x="598" y="260" width="164" height="38" rx="19" fill="#eef0ff"/><text x="680" y="285" text-anchor="middle" font-size="17" font-weight="600" fill="#4f46e5">3 min atrasado</text><rect x="592" y="452" width="176" height="36" rx="6" fill="#fff3c4"/><circle cx="606" cy="470" r="5" fill="#b7791f"/><text x="618" y="475" font-size="14" font-weight="600" fill="#6b4a00">Sin señal · ruta guardada</text></g></svg>
+      <figcaption><b>Sin señal.</b> Sigue guiando con la ruta guardada. Solo dejan de llegar novedades nuevas.</figcaption></figure>
+  </div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>3 de 14</span></div>
+</section>
+
+<!-- novedades -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <h2>Cómo se ven las novedades y los demás avisos</h2>
+  <p class="intro" style="margin-bottom:4mm">Solo llegan las novedades de su ruta y de ese día, en amarillo. Se quitan a la hora de fin o cuando Operativo las cierra.</p>
+  <div class="casos">
+    <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><rect x="22" y="22" width="756" height="476" fill="#fff"/><text x="60" y="74" font-size="18" font-weight="600" fill="#625a58" letter-spacing="1.5">ANTES DE SALIR · RUTA PILOTO</text><text x="60" y="122" font-size="40" font-weight="700" fill="#211818">3 novedades en su ruta hoy</text><rect x="60" y="146" width="680" height="84" rx="10" fill="#fff8bf"/><rect x="60" y="146" width="12" height="84" fill="#ffe800"/><text x="92" y="181" font-size="26" font-weight="700" fill="#211818">Cierre de vías · Calle 30 con carrera 21</text><text x="92" y="212" font-size="21" fill="#211818">De 8:00 a. m. a 2:00 p. m. Siga por la carrera 21.</text><rect x="60" y="242" width="680" height="84" rx="10" fill="#fff8bf"/><rect x="60" y="242" width="12" height="84" fill="#ffe800"/><text x="92" y="277" font-size="26" font-weight="700" fill="#211818">Eventos especiales · Estadio</text><text x="92" y="308" font-size="21" fill="#211818">Desde las 3:00 p. m. Salida de público sobre la vía.</text><rect x="60" y="338" width="680" height="84" rx="10" fill="#fff8bf"/><rect x="60" y="338" width="12" height="84" fill="#ffe800"/><text x="92" y="373" font-size="26" font-weight="700" fill="#211818">Condiciones climáticas · Toda la ruta</text><text x="92" y="404" font-size="21" fill="#211818">Lluvia fuerte. Calles con agua en el tramo final.</text><text x="60" y="470" font-size="20" fill="#625a58">La voz las lee una vez. Se quita sola cuando el bus arranca.</text></g></svg>
+      <figcaption><b>Antes de salir.</b> Con el bus detenido, las novedades del día como las escribió Operativo.</figcaption></figure>
+    <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#trazo"/><path d="M478 300H580" stroke="#d5201a" stroke-width="15" fill="none"/><path d="M478 268l24 42h-48z" fill="#ffe800" stroke="#211818" stroke-width="3" stroke-linejoin="round"/><text x="478" y="304" text-anchor="middle" font-size="24" font-weight="700" fill="#211818">!</text><use href="#bus"/><use href="#giro"/><use href="#vel-ok"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">38</text><use href="#disco"/><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">50</text><rect x="22" y="446" width="558" height="52" fill="#ffe800"/><use href="#bocinab" fill="#211818" stroke="#211818"/><text x="90" y="480" font-size="23" font-weight="700" fill="#211818">Cierre de vías a 300 m</text><use href="#atiempo"/><text x="598" y="346" font-size="13" font-weight="600" fill="#625a58" letter-spacing="1">NOVEDAD EN LA RUTA</text><rect x="598" y="358" width="164" height="84" rx="8" fill="#ffe800"/><text x="610" y="385" font-size="19" font-weight="700" fill="#211818">Cierre de vías</text><text x="610" y="407" font-size="14.5" fill="#211818">Calle 30 con cra. 21</text><text x="610" y="427" font-size="14.5" fill="#211818">Siga por la cra. 21</text><use href="#consenal"/></g></svg>
+      <figcaption><b>Cierre de vía.</b> Tramo cerrado en rojo. En el desvío que marque Operativo no suena «fuera de la ruta».</figcaption></figure>
+    <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#trazo"/><path d="M345 300H580" stroke="#ea580c" stroke-width="15" fill="none" stroke-linecap="round"/><use href="#bus"/><use href="#giro"/><use href="#vel-ok"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">18</text><use href="#disco"/><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">50</text><rect x="22" y="446" width="558" height="52" fill="#ffe800"/><use href="#bocinab" fill="#211818" stroke="#211818"/><text x="90" y="480" font-size="23" font-weight="700" fill="#211818">Congestión adelante · 1 km</text><rect x="598" y="260" width="164" height="38" rx="19" fill="#eef0ff"/><text x="680" y="285" text-anchor="middle" font-size="17" font-weight="600" fill="#4f46e5">4 min atrasado</text><text x="598" y="346" font-size="13" font-weight="600" fill="#625a58" letter-spacing="1">NOVEDAD EN LA RUTA</text><rect x="598" y="358" width="164" height="84" rx="8" fill="#ffe800"/><text x="610" y="385" font-size="19" font-weight="700" fill="#211818">Congestión</text><text x="610" y="407" font-size="14.5" fill="#211818">Calle 30, hacia el sur</text><text x="610" y="427" font-size="14.5" fill="#211818">Operativo · 5:20 p. m.</text><use href="#consenal"/></g></svg>
+      <figcaption><b>Congestión.</b> El tramo lento va en naranja. Muestra el atraso, sin pedir recuperarlo.</figcaption></figure>
+    <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#trazo"/><g stroke="#0284c7" stroke-width="3" stroke-linecap="round" opacity=".55"><path d="M360 60l-10 22M410 90l-10 22M470 56l-10 22M520 100l-10 22M150 200l-10 22M230 230l-10 22M400 200l-10 22M500 220l-10 22M380 360l-10 22M470 390l-10 22M540 340l-10 22M200 330l-10 22"/></g><use href="#bus"/><use href="#giro"/><use href="#vel-ok"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">34</text><use href="#disco"/><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">50</text><rect x="22" y="446" width="558" height="52" fill="#ffe800"/><use href="#bocinab" fill="#211818" stroke="#211818"/><text x="90" y="480" font-size="23" font-weight="700" fill="#211818">Lluvia fuerte · Maneje con cuidado</text><use href="#atiempo"/><text x="598" y="346" font-size="13" font-weight="600" fill="#625a58" letter-spacing="1">NOVEDAD EN LA RUTA</text><rect x="598" y="358" width="164" height="84" rx="8" fill="#ffe800"/><text x="610" y="385" font-size="19" font-weight="700" fill="#211818">Lluvia fuerte</text><text x="610" y="407" font-size="14.5" fill="#211818">Toda la ruta</text><text x="610" y="427" font-size="14.5" fill="#211818">Operativo · 2:10 p. m.</text><use href="#consenal"/></g></svg>
+      <figcaption><b>Novedad de toda la ruta.</b> Lluvia o una restricción: sin punto en el mapa, con franja y voz.</figcaption></figure>
+    <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#trazo"/><use href="#bus"/><use href="#giro"/><use href="#vel-ok"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">44</text><use href="#disco"/><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">50</text><rect x="22" y="446" width="558" height="52" fill="#4f46e5"/><use href="#bocinab" fill="#fff" stroke="#fff"/><text x="90" y="480" font-size="23" font-weight="700" fill="#fff">Va 3 min adelantado · Sin afán</text><rect x="598" y="260" width="164" height="38" rx="19" fill="#eef0ff"/><text x="680" y="285" text-anchor="middle" font-size="17" font-weight="600" fill="#4f46e5">3 min adelantado</text><use href="#consenal"/></g></svg>
+      <figcaption><b>Adelantado o atrasado.</b> Lo dice una sola vez y queda a la vista en el panel. No suena cada minuto.</figcaption></figure>
+    <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#trazo"/><use href="#bus" transform="rotate(180 300 404)"/><rect x="38" y="38" width="262" height="100" rx="12" fill="#d5201a"/><path d="M84 60l30 52h-60z" fill="#fff"/><text x="84" y="104" text-anchor="middle" font-size="30" font-weight="700" fill="#d5201a">!</text><text x="134" y="82" font-size="30" font-weight="700" fill="#fff">Sentido</text><text x="134" y="116" font-size="30" font-weight="700" fill="#fff">contrario</text><use href="#vel-ok"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">22</text><use href="#disco"/><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">50</text><rect x="22" y="446" width="558" height="52" fill="#d5201a"/><use href="#bocinab" fill="#fff" stroke="#fff"/><text x="90" y="480" font-size="23" font-weight="700" fill="#fff">Va en sentido contrario</text><use href="#atiempo"/><use href="#consenal"/></g></svg>
+      <figcaption><b>Sentido contrario.</b> Avisa cuando el bus recorre la ruta al revés durante un trecho, no por un giro corto.</figcaption></figure>
+  </div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>4 de 14</span></div>
+</section>
+
+<!-- 3 -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <h2>Los cuatro avisos de la primera versión</h2>
+  <p class="intro">Cada aviso aparece en la pantalla y se oye. Los límites, las zonas y los textos los define Operativo desde Gestivo, sin tocar las tabletas.</p>
+  <div class="avisos">
+    <div class="aviso">
+      <div class="tit"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="#fff" stroke="#d5201a" stroke-width="6"/><text x="24" y="31" text-anchor="middle" font-size="19" font-weight="700" fill="#211818">50</text></svg><h3>Velocidad</h3></div>
+      <p>Avisa cuando el bus pasa el límite y antes de entrar a una zona de cuidado: un colegio, una curva o un punto donde ha habido accidentes.</p>
+      <div class="voz"><svg><use href="#bocina"/></svg><span>«Baje la velocidad. El límite aquí es 50.»<br>«Zona escolar a 200 metros.»</span></div>
+      <p class="sale"><b>Sale de:</b> el límite que se defina (la norma dice 50; Gestivo hoy mide desde 60), más las zonas que Operativo confirme.</p>
+    </div>
+    <div class="aviso">
+      <div class="tit"><svg viewBox="0 0 48 48"><path d="M24 5l21 37H3z" fill="#ffe800" stroke="#211818" stroke-width="3.5" stroke-linejoin="round"/><path d="M24 19v11" stroke="#211818" stroke-width="4" stroke-linecap="round"/><circle cx="24" cy="36" r="2.4" fill="#211818"/></svg><h3>Novedades de la operación</h3></div>
+      <p>Un cierre de vía, una congestión, lluvia fuerte o un evento que afecte la ruta le llega al conductor cuando se acerca al sitio.</p>
+      <div class="voz"><svg><use href="#bocina"/></svg><span>«Vía cerrada más adelante. Atienda las instrucciones de Operativo.»</span></div>
+      <p class="sale"><b>Sale de:</b> las novedades que Operativo ya registra en Gestivo, por ruta.</p>
+    </div>
+    <div class="aviso">
+      <div class="tit"><svg viewBox="0 0 48 48"><path d="M10 44V24q0-10 10-10h4" stroke="#4f46e5" stroke-width="6" fill="none" stroke-linecap="round"/><path d="M10 28q0-6 10-9l16-5" stroke="#d5201a" stroke-width="4" fill="none" stroke-linecap="round" stroke-dasharray="5 6"/><path d="M22 6l10 8-10 8z" fill="#4f46e5"/></svg><h3>Desvío y sentido</h3></div>
+      <p>Avisa si el bus se sale del recorrido o va en sentido contrario al de la ruta. Operativo también lo ve en Gestivo.</p>
+      <div class="voz"><svg><use href="#bocina"/></svg><span>«Se salió de la ruta.»<br>«Va en sentido contrario al de la ruta.»</span></div>
+      <p class="sale"><b>Sale de:</b> el mismo cálculo con el que Gestivo ya compara cada bus con el trazado de su ruta.</p>
+    </div>
+    <div class="aviso">
+      <div class="tit"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="#fff" stroke="#4f46e5" stroke-width="5"/><path d="M24 12v12l8 6" stroke="#211818" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><h3>Paraderos y regularidad</h3></div>
+      <p>Anuncia el próximo paradero y le dice al conductor si va adelantado o atrasado frente a su despacho.</p>
+      <div class="voz"><svg><use href="#bocina"/></svg><span>«Próximo paradero a 300 metros.»<br>«Va dos minutos adelantado.»</span></div>
+      <p class="sale"><b>Sale de:</b> los paraderos del trazado y el despacho del día que Gestivo recibe de GEMA.</p>
+    </div>
+  </div>
+  <div class="principios" style="margin-top:7mm">
+    <h3>Lo que no hace esta primera versión</h3>
+    <p>No calcula rutas alternas: el bus sigue su recorrido autorizado y la tableta lo guía sobre él. Tampoco le pide al conductor que reporte nada. Las dos cosas quedan para después del piloto.</p>
+  </div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>5 de 14</span></div>
+</section>
+
+<!-- 4 -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <h2>De dónde sale la información</h2>
+  <p class="intro">La tableta no es un sistema aparte. Recibe de Gestivo lo que necesita, usa su propio GPS para ubicarse al instante y le devuelve a Gestivo lo que pasó en el recorrido.</p>
+  <svg class="maqueta" viewBox="0 0 900 300">
+    <defs><marker id="punta" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="#211818"/></marker></defs>
+    <!-- GEMA -->
+    <rect x="4" y="70" width="190" height="160" rx="10" fill="#f7f4f1" stroke="#211818" stroke-width="2"/>
+    <text x="99" y="104" text-anchor="middle" font-size="24" font-weight="700" fill="#211818">GEMA</text>
+    <text x="99" y="136" text-anchor="middle" font-size="16" fill="#211818">Despacho del día</text>
+    <text x="99" y="160" text-anchor="middle" font-size="16" fill="#211818">Bus, ruta y conductor</text>
+    <text x="99" y="184" text-anchor="middle" font-size="16" fill="#211818">GPS de la flota,</text>
+    <text x="99" y="206" text-anchor="middle" font-size="16" fill="#211818">cada minuto</text>
+    <path d="M200 150H318" stroke="#211818" stroke-width="3" marker-end="url(#punta)"/>
+    <!-- Gestivo -->
+    <rect x="326" y="14" width="260" height="272" rx="12" fill="#4f46e5"/>
+    <use href="#escudo" x="352" y="32" width="34" height="34"/>
+    <rect x="352" y="32" width="34" height="34" rx="8" fill="none" stroke="#fff" stroke-width="1.5"/>
+    <text x="396" y="58" font-size="26" font-weight="700" fill="#fff">GESTIVO</text>
+    <g font-size="16.5" fill="#fff">
+      <text x="352" y="100">• Trazado y paraderos de la ruta</text>
+      <text x="352" y="128">• Viaje de cada bus hoy</text>
+      <text x="352" y="156">• Novedades de la operación</text>
+      <text x="352" y="184">• Límites y zonas de cuidado</text>
+      <text x="352" y="212">• Textos de los avisos</text>
+    </g>
+    <text x="352" y="252" font-size="14.5" fill="#dfe1ff">Operativo lo administra desde</text>
+    <text x="352" y="270" font-size="14.5" fill="#dfe1ff">su computador, como hoy.</text>
+    <!-- flechas -->
+    <path d="M594 110H700" stroke="#211818" stroke-width="3" marker-end="url(#punta)"/>
+    <text x="647" y="96" text-anchor="middle" font-size="14.5" font-weight="600" fill="#211818">ruta, avisos</text>
+    <text x="647" y="132" text-anchor="middle" font-size="14.5" fill="#625a58">y novedades</text>
+    <path d="M700 196H594" stroke="#211818" stroke-width="3" marker-end="url(#punta)"/>
+    <text x="647" y="182" text-anchor="middle" font-size="14.5" font-weight="600" fill="#211818">posición y</text>
+    <text x="647" y="218" text-anchor="middle" font-size="14.5" fill="#625a58">avisos dados</text>
+    <!-- Tableta -->
+    <rect x="708" y="50" width="188" height="200" rx="16" fill="#1b1b1f"/>
+    <rect x="718" y="60" width="168" height="180" rx="8" fill="#fff"/>
+    <text x="802" y="92" text-anchor="middle" font-size="22" font-weight="700" fill="#211818">Tableta</text>
+    <text x="802" y="124" text-anchor="middle" font-size="16" fill="#211818">GPS propio,</text>
+    <text x="802" y="146" text-anchor="middle" font-size="16" fill="#211818">al instante</text>
+    <text x="802" y="176" text-anchor="middle" font-size="16" fill="#211818">Voz</text>
+    <text x="802" y="206" text-anchor="middle" font-size="16" fill="#211818">Ruta y mapa</text>
+    <text x="802" y="228" text-anchor="middle" font-size="16" fill="#211818">guardados</text>
+  </svg>
+
+  <div class="dos">
+    <div>
+      <h3>Lo que Gestivo ya tiene</h3>
+      <ul class="lista">
+        <li><svg><use href="#chulo"/></svg><span>El despacho del día y la posición de los buses, que llegan de GEMA.</span></li>
+        <li><svg><use href="#chulo"/></svg><span>Dónde cargar el trazado y los paraderos de cada ruta.</span></li>
+        <li><svg><use href="#chulo"/></svg><span>El cálculo que dice si un bus va en su ruta, desviado o en sentido contrario.</span></li>
+        <li><svg><use href="#chulo"/></svg><span>El registro de novedades de la operación, por ruta.</span></li>
+        <li><svg><use href="#chulo"/></svg><span>El límite de velocidad y el reporte de excesos por conductor.</span></li>
+        <li><svg><use href="#chulo"/></svg><span>La forma de conectar un equipo fijo sin usuario ni clave, que ya usan las pantallas informativas.</span></li>
+      </ul>
+    </div>
+    <div>
+      <h3>Lo que hay que construir</h3>
+      <ul class="lista">
+        <li><svg><use href="#mas"/></svg><span>La pantalla de la tableta, con el mapa que gira con el bus.</span></li>
+        <li><svg><use href="#mas"/></svg><span>Las indicaciones de giro y la voz.</span></li>
+        <li><svg><use href="#mas"/></svg><span>Las zonas de cuidado, que Operativo marca sobre el mapa.</span></li>
+        <li><svg><use href="#mas"/></svg><span>El punto, la hora de fin y el desvío permitido de cada novedad.</span></li>
+        <li><svg><use href="#mas"/></svg><span>El funcionamiento sin internet, con la ruta guardada en la tableta.</span></li>
+        <li><svg><use href="#mas"/></svg><span>La administración de las tabletas: en qué bus está cada una y cuándo se conectó.</span></li>
+        <li><svg><use href="#mas"/></svg><span>La consulta del despacho de GEMA durante el día, no solo en la madrugada.</span></li>
+      </ul>
+    </div>
+  </div>
+  <p class="nota">El GPS de GEMA se actualiza cada minuto. Sirve para vigilar la flota, pero no para decirle a un conductor que gire en 100 metros: por eso la tableta usa el suyo.</p>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>6 de 14</span></div>
+</section>
+
+<!-- configuración -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <h2>Cómo se configuran el bus y la ruta</h2>
+  <p class="intro" style="margin-bottom:4mm">El conductor no configura nada. La ruta se prepara una vez en Gestivo, la tableta se une a su bus una vez, y el viaje de cada día llega solo.</p>
+  <div class="pasos">
+    <div class="paso"><span class="n">1</span><div><h3>La ruta se prepara una vez, en Gestivo</h3><p>Operativo sube el trazado de la ruta, que hoy se dibuja en Google Maps, con sus paraderos. Después marca sobre el mapa las zonas de cuidado y el límite de cada una. Si la ruta cambia, sube el trazado nuevo y las tabletas lo toman solas.</p><p class="quienp"><b>Lo hace:</b> Operativo, desde su computador.</p></div>
+      <svg viewBox="0 0 800 520"><rect x="2" y="2" width="796" height="516" rx="14" fill="#fff" stroke="#211818" stroke-width="3"/><rect x="3.5" y="3.5" width="170" height="513" rx="12" fill="#f7f4f1"/><use href="#escudo" x="20" y="22" width="34" height="34"/><text x="62" y="47" font-size="22" font-weight="700" fill="#211818">GESTIVO</text><text x="22" y="104" font-size="18" fill="#625a58">Operativo</text><rect x="14" y="120" width="148" height="36" rx="8" fill="#eef0ff"/><text x="26" y="144" font-size="18" font-weight="600" fill="#4f46e5">Rutas</text><text x="22" y="186" font-size="18" fill="#625a58">Novedades</text><text x="22" y="222" font-size="18" fill="#625a58">Tabletas</text>
+        <text x="198" y="50" font-size="26" font-weight="700" fill="#211818">Ruta piloto</text><rect x="620" y="22" width="156" height="40" rx="8" fill="#4f46e5"/><text x="698" y="48" text-anchor="middle" font-size="18" font-weight="600" fill="#fff">Subir trazado</text>
+        <rect x="198" y="78" width="330" height="416" fill="#e8ebee"/><g stroke="#fff" stroke-width="9" fill="none"><path d="M198 190H528M198 330H528M198 430H528M290 78V494M420 78V494"/></g><path d="M250 470V220Q250 190 280 190H470Q500 190 500 220V400" stroke="#4f46e5" stroke-width="11" fill="none" stroke-linecap="round"/><g fill="#fff" stroke="#4f46e5" stroke-width="4"><circle cx="250" cy="380" r="10"/><circle cx="350" cy="190" r="10"/><circle cx="500" cy="300" r="10"/></g><circle cx="250" cy="270" r="48" fill="#d5201a" fill-opacity=".14" stroke="#d5201a" stroke-width="2.5" stroke-dasharray="7 6"/>
+        <text x="548" y="104" font-size="15" font-weight="600" fill="#625a58" letter-spacing="1">TRAZADO</text><text x="548" y="130" font-size="19" fill="#211818">Versión 3 · vigente</text><text x="548" y="154" font-size="19" fill="#211818">24 paraderos</text>
+        <text x="548" y="204" font-size="15" font-weight="600" fill="#625a58" letter-spacing="1">ZONAS DE CUIDADO</text><g font-size="19" fill="#211818"><text x="548" y="232">Zona escolar</text><text x="776" y="232" text-anchor="end" font-weight="700">30</text><text x="548" y="266">Curva cerrada</text><text x="776" y="266" text-anchor="end" font-weight="700">40</text><text x="548" y="300">Punto de accidentes</text><text x="776" y="300" text-anchor="end" font-weight="700">40</text></g><path d="M548 242H776M548 276H776" stroke="#ddd7d3" stroke-width="2"/><rect x="548" y="326" width="228" height="40" rx="8" fill="#fff" stroke="#211818" stroke-width="2"/><text x="662" y="352" text-anchor="middle" font-size="18" font-weight="600" fill="#211818">+ Marcar una zona</text></svg></div>
+
+    <div class="paso"><span class="n">2</span><div><h3>Cada tableta se une a su bus, una sola vez</h3><p>Al encenderla por primera vez, la tableta muestra un código. Operativo lo escribe en Gestivo y elige el bus. Desde ahí la tableta queda unida a ese bus, sin usuarios ni claves. Si se cambia de bus, se vuelve a unir.</p><p class="quienp"><b>Lo hace:</b> Operativo o Sistemas, al instalarla.</p></div>
+      <svg viewBox="0 0 800 520"><use href="#marco"/><rect x="22" y="22" width="756" height="476" rx="14" fill="#fff"/><use href="#escudo" x="340" y="60" width="44" height="44"/><text x="394" y="94" font-size="30" font-weight="700" fill="#211818">GESTIVO</text><text x="400" y="170" text-anchor="middle" font-size="30" font-weight="600" fill="#211818">Una esta tableta a un bus</text><rect x="200" y="204" width="400" height="130" rx="16" fill="#eef0ff"/><text x="400" y="296" text-anchor="middle" font-size="92" font-weight="700" fill="#4f46e5" letter-spacing="6">483 921</text><text x="400" y="386" text-anchor="middle" font-size="23" fill="#625a58">Escriba este código en Gestivo, en</text><text x="400" y="418" text-anchor="middle" font-size="23" font-weight="600" fill="#211818">Operativo › Tabletas</text><text x="400" y="466" text-anchor="middle" font-size="18" fill="#625a58">El código vence en 10 minutos</text></svg></div>
+
+    <div class="paso"><span class="n">3</span><div><h3>El viaje de cada día llega solo</h3><p>Antes de salir, la tableta muestra el viaje que GEMA tiene programado para ese bus. Cuando el despacho lo confirma, carga esa ruta y empieza a guiar. Para eso Gestivo debe consultar a GEMA durante el día; hoy lo hace una vez, en la madrugada.</p><p class="quienp"><b>Lo hace:</b> nadie. Sale del despacho. La consulta es por construir.</p></div>
+      <svg viewBox="0 0 800 520"><use href="#marco"/><rect x="22" y="22" width="756" height="476" rx="14" fill="#fff"/><text x="70" y="96" font-size="20" font-weight="600" fill="#625a58" letter-spacing="1.5">SU VIAJE</text><text x="70" y="168" font-size="64" font-weight="700" fill="#211818">Ruta piloto</text><text x="70" y="220" font-size="30" fill="#211818">Bus 568 · viaje 3 · sale a las 10:15</text><path d="M70 256H730" stroke="#ddd7d3" stroke-width="2"/><use href="#chulo" x="70" y="286" width="38" height="38"/><text x="124" y="314" font-size="26" fill="#211818">Ruta y paraderos cargados</text><use href="#chulo" x="70" y="342" width="38" height="38"/><text x="124" y="370" font-size="26" fill="#211818">Mapa guardado en la tableta</text><use href="#chulo" x="70" y="398" width="38" height="38"/><text x="124" y="426" font-size="26" fill="#211818">2 novedades para esta ruta</text><text x="70" y="474" font-size="20" fill="#625a58">Empieza a guiar cuando el bus arranque.</text></svg></div>
+
+    <div class="paso"><span class="n">4</span><div><h3>Si no hay despacho o la ruta cambia</h3><p>Cuando GEMA no tiene viaje para ese bus, la tableta deja elegir la ruta de una lista, solo con el bus detenido. Operativo también puede asignarla desde Gestivo. Queda anotado quién la eligió.</p><p class="quienp"><b>Lo hace:</b> el conductor o Operativo, como excepción.</p></div>
+      <svg viewBox="0 0 800 520"><use href="#marco"/><rect x="22" y="22" width="756" height="476" rx="14" fill="#fff"/><text x="70" y="92" font-size="34" font-weight="700" fill="#211818">No hay viaje asignado al bus 568</text><text x="70" y="130" font-size="22" fill="#625a58">Elija la ruta. Solo se puede con el bus detenido.</text><g font-size="30" font-weight="700" fill="#211818"><rect x="70" y="164" width="660" height="78" rx="12" fill="#eef0ff" stroke="#4f46e5" stroke-width="3"/><text x="100" y="213">A - 16 MIRAMAR</text><rect x="70" y="260" width="660" height="78" rx="12" fill="#f7f4f1"/><text x="100" y="309">D - 6</text><rect x="70" y="356" width="660" height="78" rx="12" fill="#f7f4f1"/><text x="100" y="405">D - 7 ECOLOGICA</text></g><text x="70" y="474" font-size="20" fill="#625a58">Operativo también puede asignarla desde Gestivo.</text></svg></div>
+  </div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>7 de 14</span></div>
+</section>
+
+<!-- fuentes -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <h2>De dónde salen la ruta, los límites y las zonas</h2>
+  <p class="intro" style="margin-bottom:4mm">Buena parte se puede traer sin digitarla: de lo que Gestivo ya guarda y de mapas abiertos en internet. La regla es que Gestivo propone y Operativo confirma. Nada llega a la tableta sin que una persona lo revise.</p>
+  <ol class="tres-pasos" style="margin-bottom:4mm">
+    <li><i>1</i><b>Gestivo propone</b>Muestra sobre el mapa de la ruta los límites y los sitios de cuidado que encontró.</li>
+    <li><i>2</i><b>Operativo confirma</b>Acepta, corrige o descarta, y agrega lo que conoce.</li>
+    <li><i>3</i><b>La tableta lo recibe</b>Lo confirmado baja solo a las tabletas.</li>
+  </ol>
+  <table class="fuentes"><colgroup><col><col><col></colgroup>
+    <tr><th>Dato</th><th>De dónde puede salir</th><th>Cómo está hoy</th></tr>
+    <tr><td>Trazado de la ruta</td><td>El archivo que Operativo dibuja en Google Maps. Como alternativa, la tableta puede grabarlo haciendo la ruta una vez.</td><td><b class="ya">Ya está</b> la carga. Grabarlo es por construir.</td></tr>
+    <tr><td>Paraderos</td><td>Vienen en el mismo archivo. Se pueden comparar con los sitios donde de verdad suben pasajeros, que Gestivo ya conoce.</td><td><b class="ya">Ya está</b> el dato. Falta la comparación.</td></tr>
+    <tr><td>Límite general</td><td>La norma nacional: 50 km/h en vías urbanas (Ley 2251 de 2022). La autoridad de tránsito puede fijar límites menores con señal.</td><td><b class="pd">Por decidir:</b> hoy Gestivo cuenta el exceso desde 60 km/h.</td></tr>
+    <tr><td>Límite de cada calle</td><td>Un mapa abierto y gratuito (OpenStreetMap), el mismo que usará la tableta. Trae el límite solo en las calles donde alguien lo anotó.</td><td><b class="rev">Por revisar</b> cuántas calles de la ruta lo traen. Lo que falte lo pone Operativo.</td></tr>
+    <tr><td>Colegios, hospitales y clínicas</td><td>El mismo mapa abierto trae dónde están. Gestivo arma la zona de los que quedan sobre la ruta.</td><td><b class="con">Por construir.</b> Operativo confirma y pone el límite.</td></tr>
+    <tr><td>Sitios donde más se excede la velocidad</td><td>El historial de excesos que GEMA le entrega a Gestivo, con el punto exacto de cada uno.</td><td><b class="ya">Ya está</b> el dato. Falta proponerlo como zona.</td></tr>
+    <tr><td>Frenadas y maniobras bruscas</td><td>Los eventos del GPS de los buses, que Gestivo ya recibe con su ubicación.</td><td><b class="ya">Ya está</b> el dato. Falta proponerlo como zona.</td></tr>
+    <tr><td>Sitios de accidentes</td><td>Los accidentes registrados en Gestivo, que hoy tienen la dirección escrita y no el punto.</td><td><b class="con">Por construir:</b> ubicar la dirección en el mapa, o marcarla a mano.</td></tr>
+    <tr><td>Novedades del día</td><td>Las registra Operativo, que ya puede verificarlas en internet desde Gestivo.</td><td><b class="ya">Ya está</b> el registro. Falta el punto en el mapa.</td></tr>
+    <tr><td>Congestión en vivo</td><td>Solo la dan servicios de pago, que también venden el límite de cada calle.</td><td><b class="des">Después del piloto,</b> si hace falta. Por cotizar.</td></tr>
+  </table>
+  <p class="nota" style="margin-top:3mm">El límite que trae un mapa de internet puede estar desactualizado frente a la señal de la vía. Por eso se propone y se confirma, y manda siempre la señal.</p>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>8 de 14</span></div>
+</section>
+
+<!-- 5 -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <h2>Las etapas</h2>
+  <p class="intro">Son seis y van en orden. Las cinco primeras se prueban en recorridos acompañados. Al terminar cada una se le muestra a Operativo y se corrige antes de seguir.</p>
+  <ol class="ruta">
+    <li><span class="parada">1</span><h3>Preparación</h3>
+      <div class="par"><div><p>Se elige la ruta del piloto, se revisan su trazado y sus paraderos en Gestivo, y se compran las tabletas y los soportes.</p><p class="listo"><b>Termina cuando</b> la ruta está completa en Gestivo y hay una tableta para probar.</p></div>
+      <div class="quien"><b>Gerencia y Operativo</b>Aprueban la compra y eligen la ruta.</div></div></li>
+    <li><span class="parada">2</span><h3>La tableta conoce su bus y su ruta</h3>
+      <div class="par"><div><p>La tableta se conecta a Gestivo, muestra el mapa con la ruta y la posición del bus, y sigue funcionando sin internet.</p><p class="listo"><b>Termina cuando</b> muestra su ruta y su posición durante todo un recorrido.</p></div>
+      <div class="quien"><b>Operativo</b>Asigna cada tableta a un bus.</div></div></li>
+    <li><span class="parada">3</span><h3>Indicaciones y velocidad</h3>
+      <div class="par"><div><p>El próximo giro con voz, la velocidad del bus y los avisos de límite y de zonas de cuidado.</p><p class="listo"><b>Termina cuando</b> los avisos suenan en el sitio correcto en un recorrido de prueba.</p></div>
+      <div class="quien"><b>Operativo</b>Marca las zonas y define los límites.</div></div></li>
+    <li><span class="parada">4</span><h3>Novedades y desvíos</h3>
+      <div class="par"><div><p>Las novedades que registra Operativo llegan a la tableta, y esta avisa si el bus se sale de la ruta o va en sentido contrario.</p><p class="listo"><b>Termina cuando</b> una novedad creada en Gestivo aparece en la tableta en ruta.</p></div>
+      <div class="quien"><b>Operativo</b>Registra las novedades en el momento, con su punto y su hora de fin.</div></div></li>
+    <li><span class="parada">5</span><h3>Paraderos y regularidad</h3>
+      <div class="par"><div><p>El próximo paradero y el aviso de adelantado o atrasado.</p><p class="listo"><b>Termina cuando</b> lo que dice la tableta coincide con el despacho en un recorrido.</p></div>
+      <div class="quien"><b>Operativo</b>Compara con el despacho.</div></div></li>
+    <li><span class="parada">6</span><h3>Piloto en operación real</h3>
+      <div class="par"><div><p>Tres buses de la ruta trabajan con la tableta en su servicio normal, y se mide el resultado.</p><p class="listo"><b>Termina cuando</b> gerencia decide extenderlo, ajustarlo o detenerlo.</p></div>
+      <div class="quien"><b>Conductores, Operativo y gerencia</b>Lo usan, le hacen seguimiento y deciden.</div></div></li>
+  </ol>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>9 de 14</span></div>
+</section>
+
+<!-- 6 -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <h2>El piloto: qué se mide y qué se compra</h2>
+  <p class="intro">El piloto sirve para decidir con datos. Se compara a los mismos conductores antes de la tableta y con ella, con la información que Gestivo ya guarda.</p>
+  <div class="medidas">
+    <div class="medida"><svg viewBox="0 0 120 70"><rect x="14" y="10" width="38" height="52" fill="#211818"/><rect x="68" y="30" width="38" height="32" fill="#eef0ff" stroke="#4f46e5" stroke-width="2.5" stroke-dasharray="5 4"/><text x="87" y="53" text-anchor="middle" font-size="20" font-weight="700" fill="#4f46e5">?</text><path d="M4 62H116" stroke="#211818" stroke-width="2"/></svg><b>Excesos de velocidad</b><span>Cuántas veces pasan el límite, por bus y por conductor.</span></div>
+    <div class="medida"><svg viewBox="0 0 120 70"><rect x="14" y="22" width="38" height="40" fill="#211818"/><rect x="68" y="38" width="38" height="24" fill="#eef0ff" stroke="#4f46e5" stroke-width="2.5" stroke-dasharray="5 4"/><text x="87" y="57" text-anchor="middle" font-size="20" font-weight="700" fill="#4f46e5">?</text><path d="M4 62H116" stroke="#211818" stroke-width="2"/></svg><b>Desvíos de la ruta</b><span>Cuántas veces el bus se sale del recorrido.</span></div>
+    <div class="medida"><svg viewBox="0 0 120 70"><rect x="14" y="16" width="38" height="46" fill="#211818"/><rect x="68" y="34" width="38" height="28" fill="#eef0ff" stroke="#4f46e5" stroke-width="2.5" stroke-dasharray="5 4"/><text x="87" y="55" text-anchor="middle" font-size="20" font-weight="700" fill="#4f46e5">?</text><path d="M4 62H116" stroke="#211818" stroke-width="2"/></svg><b>Regularidad</b><span>Qué tanto se adelantan o se atrasan frente al despacho.</span></div>
+    <div class="medida"><svg viewBox="0 0 120 70"><path d="M14 12h92v36H52l-14 14V48H14z" fill="#eef0ff" stroke="#4f46e5" stroke-width="2.5" stroke-linejoin="round"/><path d="M28 24h64M28 36h44" stroke="#4f46e5" stroke-width="3.5" stroke-linecap="round"/></svg><b>Opinión de los conductores</b><span>Si les ayuda, si los distrae y qué le cambiarían.</span></div>
+  </div>
+  <p class="nota" style="margin-top:0">La barra negra es lo que Gestivo ya tiene de esos buses. La punteada es lo que el piloto va a responder.</p>
+
+  <div class="grupo"><h3>Lo que hay que comprar para el piloto</h3>
+    <div class="item"><span class="caja"></span><div><b>Cuatro tabletas económicas</b><br>Tres para los buses y una para desarrollo y pruebas. Con GPS y datos móviles; no tienen que ser de alta gama.</div></div>
+    <div class="item"><span class="caja"></span><div><b>Un soporte fijo con seguro por bus</b><br>Ubicado donde el conductor la vea sin quitar la vista de la vía y sin tapar espejos ni tablero.</div></div>
+    <div class="item"><span class="caja"></span><div><b>Un cargador conectado al bus</b><br>La tableta trabaja todo el turno con la pantalla encendida. Según el bus, puede necesitar un convertidor de corriente.</div></div>
+    <div class="item"><span class="caja"></span><div><b>Un plan de datos por tableta</b><br>El consumo es bajo: la ruta y el mapa quedan guardados y solo viajan las novedades y la posición.</div></div>
+  </div>
+  <div class="grupo"><h3>Lo que pone cada área</h3>
+    <div class="item"><span class="caja"></span><div><b>Operativo</b><br>La ruta al día, las zonas de cuidado, las novedades y quien acompañe los recorridos de prueba.</div></div>
+    <div class="item"><span class="caja"></span><div><b>Conductores del piloto</b><br>Una explicación corta antes de empezar y su opinión al terminar.</div></div>
+    <div class="item"><span class="caja"></span><div><b>Sistemas</b><br>La construcción de la app, la instalación en las tabletas y el acompañamiento durante el piloto.</div></div>
+  </div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>10 de 14</span></div>
+</section>
+
+<!-- reglas -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <h2>Las reglas del piloto</h2>
+  <p class="intro" style="margin-bottom:4mm">Para que el resultado sirva para decidir, las reglas se acuerdan antes de empezar. Estas son las que proponemos; los tiempos son estimados.</p>
+  <div class="reglas">
+    <div><h3>Se mide por conductor, no por bus</h3><p>Los conductores cambian de bus. Se compara a cada conductor con su propio historial y con los demás buses de la misma ruta en las mismas semanas.</p></div>
+    <div><h3>El éxito se define antes</h3><p>Gerencia fija cuánto dura el piloto (estimamos ocho semanas) y cuánto deben bajar los excesos para extenderlo. Es la decisión 6.</p></div>
+    <div><h3>La tableta solo avisa</h3><p>El reporte oficial de excesos sigue siendo el de GEMA. Lo que mide la tableta se usa para avisar y para evaluar el piloto.</p></div>
+    <div><h3>Si la tableta falla, el bus sale igual</h3><p>No es requisito para operar. El conductor lo informa en el despacho y Sistemas la revisa.</p></div>
+    <div><h3>Alguien responde por el equipo</h3><p>La tableta queda fija en el bus, con seguro. Recomendamos que Operativo la reciba con acta y la revise al empezar el día.</p></div>
+    <div><h3>Los conductores saben qué se registra</h3><p>Antes de empezar se les explica qué hace la tableta, qué datos guarda y para qué. Se revisa con Gestión Humana.</p></div>
+  </div>
+  <div class="seccion">
+    <h2>Riesgos y cómo se atienden</h2>
+    <table class="riesgos"><colgroup><col><col></colgroup>
+      <tr><th>Riesgo</th><th>Qué se hace</th></tr>
+      <tr><td>Que la tableta distraiga</td><td>Nada que tocar en movimiento, avisos por voz y pantalla oscura de noche.</td></tr>
+      <tr><td>Falsas alarmas</td><td>El GPS de la tableta se calibra en los recorridos de prueba, antes de entregarla a un conductor.</td></tr>
+      <tr><td>Que la voz no se oiga</td><td>Se prueba con el bus en marcha. Si no alcanza, se agrega un parlante.</td></tr>
+      <tr><td>Que las novedades lleguen tarde</td><td>Solo sirve si Operativo las registra en el momento. Se acuerda antes de la etapa 4.</td></tr>
+      <tr><td>Que GEMA no responda</td><td>La tableta sigue con la última ruta, o se elige de la lista con el bus detenido.</td></tr>
+      <tr><td>Que no haya señal</td><td>La ruta, las zonas y el mapa quedan guardados en la tableta.</td></tr>
+      <tr><td>Calor, robo o descarga</td><td>Soporte con seguro y cargador fijo. Gestivo avisa si una tableta deja de reportar.</td></tr>
+      <tr><td>Normas</td><td>Por confirmar antes del piloto: pantallas en la cabina y el aviso a los conductores sobre sus datos.</td></tr>
+    </table>
+  </div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>11 de 14</span></div>
+</section>
+
+<!-- 7 -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <h2>Seis decisiones de gerencia</h2>
+  <p class="intro" style="margin-bottom:3.5mm">Se pueden marcar en esta hoja. La primera opción es la que recomendamos.</p>
+
+  <div class="dec"><span class="n">1</span><div><h3>¿En qué ruta se hace el piloto?</h3>
+    <div class="ops"><span><i class="caja"></i>La que proponga Operativo, por tener el trazado y los paraderos más completos</span><span><i class="caja"></i><span>Otra: <u class="raya" style="text-decoration:none;width:45mm"></u></span></span></div></div></div>
+  <div class="dec"><span class="n">2</span><div><h3>¿Cuántas tabletas se compran?</h3>
+    <div class="ops"><span><i class="caja"></i>Cuatro: tres para los buses y una para desarrollo</span><span><i class="caja"></i><span>Otra cantidad: <u class="raya" style="text-decoration:none"></u></span></span></div></div></div>
+  <div class="dec"><span class="n">3</span><div><h3>¿Los avisos que recibe el conductor quedan en su historial?</h3>
+    <div class="ops"><span><i class="caja"></i>En el piloto solo informan y se usan para medir. Se decide al terminar</span><span><i class="caja"></i>Quedan en el historial del conductor desde el inicio</span></div></div></div>
+  <div class="dec"><span class="n">4</span><div><h3>¿Quién administra en Operativo las zonas y las novedades?</h3>
+    <div class="ops"><span><i class="caja"></i>Una persona responsable, que Operativo designe</span><span><i class="caja"></i>El equipo de Operativo en turno</span></div></div></div>
+  <div class="dec"><span class="n">5</span><div><h3>¿Qué límite general usa la tableta?</h3>
+    <div class="ops"><span><i class="caja"></i>50 km/h, el de la norma para vías urbanas</span><span><i class="caja"></i>60 km/h, desde donde Gestivo cuenta hoy el exceso</span></div></div></div>
+  <div class="dec"><span class="n">6</span><div><h3>¿Cuánto dura el piloto y cuándo se considera exitoso?</h3>
+    <div class="ops"><span><i class="caja"></i><span style="display:block">Ocho semanas, como estimado. Exitoso si los excesos bajan al menos <u class="raya" style="text-decoration:none;width:10mm"></u> %</span></span><span><i class="caja"></i><span>Otra regla: <u class="raya" style="text-decoration:none;width:40mm"></u></span></span></div></div></div>
+
+  <div class="seccion">
+    <h2>Si el piloto sale bien</h2>
+    <ul class="simple">
+      <li>Extenderlo a las demás rutas y, por etapas, a toda la flota.</li>
+      <li>Permitir que el conductor reporte una novedad con un solo botón, con el bus detenido.</li>
+      <li>Enviar mensajes de Operativo a un bus o a una ruta.</li>
+      <li>Pasar a una aplicación Android instalada en la tableta, si hace falta. El anexo explica cómo y cuánto cuesta.</li>
+    </ul>
+  </div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>12 de 14</span></div>
+</section>
+<!-- anexo 1 -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <p class="anexo">Anexo</p>
+  <h2>La versión para Android</h2>
+  <p class="intro">El piloto se hace con la app web, que es lo más rápido para probar la idea. Si hace falta, la misma pantalla se empaqueta en una aplicación Android: no se rehace, se le agrega lo que el navegador no permite.</p>
+
+  <table class="compara"><colgroup><col><col><col></colgroup>
+    <tr><th>Tema</th><th>App web (piloto)</th><th>App Android</th></tr>
+    <tr><td>Cómo llega a la tableta</td><td>Se abre en el navegador y se deja a pantalla completa.</td><td>Se instala un archivo en cada tableta.</td></tr>
+    <tr><td>Arranque</td><td>Alguien debe abrirla al empezar el turno.</td><td>Arranca sola al encender la tableta.</td></tr>
+    <tr><td>Uso exclusivo</td><td>El conductor puede salirse a otras aplicaciones.</td><td>La tableta queda bloqueada en la app, sin acceso a nada más.</td></tr>
+    <tr><td>Ubicación</td><td>Funciona con la pantalla encendida y la app a la vista.</td><td>Sigue funcionando aunque la pantalla se apague.</td></tr>
+    <tr><td>Voz</td><td>Depende de la voz que traiga el navegador de la tableta.</td><td>Usa la voz del sistema, que funciona sin internet.</td></tr>
+    <tr><td>Actualizaciones</td><td>Inmediatas: se publica en Gestivo y todas la toman.</td><td>La app descarga la versión nueva desde Gestivo y la instala.</td></tr>
+  </table>
+
+  <div class="seccion">
+    <h2>Sin tienda de Google</h2>
+    <p class="intro" style="margin-bottom:3mm">Es una aplicación interna, solo para las tabletas de la empresa, así que no hay que publicarla en la tienda ni pasar por su revisión.</p>
+    <ol class="tres-pasos">
+      <li><i>1</i><b>Se genera el instalador</b>Sistemas produce el archivo de instalación, firmado con una llave propia de la empresa.</li>
+      <li><i>2</i><b>Se alista cada tableta</b>Se instala con un cable o un código QR y se deja como equipo dedicado: solo abre Gestivo Ruta.</li>
+      <li><i>3</i><b>Se actualiza desde Gestivo</b>Cuando hay versión nueva, la tableta la descarga sola. Nadie tiene que recogerlas.</li>
+    </ol>
+  </div>
+
+  <div class="seccion">
+    <h2>Qué se necesita</h2>
+    <ul class="simple" style="margin-top:1.5mm">
+      <li><b>Tabletas Android con GPS y datos móviles.</b> Las del piloto sirven, si se compran con Android reciente.</li>
+      <li><b>Una tableta de pruebas para Sistemas,</b> para probar cada versión antes de enviarla a los buses.</li>
+      <li><b>La llave de firma, en custodia de la empresa.</b> Sin ella no se puede actualizar la app.</li>
+      <li><b>Tiempo de desarrollo.</b> Las herramientas no tienen costo; se invierte el tiempo de construir y probar.</li>
+    </ul>
+    </div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>13 de 14</span></div>
+</section>
+
+<!-- anexo 2 -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <p class="anexo">Anexo</p>
+  <h2>Costos de referencia</h2>
+  <p class="intro">Precios publicados en Colombia en diciembre de 2026 (Alkosto, Mercado Libre, Lenovo, C&amp;H Technology, Selectra y los operadores). Sirven para dimensionar el gasto; no reemplazan una cotización.</p>
+
+  <table class="costos"><colgroup><col><col><col></colgroup>
+    <tr><th>Concepto</th><th>Precio de referencia</th><th>Observación</th></tr>
+    <tr><td>Tableta económica con datos móviles</td><td class="v">$550.000 a $800.000<small>por tableta</small></td><td>Por ejemplo, Lenovo Tab M9 LTE, Lenovo Tab One LTE, Xiaomi Redmi Pad SE 4G o Samsung Galaxy Tab A9 LTE.</td></tr>
+    <tr><td>Plan de datos</td><td class="v">$27.000 a $54.000<small>por tableta al mes</small></td><td>Planes pospago corrientes. Preguntar por uno solo de datos. La de desarrollo usa wifi.</td></tr>
+    <tr><td>Soporte con seguro y cargador al bus</td><td class="v">Por cotizar</td><td>Depende de la tableta y del bus, que puede necesitar un convertidor de corriente.</td></tr>
+    <tr><td>Tienda de Google</td><td class="v">No se necesita</td><td>La app es interna. Publicarla en privado tampoco tiene cobro.</td></tr>
+    <tr><td>Desarrollo</td><td class="v">2 a 3 meses de Sistemas<small>estimado, antes del piloto</small></td><td>Sin licencias: las herramientas son gratuitas. Es un estimado: se afina al terminar la etapa 2.</td></tr>
+  </table>
+
+  <div class="seccion">
+    <h2>Cuánto sería el piloto</h2>
+    <div class="totales">
+      <div><span>Cuatro tabletas</span><b>$2,2 a $3,2 millones</b><small>con la de desarrollo</small></div>
+      <div><span>Solo las tres de los buses</span><b>$1,65 a $2,4 millones</b><small>si desarrollo usa una de ellas</small></div>
+      <div><span>Datos de las tres de los buses</span><b>$81.000 a $162.000</b><small>cada mes</small></div>
+    </div>
+    <p class="nota" style="margin-top:2.5mm">Falta sumar soportes, cargadores e instalación. Si el calor y la vibración dañan estas tabletas, se evalúan equipos más resistentes al extender.</p>
+    <p class="flota"><b>Si se extiende a toda la flota,</b> unos 150 buses: $82 a $120 millones en tabletas y $4 a $8 millones al mes en datos, a estos mismos precios y sin soportes. Por volumen debería cotizarse más bajo.</p>
+  </div>
+
+  <div class="seccion">
+    <h3>Por confirmar antes de comprar</h3>
+    <ul class="simple" style="margin-top:1.5mm">
+      <li>Que la tableta traiga datos móviles y GPS. La versión solo wifi, más barata, no sirve para el bus.</li>
+      <li>Que tenga garantía en Colombia. Las genéricas importadas, desde unos $310.000, no la tienen.</li>
+      <li>Si los precios publicados incluyen IVA. Algunas tiendas lo muestran aparte.</li>
+      <li>Las reglas de Google para instalar aplicaciones por fuera de su tienda, que están cambiando.</li>
+    </ul>
+  </div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>14 de 14</span></div>
+</section>
+</body></html>

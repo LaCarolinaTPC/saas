@@ -992,12 +992,40 @@ const PV_BACKFILL_DIAS = 7;
  * Telemetría de puntos virtuales: ~90.000 filas por día, por lo que NO usa
  * la ventana de re-sincronización de 45 días de los demás datasets (sería
  * re-upsertear millones de filas en cada corrida). Es append-only en la
- * práctica: se trae desde el marcador propio, re-procesando solo el día del
- * marcador. Un día tarda ~60-90s entre GEMA y Supabase, así que en vez de un
- * tope fijo de días la corrida procesa días hasta agotar el deadline que le
- * pasa runSync (mínimo 1). El procedimiento recibe una sola fecha, así que
- * se itera día por día.
+ * práctica: se trae desde el marcador propio. Los días anteriores al marcador
+ * están completos; el del marcador está a medias o sin traer. Por eso un día
+ * que ya cerró en GEMA y quedó entero mueve el marcador al día siguiente: si
+ * se quedara en él, la corrida siguiente lo repetiría y, con la base lenta
+ * (~150 s por día en dic-2026), se le iba ahí todo el tiempo y no avanzaba
+ * nunca (del 12 al 14-dic-2026 no entró un solo evento, con la corrida «ok»).
+ *
+ * Un día tarda ~60-150s entre GEMA y Supabase, así que en vez de un tope fijo
+ * de días la corrida procesa días hasta agotar el deadline que le pasa runSync
+ * (mínimo 1) y avisa de los días cerrados que quedaron pendientes. El
+ * procedimiento recibe una sola fecha, así que se itera día por día.
  */
+
+/**
+ * ¿GEMA ya cerró ese día? A la hora de la corrida automática (3 a. m. de
+ * Bogotá del día siguiente) los eventos ya tienen su número definitivo. PURO.
+ */
+export function diaPvCerrado(dia: string, ahora: Date): boolean {
+  return ahora.getTime() >= Date.parse(`${addDiasISO(dia, 1)}T03:00:00-05:00`);
+}
+
+/** Días ya cerrados de [desde, fin] que la corrida no alcanzó a traer. PURO. */
+export function diasPvPendientes(desde: string, fin: string, ahora: Date): string[] {
+  const dias: string[] = [];
+  for (let d = desde; d <= fin && diaPvCerrado(d, ahora); d = addDiasISO(d, 1)) dias.push(d);
+  return dias;
+}
+
+/** Texto del aviso de días cerrados sin traer (se ve en Parámetros y en el MCP). */
+export function avisoPvPendientes(dias: string[]): string {
+  const cuales = dias.length === 1 ? `el ${dias[0]}` : `del ${dias[0]} al ${dias[dias.length - 1]} (${dias.length} días)`;
+  return `Se acabó el tiempo de la corrida y falta traer ${cuales}. Sincronice otra vez para continuar desde ahí.`;
+}
+
 /** Eventos de un día en la base (índice por fecha). */
 async function contarDiaPv(db: Admin, dia: string): Promise<number> {
   const { count, error } = await db.from("puntos_virtuales").select("numero", { count: "exact", head: true }).eq("fecha", dia);
@@ -1028,9 +1056,8 @@ export async function syncPuntosVirtuales(
     .maybeSingle();
   const marcador = (state?.last_synced_date as string | null) ?? null;
 
-  // Se re-procesa el día del marcador (pudo quedar parcial si se sincronizó
-  // a mitad de día); los días anteriores ya están completos, y un solape
-  // mayor haría que corridas cortas no avanzaran nunca el marcador.
+  // Se empieza en el día del marcador, que está a medias (se sincronizó a
+  // mitad de día) o sin traer; los anteriores ya están completos.
   let desde = marcador ?? addDiasISO(fin, -(PV_BACKFILL_DIAS - 1));
   // En invocación manual (?from) se respeta el rango pedido hacia atrás
   // solo si es más corto que el marcador (evita re-bajar el histórico).
@@ -1045,11 +1072,14 @@ export async function syncPuntosVirtuales(
   const avisos: string[] = [];
   let ultimaFecha = marcador ?? desde;
   let dias = 0;
-  for (let dia = desde; dia <= fin; dia = addDiasISO(dia, 1)) {
+  let dia = desde;
+  for (; dia <= fin; dia = addDiasISO(dia, 1)) {
     // El primer día se procesa siempre para garantizar avance; después solo
-    // si queda presupuesto de tiempo (un día más son ~60-90s).
+    // si queda presupuesto de tiempo (un día más son ~60-150s).
     if (dias > 0 && Date.now() > deadline) break;
     dias += 1;
+    // Se mira antes de leer: un día que cierra durante la carga queda a medias.
+    const cerrado = diaPvCerrado(dia, new Date());
     const raw = await callProc("pa_ext_get_PuntosVirtualesByFecha", [dia]);
     const byNumero = new Map<number, Row>();
     for (const r of raw) {
@@ -1110,7 +1140,11 @@ export async function syncPuntosVirtuales(
     recibidosTotal += records.length;
     total += records.length ? Math.min(guardados, records.length) : 0;
     if (descartados > 0) avisos.push(avisoPvDescartados(dia, records.length, guardados));
-    if (records.length) ultimaFecha = maxFecha(records, "fecha", ultimaFecha);
+    if (records.length) {
+      ultimaFecha = maxFecha(records, "fecha", ultimaFecha);
+      // Cerrado y entero: no se vuelve a traer, la próxima empieza en el siguiente.
+      if (cerrado && descartados === 0) ultimaFecha = [ultimaFecha, addDiasISO(dia, 1)].sort()[1];
+    }
     // Ir persistiendo el avance: si la corrida muere a mitad, la próxima
     // continúa desde el último día completo en vez de repetir todo.
     if (opciones.historico) continue;
@@ -1120,6 +1154,15 @@ export async function syncPuntosVirtuales(
       error: avisos.length ? avisos.join(" ") : null,
       last_synced_date: ultimaFecha,
     });
+  }
+  // Días cerrados que no cupieron en el tiempo: sin este aviso la corrida
+  // quedaba «ok» con la telemetría cada vez más atrasada.
+  const pendientes = diasPvPendientes(dia, fin, new Date());
+  if (pendientes.length) {
+    avisos.push(avisoPvPendientes(pendientes));
+    if (!opciones.historico) {
+      await setState(db, "puntos_virtuales", { status: "parcial", error: avisos.join(" ") });
+    }
   }
   return {
     dataset: "puntos_virtuales",

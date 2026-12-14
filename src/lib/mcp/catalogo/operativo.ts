@@ -1043,7 +1043,7 @@ export const RECURSOS_OPERATIVO: DocRecurso[] = [
         valores: {
           idle: "Valor inicial: nunca se ha sincronizado con éxito",
           ok: "Hubo al menos una corrida exitosa (no dice que la última lo fuera)",
-          parcial: "Solo puntos_virtuales: la corrida terminó pero GEMA mandó eventos con número provisional que ya es de otro día y no entraron; el detalle está en `error`. El día se completa cuando GEMA lo cierra.",
+          parcial: "Solo puntos_virtuales: la corrida terminó pero GEMA mandó eventos con número provisional que ya es de otro día y no entraron; el detalle está en `error`. El día se completa cuando GEMA lo cierra. También si a la corrida se le acabó el tiempo y quedaron días cerrados sin traer (el detalle dice cuáles).",
           error: "Solo los datasets gps_*: la última corrida falló; el mensaje está en `error`.",
         },
         advertencia: "En los datasets de GEMA que no son gps_* una corrida fallida no toca la fila y el status sigue en 'ok'.",
@@ -1078,7 +1078,7 @@ export const RECURSOS_OPERATIVO: DocRecurso[] = [
       },
       {
         pregunta: "¿Hasta qué día puedo confiar en la telemetría o en los excesos de velocidad?",
-        como: "Filtro `dataset` in ('puntos_virtuales', 'velocidades'); los días anteriores a `last_synced_date` están completos y ese día puede estar parcial.",
+        como: "Filtro `dataset` in ('puntos_virtuales', 'velocidades'); los días anteriores a `last_synced_date` están completos y ese día puede estar parcial o sin traer.",
       },
       {
         pregunta: "¿Cuándo se actualizó por última vez el maestro de vehículos?",

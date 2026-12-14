@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Prueba psicotécnica conectada con PsicoAlianza</title>
+<meta name="author" content="Alexander Ardila">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=block">
+<style>
+@page { size: 215.9mm 279.4mm; margin: 0 }
+:root { --rojo:#d5201a; --amarillo:#ffe800; --negro:#211818; --gris:#625a58; --linea:#ddd7d3; --claro:#f7f4f1; --crema:#fffbd1 }
+* { box-sizing:border-box; margin:0; padding:0 }
+html { -webkit-print-color-adjust:exact; print-color-adjust:exact }
+body { font:400 10.6pt/1.42 Barlow,"Segoe UI",sans-serif; color:var(--negro) }
+.hoja { position:relative; width:215.9mm; height:279.3mm; padding:12.5mm 18mm 18mm; overflow:hidden; break-after:page }
+.hoja:last-child { break-after:auto }
+.hoja::before { content:""; position:absolute; inset:0 0 auto 0; height:3mm; background:linear-gradient(90deg,var(--rojo) 0 72%,var(--amarillo) 72% 100%) }
+.cab { display:flex; justify-content:space-between; align-items:center; margin-bottom:8mm }
+.cab img { width:27mm; display:block }
+.cab span { font-size:9.2pt; color:var(--gris) }
+.pie { position:absolute; left:18mm; right:18mm; bottom:7.5mm; display:flex; justify-content:space-between; font-size:8.8pt; color:var(--gris); border-top:.3mm solid var(--linea); padding-top:2mm }
+h1,h2 { font-family:"Barlow Condensed",Barlow,sans-serif; font-weight:700; line-height:1.04; text-wrap:balance }
+h1 { font-size:32pt; margin-bottom:3mm }
+h2 { font-size:23pt; margin-bottom:2.2mm }
+h3 { font-size:12.4pt; font-weight:700; line-height:1.25 }
+.entrada { font-size:12.4pt; line-height:1.42; max-width:165mm }
+.firma { color:var(--gris); margin-top:3mm }
+p.intro { max-width:165mm; margin-bottom:5mm }
+table { width:100%; border-collapse:collapse }
+th { text-align:left; font-weight:600; font-size:9.8pt; color:var(--gris); padding:0 4mm 1.6mm 0; border-bottom:.5mm solid var(--negro) }
+td { vertical-align:top; padding:2.2mm 4mm 2.2mm 0; border-bottom:.3mm solid var(--linea) }
+td:first-child { font-weight:600 }
+
+/* Página 1 */
+.portada .cab img { width:43mm }
+.portada .cab { margin-bottom:6mm }
+.pedido { background:var(--amarillo); padding:4.5mm 6mm 5mm; margin:5mm 0 6mm }
+.pedido h2 { font-size:19pt; margin-bottom:3mm }
+.pedido ol { list-style:none; display:grid; grid-template-columns:repeat(3,1fr); gap:6mm }
+.pedido li b { display:block; font-size:11.2pt; line-height:1.25; margin-bottom:.8mm }
+.cambio td:nth-child(3) { font-weight:500 }
+.cambio col:nth-child(1){width:21%} .cambio col:nth-child(2){width:40%}
+.cambio td { padding-top:1.7mm; padding-bottom:1.7mm }
+.igual { margin-top:4.5mm }
+.igual h3 { margin-bottom:1.5mm }
+ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li::marker { color:var(--rojo) }
+
+/* Ruta de etapas */
+.ruta { list-style:none; position:relative }
+.ruta li { position:relative; padding:0 0 4.3mm 17mm }
+.ruta li::before { content:""; position:absolute; left:4.6mm; top:2mm; bottom:-2mm; width:1.8mm; background:var(--rojo) }
+.ruta li:last-child { padding-bottom:0 } .ruta li:last-child::before { display:none }
+.parada { position:absolute; left:0; top:0; width:11mm; height:11mm; border-radius:50%; background:#fff; border:1.8mm solid var(--rojo); display:grid; place-items:center; font:700 14pt/1 "Barlow Condensed"; }
+.ruta h3 { font-size:14.5pt; padding-top:1.6mm; margin-bottom:.6mm }
+.ruta .dos { display:grid; grid-template-columns:1fr 54mm; gap:6mm }
+.ruta .listo { margin-top:1.4mm; color:var(--gris) } .ruta .listo b { color:var(--negro); font-weight:600 }
+.gh { background:var(--crema); border-top:.8mm solid var(--amarillo); padding:2.2mm 3.5mm 2.6mm; font-size:10.1pt; line-height:1.38; align-self:start }
+.gh b { display:block; font-weight:600 }
+
+/* Lista de lo que se necesita */
+.grupo { margin-bottom:5.5mm }
+.grupo > h3 { background:var(--negro); color:#fff; padding:1.5mm 3.5mm; font-size:11.6pt }
+.item { display:grid; grid-template-columns:5mm 1fr; gap:4mm; padding:2.4mm 3.5mm; border-bottom:.3mm solid var(--linea) }
+.caja { display:inline-block; width:4.4mm; height:4.4mm; border:.45mm solid var(--negro); background:#fff }
+.item .caja { margin-top:.5mm }
+.item b { font-weight:600; font-size:11.2pt }
+.otros { display:grid; grid-template-columns:1fr 1fr; gap:9mm; margin-top:7mm }
+.otros h3 { margin-bottom:1.5mm }
+
+/* Decisiones */
+.dec { display:grid; grid-template-columns:10mm 1fr; padding:4.6mm 0 4.8mm; border-top:.3mm solid var(--linea) }
+.dec:first-of-type { border-top:.5mm solid var(--negro) }
+.dec .n { font:700 21pt/1 "Barlow Condensed"; color:var(--rojo) }
+.dec p { margin-top:.8mm }
+.ops { margin-top:2.4mm; display:grid; grid-template-columns:1fr 1fr; gap:2mm 7mm }
+.ops span { display:grid; grid-template-columns:4.4mm 1fr; gap:2.6mm; line-height:1.35 }
+.raya { border-bottom:.3mm solid var(--negro); display:inline-block; width:34mm; height:1em }
+.quien { display:grid; grid-template-columns:1.4fr 1fr; gap:8mm; margin-top:4mm; padding-top:5mm; border-top:.5mm solid var(--negro) }
+.quien div { display:flex; gap:2.5mm; align-items:flex-end } .quien i { flex:1; border-bottom:.3mm solid var(--negro) }
+
+/* Correo */
+.correo { border:.4mm solid var(--linea); border-top:1.2mm solid var(--rojo); background:var(--claro); padding:5mm 7mm 5.5mm; font-size:10.3pt; line-height:1.4 }
+.correo p { margin-bottom:2.2mm } .correo p:last-child { margin-bottom:0 }
+.correo ol { padding-left:5.5mm; margin-bottom:2.2mm } .correo li { margin-bottom:.9mm }
+.correo .asunto { padding-bottom:2.2mm; border-bottom:.3mm solid var(--linea) }
+.pasa { margin-top:6mm }
+.pasa tr:last-child td { border-bottom:0 }
+.pasa col:first-child { width:36% }
+</style>
+</head>
+<body>
+
+<section class="hoja portada">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span>Selección de conductores</span></div>
+  <h1>Prueba psicotécnica conectada con PsicoAlianza</h1>
+  <p class="entrada">Gestivo inscribirá a los aspirantes en la prueba y recibirá los resultados directamente de PsicoAlianza. Gestión Humana dejará de subir plantillas e informes, y confirmará los resultados desde una sola lista.</p>
+  <p class="firma">Propuesta para Gestión Humana, elaborada por Alexander Ardila</p>
+
+  <div class="pedido">
+    <h2>Para empezar necesitamos de Gestión Humana</h2>
+    <ol>
+      <li><b>Pedir las llaves de acceso</b>Enviar a PsicoAlianza el correo de la página 5, que ya está redactado.</li>
+      <li><b>Tomar cinco decisiones</b>Están en la página 4, cada una con nuestra recomendación.</li>
+      <li><b>Preparar PsicoAlianza</b>Dejar creado allí el proceso de conductores, con sus pruebas y su perfil.</li>
+    </ol>
+  </div>
+
+  <h2>Qué cambia en el trabajo diario</h2>
+  <table class="cambio">
+    <colgroup><col><col><col></colgroup>
+    <tr><th>Paso</th><th>Hoy</th><th>Con la conexión</th></tr>
+    <tr><td>Inscribir</td><td>Se descarga la plantilla de Gestivo, se sube a PsicoAlianza y se vuelve a Gestivo a marcar a cada inscrito.</td><td>Se oprime «Inscribir» en Gestivo. La marca y el aviso por WhatsApp salen solos.</td></tr>
+    <tr><td>Hacer seguimiento</td><td>Se entra a PsicoAlianza a mirar quién ya la presentó.</td><td>Gestivo muestra cómo va cada aspirante.</td></tr>
+    <tr><td>Recibir el resultado</td><td>Se descarga un informe por prueba y por persona, y se suben todos a Gestivo.</td><td>El resultado llega solo y el informe queda en la carpeta del aspirante.</td></tr>
+    <tr><td>Si no la presentó</td><td>Se marca a mano y se repite la plantilla.</td><td>Gestivo avisa y ofrece inscribirlo de nuevo.</td></tr>
+  </table>
+
+  <div class="igual">
+    <h3>Lo que sigue igual</h3>
+    <ul class="simple">
+      <li>El concepto lo da PsicoAlianza. Durante el piloto, una persona de Gestión Humana confirma cada uno.</li>
+      <li>Gestivo sigue avisando si el informe trae alertas para conducir, como alcohol o violencia.</li>
+      <li>La plantilla y la carga de informes quedan como respaldo.</li>
+    </ul>
+  </div>
+  <div class="pie"><span>Prueba psicotécnica conectada con PsicoAlianza</span><span>1 de 5</span></div>
+</section>
+
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span>Selección de conductores</span></div>
+  <h2>Las etapas</h2>
+  <p class="intro">Son cinco y van en orden. Las cuatro primeras se hacen sin tocar a los aspirantes reales. Al terminar cada una se la mostramos a Gestión Humana y corregimos antes de seguir.</p>
+  <ol class="ruta">
+    <li><span class="parada">1</span><h3>Preparación</h3>
+      <div class="dos"><div><p>Se consiguen las llaves de acceso, que son las claves con las que PsicoAlianza le permite a Gestivo conectarse. También se toman las decisiones.</p><p class="listo"><b>Termina cuando</b> Gestivo se conecta y reconoce las pruebas de La Carolina.</p></div>
+      <div class="gh"><b>Gestión Humana</b>Envía el correo a PsicoAlianza, responde las decisiones y prepara el proceso.</div></div></li>
+    <li><span class="parada">2</span><h3>Inscribir desde Gestivo</h3>
+      <div class="dos"><div><p>Un botón para inscribir a uno o a varios aspirantes. Gestivo dice quién quedó inscrito, quién no y por qué, y muestra cuántos créditos quedan. El aspirante recibe el correo de PsicoAlianza, como hoy.</p><p class="listo"><b>Termina cuando</b> un aspirante de prueba queda inscrito una sola vez y recibe el correo.</p></div>
+      <div class="gh"><b>Gestión Humana</b>Prueba el botón y dice si la pantalla es clara.</div></div></li>
+    <li><span class="parada">3</span><h3>Resultados que llegan solos</h3>
+      <div class="dos"><div><p>Gestivo revisa varias veces por hora quién terminó, trae el concepto, el porcentaje y el informe, y los deja en una lista «Por confirmar». También detecta a quien no la presentó.</p><p class="listo"><b>Termina cuando</b> lo que muestra Gestivo coincide con los informes de PsicoAlianza.</p></div>
+      <div class="gh"><b>Gestión Humana</b>Entrega tres o cuatro informes reales y revisa que los resultados coincidan.</div></div></li>
+    <li><span class="parada">4</span><h3>Enlace de la prueba por WhatsApp</h3>
+      <div class="dos"><div><p>El aspirante recibe el enlace en el mismo chat en el que hace su proceso, con un recordatorio antes de que se le venza el plazo.</p><p class="listo"><b>Termina cuando</b> el enlace abre la prueba en el celular y el recordatorio sale una sola vez.</p></div>
+      <div class="gh"><b>Gestión Humana</b>Revisa el texto del mensaje y del recordatorio.</div></div></li>
+    <li><span class="parada">5</span><h3>Piloto con aspirantes reales</h3>
+      <div class="dos"><div><p>Se empieza a usar en el proceso real. Cada resultado se compara con PsicoAlianza antes de confirmarlo.</p><p class="listo"><b>Termina cuando</b> todos los resultados coinciden y nadie quedó sin inscribir ni inscrito dos veces.</p></div>
+      <div class="gh"><b>Gestión Humana</b>Asegura los créditos, compara los resultados y da el visto bueno final.</div></div></li>
+  </ol>
+  <div class="pie"><span>Prueba psicotécnica conectada con PsicoAlianza</span><span>2 de 5</span></div>
+</section>
+
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span>Selección de conductores</span></div>
+  <h2>Lo que necesitamos de Gestión Humana</h2>
+  <p class="intro">Esta es la lista completa. Lo del primer grupo es lo más urgente, porque sin las llaves no podemos probar la conexión.</p>
+
+  <div class="grupo"><h3>Para empezar</h3>
+    <div class="item"><span class="caja"></span><div><b>Enviar el correo a PsicoAlianza</b><br>Debe salir del titular de la cuenta, con copia a Alexander Ardila. El texto está en la página 5.</div></div>
+    <div class="item"><span class="caja"></span><div><b>Responder las cinco decisiones de la página 4</b><br>Definen cómo se inscribe, cuánto plazo se da y quién confirma.</div></div>
+    <div class="item"><span class="caja"></span><div><b>Dejar listo el proceso de conductores en PsicoAlianza</b><br>Con las pruebas y el perfil que se usan hoy, y sin asociarlo a una vacante: Gestivo solo puede ver los procesos que no la tienen.</div></div>
+  </div>
+  <div class="grupo"><h3>Mientras se construye</h3>
+    <div class="item"><span class="caja"></span><div><b>Entregar tres o cuatro informes reales, con su concepto</b><br>Sirven para comprobar que Gestivo lee lo mismo que ve una persona.</div></div>
+    <div class="item"><span class="caja"></span><div><b>Nombrar a una persona que pruebe cada etapa</b><br>Es quien nos dice qué corregir y quien compara los resultados durante el piloto.</div></div>
+  </div>
+  <div class="grupo"><h3>Antes del piloto</h3>
+    <div class="item"><span class="caja"></span><div><b>Tener lista la autorización de datos</b><br>La cédula y el correo del aspirante se envían a PsicoAlianza. Si hay que ajustar el texto, debe estar aprobado.</div></div>
+    <div class="item"><span class="caja"></span><div><b>Tener créditos suficientes en PsicoAlianza</b><br>Para todos los aspirantes que entren al piloto.</div></div>
+  </div>
+
+  <div class="otros">
+    <div><h3>De qué se encarga Alexander Ardila</h3><ul class="simple"><li>Construir la conexión y mostrar cada etapa.</li><li>Recibir y guardar las llaves de forma segura.</li><li>Tramitar la aprobación del mensaje de WhatsApp.</li></ul></div>
+    <div><h3>Qué debe entregar PsicoAlianza</h3><ul class="simple"><li>Las llaves para pruebas y para el uso real.</li><li>Las respuestas a las preguntas del correo.</li></ul></div>
+  </div>
+  <div class="pie"><span>Prueba psicotécnica conectada con PsicoAlianza</span><span>3 de 5</span></div>
+</section>
+
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span>Selección de conductores</span></div>
+  <h2>Cinco decisiones de Gestión Humana</h2>
+  <p class="intro">Se pueden marcar en esta hoja o responder por correo con el número de cada una. La primera opción es la que recomendamos.</p>
+
+  <div class="dec"><span class="n">1</span><div><h3>¿En qué proceso de PsicoAlianza se inscriben los conductores?</h3><p>Con un solo proceso permanente no hay que crear uno por cada grupo.</p>
+    <div class="ops"><span><i class="caja"></i>Uno permanente para conductores, con Ethikos y Ten DISC</span><span><i class="caja"></i><em style="font-style:normal">Otro: <u class="raya" style="text-decoration:none;width:50mm"></u></em></span></div></div></div>
+
+  <div class="dec"><span class="n">2</span><div><h3>¿Cuántos días tiene el aspirante para presentar la prueba?</h3><p>Tres días es el plazo con el que Gestivo ya resalta en rojo a quien no la ha presentado. Al vencerse, se puede inscribir otra vez.</p>
+    <div class="ops"><span><i class="caja"></i>Tres días</span><span><i class="caja"></i><em style="font-style:normal">Otro plazo: <u class="raya" style="text-decoration:none"></u></em></span></div></div></div>
+
+  <div class="dec"><span class="n">3</span><div><h3>¿La inscripción la hace una persona o sale sola?</h3><p>Conviene empezar con el botón, mientras se conoce cuántos créditos se gastan.</p>
+    <div class="ops"><span><i class="caja"></i>Con el botón en el piloto y, después, sola cuando el aspirante confirme su correo</span><span><i class="caja"></i>Siempre con el botón</span></div></div></div>
+
+  <div class="dec"><span class="n">4</span><div><h3>¿Algún resultado se puede guardar sin que una persona lo confirme?</h3><p>Durante el piloto, ninguno. La decisión es para después.</p>
+    <div class="ops"><span><i class="caja"></i>Solo los «Recomendado» en todas las pruebas, con informe y sin alertas</span><span><i class="caja"></i>Ninguno, siempre confirma una persona</span></div></div></div>
+
+  <div class="dec"><span class="n">5</span><div><h3>¿La autorización de datos cubre el envío a PsicoAlianza?</h3><p>El mensaje que hoy acepta el aspirante habla de antecedentes, pero no menciona la prueba psicotécnica ni a otras empresas. Por eso recomendamos revisarlo.</p>
+    <div class="ops"><span><i class="caja"></i>Hay que ajustar el texto y Gestión Humana envía la nueva versión</span><span><i class="caja"></i>Ya está cubierto, según quien maneja la política de datos</span></div></div></div>
+
+  <div class="quien"><div>Responde <i></i></div><div>Cargo <i></i></div></div>
+  <div class="pie"><span>Prueba psicotécnica conectada con PsicoAlianza</span><span>4 de 5</span></div>
+</section>
+
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt=""><span>Selección de conductores</span></div>
+  <h2>Correo para enviar a PsicoAlianza</h2>
+  <p class="intro">Se puede copiar tal cual y enviar a su equipo de soporte. Incluye algunos términos técnicos que ellos necesitan para responder.</p>
+  <div class="correo">
+    <p class="asunto"><b>Asunto:</b> Solicitud de llaves para conectar nuestro sistema con PsicoAlianza</p>
+    <p>Buen día. En Metropolitana de Transportes La Carolina queremos conectar Gestivo, nuestro sistema de selección, con la API de integraciones de PsicoAlianza, para inscribir aspirantes y recibir sus resultados.</p>
+    <p>Les pedimos las llaves (client_id y client_secret) del entorno de pruebas y del de producción, con permiso para consultar plan, procesos, agendamientos y resultados, y para crear agendamientos. Por favor envíenlas únicamente a Alexander Ardila, a quien copio en este correo.</p>
+    <p>También necesitamos saber:</p>
+    <ol>
+      <li>¿La conexión tiene algún costo adicional?</li>
+      <li>¿Verá los mismos procesos y créditos de nuestra cuenta actual?</li>
+      <li>¿Cuánto dura el token y cuántas consultas por minuto se permiten?</li>
+      <li>¿Cuáles son todos los estados de un agendamiento?</li>
+      <li>¿Cómo se vuelve a inscribir a quien no presentó o no terminó la prueba?</li>
+      <li>¿El crédito se descuenta al inscribir o al terminar? ¿Se devuelve si se vence?</li>
+      <li>¿Qué se debe activar para recibir siempre el informe (url_reporte) y cuánto tiempo sirve el enlace?</li>
+      <li>¿El concepto (clasificacion) llega en Ethikos y en Ten DISC? ¿Con qué textos exactos?</li>
+      <li>¿Qué formato tiene el aviso agenda.finalizada, cómo se verifica que viene de ustedes y se reintenta si falla?</li>
+      <li>¿El entorno de pruebas envía correos reales o gasta créditos?</li>
+    </ol>
+    <p>Quedamos atentos. Muchas gracias.</p>
+  </div>
+
+  <div class="pasa">
+    <h2>Si algo no sale como se espera</h2>
+    <table><colgroup><col><col></colgroup>
+      <tr><th>Si pasa esto</th><th>Qué se hace</th></tr>
+      <tr><td>Las llaves se demoran</td><td>Se sigue trabajando como hoy, sin afectar a los aspirantes.</td></tr>
+      <tr><td>PsicoAlianza no responde</td><td>Gestivo avisa, vuelve a intentar y se puede usar la carga manual.</td></tr>
+      <tr><td>El informe no llega</td><td>El concepto entra solo y el informe se sube a mano, como hoy.</td></tr>
+      <tr><td>Se acaban los créditos</td><td>Gestivo avisa antes, para comprarlos a tiempo.</td></tr>
+    </table>
+  </div>
+  <div class="pie"><span>Prueba psicotécnica conectada con PsicoAlianza</span><span>5 de 5</span></div>
+</section>
+</body></html>
