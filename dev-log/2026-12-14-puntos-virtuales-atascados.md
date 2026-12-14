@@ -23,4 +23,28 @@
 
 - Desplegar antes de las 3 a. m. del 16 de diciembre; con el código anterior
   puede volver a atascarse en el 14.
-- Averiguar por qué la base de producción guarda más lento.
+- Comparar el 15 de diciembre cuánto tarda la carga de las 3 a. m.
+
+## Base de datos lenta
+
+- `gema_puntos_virtuales` tiene 25 millones de filas y una llave uuid de 900 MB
+  que nadie usaba; `shared_buffers` estaba en 128 MB y la limpieza iba atrasada.
+- Migración `20261214211719` (aplicada en desarrollo y producción) y
+  `shared_buffers` en 2 GB en producción.
+
+## Avisos por correo
+
+- Tesorería › Parámetros › «Avisos si falla una sincronización»: uno o varios
+  correos (`app_settings`, sin migración), botón «Enviar prueba» y el estado de
+  cada sincronización en ese momento.
+- Cubre GEMA, lo que corre después (Financiera, hitos del Plan Padrino, exámenes
+  periódicos), riesgo, timbradas, MGX, GPS, biométrico y TRM. Reglas en
+  `src/lib/sincronizacion/problemas.ts`.
+- Tarea `/api/cron/vigilar-sincronizaciones`, cada hora al minuto 40. Va aparte
+  porque una tarea que no arranca no puede avisar.
+- Avisa al detectar el problema, cada día mientras siga y al resolverse. Si el
+  correo no sale, reintenta a la hora siguiente.
+- El biométrico solo se juzga de lunes a sábado sin festivos, de 10 a. m. a 8
+  p. m.: apagan ese PC algunas noches, domingos y festivos. Con los datos de
+  producción del 13-nov al 14-dic no habría dado ninguna falsa alarma.
+- No avisa si la base de datos o las tareas de Vercel están caídas.

@@ -6,6 +6,7 @@ import { consolidarAbiertos } from "@/lib/financiera/consolidacion";
 import { evaluarHitos } from "@/lib/padrino/servidor";
 import { hoyBogota } from "@/lib/padrino/datos";
 import { sincronizarControlExamenes } from "@/lib/sst/examenes-sincronizar";
+import { registrarPasosGema } from "@/lib/sincronizacion/servidor";
 
 // El sync se ejecuta en Node (mysql2 no corre en edge) y puede tardar en el
 // backfill inicial. 300s es el máximo del plan Hobby de Vercel; por eso
@@ -140,6 +141,11 @@ export async function GET(request: NextRequest) {
       console.error("[cron sync-gema] control de exámenes periódicos:", e);
       examenesPeriodicos = { ok: false, error: msg };
     }
+
+    // Deja dicho cómo terminaron, para avisar por correo si alguno falló
+    // (Tesorería › Parámetros): antes solo quedaba en los registros de Vercel.
+    const fallo = (r: Record<string, unknown>) => (typeof r.error === "string" ? r.error : undefined);
+    await registrarPasosGema({ financiera: fallo(financiera), padrino: fallo(planPadrino), examenes: fallo(examenesPeriodicos) });
 
     return NextResponse.json(
       { ok: errores.length === 0, rango: { from: fromDate, to }, results, financiera, planPadrino, examenesPeriodicos },

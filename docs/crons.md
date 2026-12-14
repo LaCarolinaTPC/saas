@@ -17,6 +17,7 @@ el desfase es siempre de 5 horas.
 | Nombre | Ruta | Cron (UTC) | Hora de Colombia | `maxDuration` | Qué hace |
 |---|---|---|---|---|---|
 | sync-gema | `/api/cron/sync-gema` | `0 8 * * *` | 3:00 a. m. | 300 s | Datos de GEMA, consolida Financiera y evalúa hitos del Plan Padrino |
+| vigilar-sincronizaciones | `/api/cron/vigilar-sincronizaciones` | `40 * * * *` | cada hora, al minuto 40 | 60 s | Revisa GEMA (y lo que corre después: Financiera, hitos del Plan Padrino y exámenes periódicos), riesgo, timbradas, MGX, GPS, biométrico y TRM. Si algo no corrió, se cortó, falló o dejó de traer datos, escribe a los correos de Tesorería › Parámetros. Va aparte: un cron que no arranca no puede avisar. Las horas están también en `src/lib/sincronizacion/problemas.ts`: si cambia una en `vercel.json`, cámbiela allá |
 | riesgo-conductores | `/api/cron/riesgo-conductores` | `0 9 * * *` | 4:00 a. m. | 300 s | Análisis de riesgo de conductores |
 | revision-timbradas | `/api/cron/revision-timbradas` | `30 9 * * *` | 4:30 a. m. | 300 s | Revisión de timbradas |
 | sync-mgx | `/api/cron/sync-mgx` | `0 10 * * *` | 5:00 a. m. | 300 s | Réplica de MGX |
@@ -80,6 +81,8 @@ igual que los demás.
   `httpStatus`.
 - **Tesorería › Parámetros:** muestra, por dataset, la última corrida y su estado
   (GEMA y GPS), y avisa si el cron de GEMA lleva más de 26 horas sin correr.
+- **Tesorería › Parámetros › «Avisos si falla una sincronización»:** el estado de
+  todas en este momento y los correos que reciben el aviso.
 - **MGX:** la bitácora de corridas de su pantalla (`mgx_corridas`, origen «cron»).
 
 ### Qué significa cada respuesta

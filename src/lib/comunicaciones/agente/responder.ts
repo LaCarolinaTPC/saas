@@ -26,6 +26,7 @@ import {
   type MensajeHistorial,
 } from "./motor";
 import { generarRespuesta } from "./proveedores";
+import { conEsteAlFinal, leTocaContestar, type MensajeTurno } from "./turno";
 import { actualizarDesdeChat, regresoDeConversacion } from "@/lib/seleccion/proceso-desde-chat";
 import { correoParaAsistente } from "@/lib/seleccion/correo-psico-servidor";
 import { preguntaExamenDeConversacion } from "@/lib/seleccion/respuestas-examenes-servidor";
@@ -88,18 +89,28 @@ async function registrarEjecucion(fila: {
     resultado: fila.resultado,
     error: fila.error?.slice(0, 1000) ?? null,
   });
-  // Costo para el tope mensual de selección (entrega 3, NF1).
-  if (fila.tokensEntrada || fila.tokensSalida) {
-    await registrarConsumo({
-      concepto: "asistente",
-      proveedor: fila.config.proveedor,
-      modelo: fila.modeloUsado ?? modeloSolicitado(fila.config),
-      tokensEntrada: fila.tokensEntrada,
-      tokensSalida: fila.tokensSalida,
-      costoUsd: fila.costoUsd ?? undefined,
-      conversacionId: fila.conversacionId,
-    }).catch(() => undefined);
-  }
+  await registrarCosto(fila);
+}
+
+/** Costo para el tope mensual de selección (entrega 3, NF1). */
+async function registrarCosto(fila: {
+  conversacionId: string;
+  config: AgenteConfig;
+  modeloUsado?: string | null;
+  tokensEntrada?: number | null;
+  tokensSalida?: number | null;
+  costoUsd?: number | null;
+}): Promise<void> {
+  if (!fila.tokensEntrada && !fila.tokensSalida) return;
+  await registrarConsumo({
+    concepto: "asistente",
+    proveedor: fila.config.proveedor,
+    modelo: fila.modeloUsado ?? modeloSolicitado(fila.config),
+    tokensEntrada: fila.tokensEntrada,
+    tokensSalida: fila.tokensSalida,
+    costoUsd: fila.costoUsd ?? undefined,
+    conversacionId: fila.conversacionId,
+  }).catch(() => undefined);
 }
 
 /**
@@ -171,8 +182,12 @@ async function esperarMediosPendientes(conversacionId: string, maxMs = 10_000): 
   }
 }
 
-/** Historial del chat con la lectura automática de las fotos junto a su mensaje. */
-async function historialConLecturas(conversacionId: string, limite: number): Promise<MensajeHistorial[]> {
+/** Historial del chat con la lectura automática de las fotos junto a su mensaje. `contesta`: el mensaje que se va a contestar queda al final. */
+async function historialConLecturas(
+  conversacionId: string,
+  limite: number,
+  contesta?: string
+): Promise<MensajeHistorial[]> {
   const db = createAdminClient();
   const [{ data: filas }, lecturas, transcripciones, documentos] = await Promise.all([
     db
@@ -185,7 +200,8 @@ async function historialConLecturas(conversacionId: string, limite: number): Pro
     transcripcionesDeConversacion(conversacionId).catch(() => new Map<string, string>()),
     lecturasDocumentosDeConversacion(conversacionId).catch(() => new Map<string, string>()),
   ]);
-  return (filas ?? []).reverse().map((m) => ({
+  const enOrden = (filas ?? []).reverse();
+  return (contesta ? conEsteAlFinal(enOrden, contesta) : enOrden).map((m) => ({
     direccion: m.direccion as "entrante" | "saliente",
     contenido: m.contenido ?? "",
     mediaTipo: m.media_tipo,
@@ -195,6 +211,19 @@ async function historialConLecturas(conversacionId: string, limite: number): Pro
     // Los stickers no importan; el resto sin copia local no se tiene.
     sinArchivo: m.direccion === "entrante" && !!m.media_tipo && m.media_tipo !== "sticker" && !m.media_path,
   }));
+}
+
+/** ¿Esta respuesta sigue siendo la que toca? (reglas en ./turno.ts) */
+async function sigueTocando(conversacionId: string, mensajeId: string, soloPersonas: boolean): Promise<boolean> {
+  const { data, error } = await createAdminClient()
+    .from("wa_mensajes")
+    .select("id, direccion, created_at, generado_por_ia, enviado_por")
+    .eq("conversacion_id", conversacionId)
+    .order("created_at", { ascending: false })
+    .limit(20);
+  // Si no se puede leer, contesta: una respuesta de más es mejor que dejarlo esperando.
+  if (error) return true;
+  return leTocaContestar((data ?? []) as MensajeTurno[], mensajeId, { soloPersonas });
 }
 
 /**
@@ -372,17 +401,22 @@ export async function responderConAgente(
 
   if (opciones.esperar !== false && config.esperaSegundos > 0) await esperar(config.esperaSegundos * 1000);
 
-  // Tras la espera: ¿sigue activo y este sigue siendo el último mensaje?
+  // Tras la espera: ¿sigue activo y le toca a este mensaje? Al retomar no hay
+  // entrante nuevo: solo se mira que nadie haya escrito desde que se decidió.
   const conv = await estado();
   if (!conv || conv.agente_pausado) return;
-  const { data: ultimo } = await db
-    .from("wa_mensajes")
-    .select("id")
-    .eq("conversacion_id", conversacionId)
-    .order("timestamp", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (ultimo?.id !== mensajeId) return;
+  const esElUltimo = async () => {
+    const { data: ultimo } = await db
+      .from("wa_mensajes")
+      .select("id")
+      .eq("conversacion_id", conversacionId)
+      .order("timestamp", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return ultimo?.id === mensajeId;
+  };
+  const leToca = (soloPersonas: boolean) => (opciones.retomar ? esElUltimo() : sigueTocando(conversacionId, mensajeId, soloPersonas));
+  if (!(await leToca(false))) return;
 
   const contacto = (Array.isArray(conv.wa_contactos) ? conv.wa_contactos[0] : conv.wa_contactos) as
     | { telefono: string; nombre: string | null }
@@ -406,7 +440,7 @@ export async function responderConAgente(
   }
   await Promise.race([Promise.all(antes), esperar(25_000)]);
 
-  const historial = await historialConLecturas(conversacionId, mensajesALeer(config));
+  const historial = await historialConLecturas(conversacionId, mensajesALeer(config), opciones.retomar ? undefined : mensajeId);
 
   const contactoEspera = historial[historial.length - 1]?.direccion === "entrante";
   if (!opciones.retomar && pideHumano(textoReciente(historial), parsearFrases(config.frasesTransferencia))) {
@@ -538,6 +572,15 @@ export async function responderConAgente(
     let texto = decision.texto;
     const base = { conversacionId, config, modeloUsado: r.modeloUsado, tokensEntrada: r.tokensEntrada, tokensSalida: r.tokensSalida, costoUsd: r.costoUsd, duracionMs };
 
+    // Mientras el modelo pensaba escribió otra vez (lo contesta ese mensaje, que lee los dos) o ya
+    // le contestó una persona: esta respuesta no sale. Va antes de mover la cita o pasar el chat.
+    // Desde el 5-dic-2026 escribir a mano no pausa la IA; el siguiente mensaje sí lo atiende.
+    if (!(await leToca(true))) {
+      await registrarCosto(base);
+      await terminar();
+      return;
+    }
+
     // Entrega 2: la persona eligió otro día y el asistente movió la cita con la marca.
     // 4-dic-2026: si con la marca aceptó la fecha preguntada, la citación sale después de esta respuesta.
     let citacionDe: string | null = null;
@@ -569,28 +612,10 @@ export async function responderConAgente(
       return;
     }
 
-    // Si lo pausaron o alguien contestó a mano mientras el modelo pensaba, el agente se calla en
-    // este mensaje. Desde el 5-dic-2026 escribir no lo pausa, así que la respuesta a mano se busca
-    // en el historial (firmada con el correo de la persona); el siguiente mensaje sí lo atiende.
+    // Si lo pausaron mientras el modelo pensaba, el agente se calla.
     const despues = await estado();
-    const { data: este } = await db.from("wa_mensajes").select("timestamp").eq("id", mensajeId).maybeSingle();
-    const { count: aMano } = este?.timestamp
-      ? await db
-          .from("wa_mensajes")
-          .select("id", { count: "exact", head: true })
-          .eq("conversacion_id", conversacionId)
-          .eq("direccion", "saliente")
-          .eq("generado_por_ia", false)
-          .like("enviado_por", "%@%")
-          .gt("timestamp", este.timestamp as string)
-      : { count: 0 };
-    // Al retomar por su cuenta: si la persona escribió mientras tanto, la contesta el webhook.
-    let yaEscribio = false;
-    if (opciones.retomar) {
-      const { data: fin } = await db.from("wa_mensajes").select("id").eq("conversacion_id", conversacionId).order("timestamp", { ascending: false }).limit(1).maybeSingle();
-      yaEscribio = fin?.id !== mensajeId;
-    }
-    if (!despues || despues.agente_pausado || aMano || yaEscribio) {
+    if (!despues || despues.agente_pausado) {
+      await registrarCosto(base);
       await terminar();
       return;
     }

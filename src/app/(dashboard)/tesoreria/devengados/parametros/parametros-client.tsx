@@ -14,6 +14,8 @@ import {
 import { sincronizarGema, type CorridasGema, type EstadoSyncGema, type SincronizacionGema } from "@/lib/gema/actions";
 import { CorridasGemaPanel } from "./corridas-gema";
 import { CambiosGemaPanel } from "./cambios-gema";
+import { AvisosSincronizacionPanel } from "./avisos-sincronizacion";
+import type { AvisosSincronizacion } from "@/lib/sincronizacion/actions";
 import type { CambiosCierres } from "@/lib/gema/cambios-cierres-datos";
 import { RecargaIngresoTercero } from "./recarga-ingreso-tercero";
 import { SincronizacionMgx } from "./sincronizacion-mgx";
@@ -40,6 +42,7 @@ export function ParametrosClient({
   syncGema,
   corridasGema,
   cambiosGema,
+  avisosSync,
   bloqueos,
   conductores,
   syncMgx,
@@ -51,6 +54,7 @@ export function ParametrosClient({
   syncGema: EstadoSyncGema[];
   corridasGema: CorridasGema;
   cambiosGema: CambiosCierres;
+  avisosSync: AvisosSincronizacion;
   bloqueos: BloqueoRow[];
   conductores: ConductorOption[];
   syncMgx: FilaMgxTablas[];
@@ -403,6 +407,9 @@ export function ParametrosClient({
             </div>
           )}
         </div>
+
+        {/* El estado de todas las sincronizaciones y a quién se avisa. */}
+        <AvisosSincronizacionPanel datos={avisosSync} />
 
         {/* Sincronización manual con GEMA (mismo trabajo del cron diario) */}
         <div className="mt-6 rounded-xl border border-[#E2E8F0] bg-white p-6">

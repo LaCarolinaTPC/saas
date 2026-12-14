@@ -6,6 +6,10 @@
       "schedule": "0 8 * * *"
     },
     {
+      "path": "/api/cron/vigilar-sincronizaciones",
+      "schedule": "40 * * * *"
+    },
+    {
       "path": "/api/cron/riesgo-conductores",
       "schedule": "0 9 * * *"
     },
