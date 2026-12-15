@@ -16,7 +16,8 @@ import { correoConfigurado, enviarCorreo } from "@/lib/correo/enviar";
 import { fechaBogota } from "@/lib/tesoreria/recobros";
 import { avisarProceso, type EnvioAgenda } from "./agenda-servidor";
 import { FIRMA_SELECCION } from "./envio";
-import { primerNombre as primerNombreMensaje, renderizarMensaje } from "./mensajes";
+import { renderizarMensaje } from "./mensajes";
+import { nombreDePila as primerNombre } from "./nombres-pila";
 import { leerAjustes, leerMensaje, valorAjuste } from "./servidor";
 import {
   BOTONES_CONFIRMAR,
@@ -215,10 +216,6 @@ export async function procesarCorreoPsico(conversacionId: string, mensajeId: str
     await responder(await textoCatalogo("correo_no_enviado", { nombre }, RESPALDO.correo_no_enviado));
   }
   return true;
-}
-
-function primerNombre(nombre: string | null): string {
-  return !nombre || nombre === "POR CONFIRMAR" ? "" : primerNombreMensaje(nombre);
 }
 
 // ── El correo con el enlace ──────────────────────────────────────────────────

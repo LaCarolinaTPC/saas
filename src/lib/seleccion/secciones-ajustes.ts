@@ -138,6 +138,11 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
       },
       alerta_no_confirmo_hora: { etiqueta: "Alerta para llamar si no confirmó" },
       tolerancia_inasistencia_minutos: { etiqueta: "Tolerancia antes de marcar «No asistió»" },
+      aviso_inasistencia_minutos: {
+        etiqueta: "Escribirle a quien no asistió",
+        ayuda: "Minutos después de la hora de la cita. El mismo día le llega solo el mensaje para reprogramar. Ese tiempo es para corregir a quien sí llegó y quedó «No asistió». Para revisarlo antes de enviar, cambie el modo del mensaje «Inasistencia».",
+        sufijo: "min después",
+      },
       reprogramaciones_max: { etiqueta: "Reprogramaciones permitidas", ayuda: "Después, el proceso se cierra por desistimiento.", sufijo: "veces" },
       direccion_sede: { etiqueta: "Dirección de la sede", ayuda: "Va en la citación como {direccion}." },
       contacto_cita: {

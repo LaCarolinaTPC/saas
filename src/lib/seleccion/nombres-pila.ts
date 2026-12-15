@@ -10,6 +10,7 @@
  * mamá que presta el teléfono, y se saludaba con ese nombre al aspirante. A una
  * aspirante se le saluda sin nombre hasta que lo diga o se lea de su cédula.
  */
+import { nombresCoinciden } from "@/lib/verificacion/nombres";
 import { primerNombre } from "./mensajes";
 
 const NOMBRES = new Set(
@@ -47,8 +48,27 @@ export function nombreDelPerfil(perfil: string | null | undefined): string {
   return FRASE.has(segunda) ? "" : nombre;
 }
 
+/**
+ * Nombre de pila del proceso. La Policía y el RNMC traen los apellidos primero
+ * («BLANCO ARBOLEDA JONATAN JAVIER») y ese nombre reemplaza al del RUNT: salía
+ * «Hola, Blanco» (15-dic-2026). Con el nombre del RUNT (nombres primero) se sabe
+ * el orden; sin él, se mira si lo que hay al principio son apellidos y más
+ * adelante aparece un nombre conocido. Si no es claro, la primera palabra.
+ */
+export function nombreDePila(nombre: string | null | undefined, runt?: string | null): string {
+  const limpio = (nombre ?? "").trim();
+  if (!limpio || limpio.toUpperCase() === "POR CONFIRMAR") return "";
+  if (runt?.trim() && nombresCoinciden(runt, limpio)) return primerNombre(runt);
+  const palabras = limpio.split(/\s+/);
+  const conocido = (p: string | undefined) => !!p && NOMBRES.has(plano(p));
+  if (palabras.length >= 3 && !conocido(palabras[0]) && !conocido(palabras[1])) {
+    const i = palabras.findIndex((p, k) => k >= 2 && conocido(p));
+    if (i > 0) return primerNombre(palabras[i]);
+  }
+  return primerNombre(limpio);
+}
+
 /** El primero que sirva: lo que dijo en el chat, el del proceso (cédula o RUNT) o, si es un nombre, el del perfil. */
 export function nombreParaSaludar(d: { dicho?: string | null; proceso?: string | null; perfil?: string | null }): string {
-  const proceso = d.proceso && d.proceso.trim().toUpperCase() !== "POR CONFIRMAR" ? d.proceso : null;
-  return primerNombre(d.dicho) || primerNombre(proceso) || nombreDelPerfil(d.perfil);
+  return primerNombre(d.dicho) || nombreDePila(d.proceso) || nombreDelPerfil(d.perfil);
 }

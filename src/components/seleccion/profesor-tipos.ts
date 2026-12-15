@@ -116,14 +116,14 @@ export const ETIQUETA_MENSAJE: Record<string, string> = {
   cita_movida_empresa: "Cita movida por la empresa",
   // Desde el 23-nov-2026 la orden va solo al laboratorio; al aspirante, la cita y la carta del banco.
   examenes_fase1: "Cita de exámenes, fase 1",
-  inasistencia: "Aviso de inasistencia (borrador para revisar)",
+  inasistencia: "Aviso de inasistencia",
   recordatorio_cita: "Recordatorio de la cita",
   escuela: "Recordatorio de escuela",
   examenes_fase2: "Paso a la fase 2 de exámenes",
   reconocimiento_ruta: "Reconocimiento de ruta",
   reconocimiento_siguiente: "Siguiente salida de reconocimiento de ruta",
   recordatorio_reconocimiento: "Recordatorio del reconocimiento de ruta",
-  inasistencia_reconocimiento: "Aviso de inasistencia al reconocimiento (borrador para revisar)",
+  inasistencia_reconocimiento: "Aviso de inasistencia al reconocimiento",
   reconocimiento_reprogramado: "Reconocimiento de ruta reprogramado",
   // Respuestas a las preguntas del mensaje de exámenes (27-nov-2026).
   banco_si: "Respuesta: tiene cuenta en el Banco de Bogotá",
@@ -184,6 +184,8 @@ export function textoEnvio(envio: string | undefined): string {
       return "Mensaje enviado por WhatsApp.";
     case "borrador":
       return "El mensaje quedó como borrador en la bandeja (han pasado más de 24 horas o es de revisar): envíalo desde Comunicaciones.";
+    case "programado":
+      return "Hoy mismo, unas horas después de la cita, le llega solo el mensaje para reprogramar. Si sí llegó, corríjalo antes.";
     case "prueba":
       return "Candidato de prueba: el mensaje aparece en el chat de prueba, no sale por WhatsApp.";
     case "sin_conversacion":

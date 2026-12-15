@@ -12,7 +12,7 @@ import { fechaEnTexto, horaEnTexto } from "@/lib/seleccion/agenda";
 import { PROCESO_ESTADOS } from "@/lib/contratacion/constants";
 import type { AspiranteReconocimiento, EstadoReconocimiento, PantallaReconocimiento } from "@/lib/seleccion/reconocimiento-servidor";
 import type { MensajePrueba } from "@/lib/seleccion/mensajes-prueba";
-import { ETIQUETA_MENSAJE, EVENTO_PRUEBA, avisarPrueba } from "@/components/seleccion/profesor-tipos";
+import { ETIQUETA_MENSAJE, EVENTO_PRUEBA, avisarPrueba, textoEnvio } from "@/components/seleccion/profesor-tipos";
 import {
   citarReconocimientoAccion,
   citarTodosReconocimientoAccion,
@@ -322,7 +322,7 @@ function DetalleAspirante({
     enTransicion(async () => {
       setAviso(null);
       const r: ResultadoAccion = await accion().catch((e: Error) => ({ ok: false, error: e.message }));
-      setAviso(r.ok ? { ok: true, texto: textoSegunModo(exito, modoPrueba) } : { ok: false, texto: r.error ?? "No se pudo completar." });
+      setAviso(r.ok ? { ok: true, texto: textoSegunModo(r.envio === "programado" ? `${exito} ${textoEnvio(r.envio)}` : exito, modoPrueba) } : { ok: false, texto: r.error ?? "No se pudo completar." });
       if (r.ok && modoPrueba) mostrarEnChatDePrueba(r, a.procesoId);
       if (r.ok) onCambio();
     });

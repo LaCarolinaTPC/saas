@@ -18,6 +18,7 @@ import {
   citasAfectadas,
   fechaEnTexto,
   hhmm,
+  horaAvisoInasistencia,
   horaDelDia,
   horaEnTexto,
   noCitarAntesDe,
@@ -32,7 +33,8 @@ import {
   type TipoCita,
 } from "./agenda";
 import { enviarMensajeDirecto, enviarMensajeSeleccion, prepararMensaje, type ResultadoEnvio, textoPropioValido } from "./envio";
-import { primerNombre } from "./mensajes";
+import { nombreDePila } from "./nombres-pila";
+import { fechaCreible } from "@/lib/contratacion/fechas";
 import { NOTA_TRASLADO_POR_SU_CUENTA, notaCitacion, reglasDesdeAjustes, seTrasladaPorSuCuenta } from "./preseleccion";
 import { faltaParaCitar, inicioVigenteProceso, leerAjustes, leerMensaje, valorAjuste, valoresFijos } from "./servidor";
 import type { ResumenRunt } from "@/lib/verificacion/proveedores";
@@ -42,7 +44,7 @@ const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
 const HORA_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Resultado de un envío de la agenda: lo de WhatsApp o «prueba» (no sale nada; el texto va al chat de prueba). */
-export type EnvioAgenda = ResultadoEnvio | "prueba" | "sin_conversacion" | "sin_catalogo";
+export type EnvioAgenda = ResultadoEnvio | "programado" | "prueba" | "sin_conversacion" | "sin_catalogo";
 
 export interface ResultadoAgenda {
   ok: boolean;
@@ -86,7 +88,7 @@ export const claveReprogramacion = (por: "aspirante" | "empresa", tipo: TipoCita
   tipo === "reconocimiento" ? "reconocimiento_reprogramado" : por === "empresa" ? "cita_movida_empresa" : "cita_reprogramada";
 
 /** Aviso cuando no llega, por tipo de cita. */
-const CLAVE_INASISTENCIA: Partial<Record<TipoCita, string>> = { prueba_manejo: "inasistencia", reconocimiento: "inasistencia_reconocimiento" };
+export const CLAVE_INASISTENCIA: Partial<Record<TipoCita, string>> = { prueba_manejo: "inasistencia", reconocimiento: "inasistencia_reconocimiento" };
 /** Recordatorio del día de la cita, por tipo. */
 export const CLAVE_RECORDATORIO: Partial<Record<TipoCita, string>> = { prueba_manejo: "recordatorio_cita", reconocimiento: "recordatorio_reconocimiento", examen_f2: "recordatorio_examen_f2" };
 
@@ -251,7 +253,7 @@ export async function conversacionDeProceso(p: Pick<ProcesoAgenda, "id" | "celul
 /** Variables de los mensajes de cita para ese proceso, fecha y hora. */
 async function valoresDeCita(p: ProcesoAgenda, fecha: string, hora: string): Promise<Record<string, string>> {
   const ajustes = await leerAjustes();
-  const nombre = p.nombre && p.nombre !== "POR CONFIRMAR" ? primerNombre(p.nombre) : "";
+  const nombre = nombreDePila(p.nombre, p.licencia_runt?.nombreNoCoincide ? null : p.licencia_runt?.nombre);
   const laboratorio = await laboratorioEnTexto(p.id);
   return { ...valoresFijos(ajustes), ...(laboratorio ? { laboratorio } : {}), nombre, fecha: fechaEnTexto(fecha), hora: horaEnTexto(hora) };
 }
@@ -321,6 +323,8 @@ async function avisar(
      * si el mensaje está en «revisar antes de enviar», queda como borrador (N2, 25-nov-2026).
      */
     respetarRevisar?: boolean;
+    /** No enviar: dejarlo como borrador para una persona. */
+    soloBorrador?: boolean;
   }
 ): Promise<{ envio: EnvioAgenda; texto: string }> {
   const { m } = await mensajeDeCita(clave);
@@ -333,8 +337,8 @@ async function avisar(
   }
   const conv = await conversacionDeProceso(p);
   if (!conv) return { envio: "sin_conversacion", texto };
-  if (opciones.directo) {
-    const soloBorrador = opciones.respetarRevisar === true && m.modo === "revisar";
+  if (opciones.directo || opciones.soloBorrador) {
+    const soloBorrador = opciones.soloBorrador === true || (opciones.respetarRevisar === true && m.modo === "revisar");
     const r = await enviarMensajeDirecto({
       conversacionId: conv.id,
       telefono: conv.telefono,
@@ -365,7 +369,7 @@ export async function avisarProceso(
   procesoId: string,
   clave: string,
   cuando: { fecha: string; hora: string },
-  opciones: { directo: boolean; firma?: string | null; extra?: Record<string, string> } = { directo: false }
+  opciones: { directo: boolean; firma?: string | null; extra?: Record<string, string>; soloBorrador?: boolean } = { directo: false }
 ): Promise<{ envio: EnvioAgenda; texto: string }> {
   const p = await leerProceso(procesoId);
   if (!p) return { envio: "sin_conversacion", texto: "" };
@@ -373,7 +377,7 @@ export async function avisarProceso(
 }
 
 function validarCuando(c: { fecha: string; hora: string }): string | null {
-  if (!FECHA_RE.test(c.fecha ?? "")) return "La fecha de la cita no es válida.";
+  if (!FECHA_RE.test(c.fecha ?? "") || !fechaCreible(c.fecha)) return "La fecha de la cita no es válida: revise el año.";
   if (!HORA_RE.test(hhmm(c.hora))) return "La hora de la cita no es válida.";
   return null;
 }
@@ -454,7 +458,11 @@ export async function reprogramarPorAsistente(procesoId: string, fecha: string, 
   if (reprogramacionesDe(todas, cita.tipo) >= a.reprogramacionesMax) return { ok: false, error: "Ya gastó las reprogramaciones permitidas." };
   const dia = await siguienteDiaParaMover(cita);
   if (!dia || dia.fecha !== fecha) return { ok: false, error: "Solo se puede mover al siguiente día disponible." };
-  return reprogramarCita(cita.id, dia, "aspirante", actor, { avisar: false });
+  const r = await reprogramarCita(cita.id, dia, "aspirante", actor, { avisar: false });
+  // Aceptó ese día en el chat («Sí, claro») y el asistente le dijo que quedaba: ya está confirmada. Sin esto,
+  // a las 11 salía la alerta de «no confirmó» de alguien que sí había confirmado (15-dic-2026).
+  if (r.ok && r.citaId) await confirmarCita(r.citaId, actor);
+  return r;
 }
 
 /** La cita en pie del proceso, en palabras, para que el asistente responda cuándo y dónde es. */
@@ -1124,8 +1132,12 @@ export async function marcarLlegada(citaId: string, actor: ActorProceso): Promis
 }
 
 /**
- * No asistió: lo marca una persona o el cron a la hora + tolerancia. El aviso
- * «inasistencia» queda como borrador (lo revisa una persona). Reversible.
+ * No asistió: lo marca una persona o el cron a la hora + tolerancia. Reversible.
+ *
+ * El aviso para reprogramar no sale aquí (15-dic-2026): con el mensaje en
+ * «automático» lo envía el cron unas horas después, el mismo día
+ * (avisarInasistencias), porque a veces sí llegó y se corrige más tarde. Con el
+ * mensaje en «revisar», o si la cita era de otro día, queda como borrador.
  */
 export async function marcarNoAsistio(citaId: string, actor: ActorProceso): Promise<ResultadoAgenda> {
   const r = await cambiarCita(
@@ -1138,8 +1150,18 @@ export async function marcarNoAsistio(citaId: string, actor: ActorProceso): Prom
   if (!r.ok || !r.cita) return { ok: false, error: r.error };
   const p = await leerProceso(r.cita.proceso_id);
   if (!p) return { ok: true, citaId };
-  const { envio, texto } = await avisar(p, CLAVE_INASISTENCIA[r.cita.tipo] ?? "inasistencia", { fecha: r.cita.fecha, hora: r.cita.hora }, { directo: false });
+  const clave = CLAVE_INASISTENCIA[r.cita.tipo] ?? "inasistencia";
+  if (p.origen !== "chat_prueba" && r.cita.fecha === hoy() && (await avisoInasistenciaAutomatico(r.cita, clave))) {
+    // Si se corrigió y se volvió a marcar, el aviso ya salió: no se repite.
+    return { ok: true, citaId, envio: r.cita.aviso_inasistencia_at ? undefined : "programado" };
+  }
+  const { envio, texto } = await avisar(p, clave, { fecha: r.cita.fecha, hora: r.cita.hora }, { directo: false, soloBorrador: p.origen !== "chat_prueba" });
   return { ok: true, citaId, envio, texto };
+}
+
+/** ¿El aviso de inasistencia de esta cita lo envía solo el cron? Sin la migración de la columna, no. */
+export async function avisoInasistenciaAutomatico(c: Cita, clave: string): Promise<boolean> {
+  return c.aviso_inasistencia_at !== undefined && (await leerMensaje(clave))?.modo === "automatico";
 }
 
 /** Se marcó «no asistió» por error (llegó tarde o nadie registró la llegada): vuelve a estar en pie. */
@@ -1173,6 +1195,8 @@ export interface CitaDelDia extends Cita {
   reprogramaciones: number;
   /** Ya gastó las reprogramaciones permitidas: se propone cerrar por desistimiento. */
   proponeCierre: boolean;
+  /** No asistió y el aviso para reprogramar sale solo hoy a esta hora (HH:MM): hasta entonces se puede corregir. */
+  avisoInasistenciaHora: string | null;
 }
 
 /**
@@ -1207,6 +1231,13 @@ export async function citasEntre(desde: string, hasta: string, opciones: { soloP
   // consulta aparte para que, sin esa migración, la agenda no se quede vacía.
   const { data: leidas } = await createAdminClient().from("procesos_contratacion").select("id, licencia_restricciones").in("id", [...new Set(filas.map((f) => f.proceso_id as string))]);
   const restriccionLeida = new Map((leidas ?? []).map((x) => [x.id as string, (x.licencia_restricciones as string | null) ?? null]));
+  // Hora del aviso a los que no asistieron hoy, si sale solo (15-dic-2026).
+  const sinLlegar = filas.filter((f) => f.estado === "no_asistio" && f.fecha === hoy() && !f.aviso_inasistencia_at) as unknown as Cita[];
+  const fin = sinLlegar.length && !opciones.soloPrueba ? (await (await import("@/lib/comunicaciones/seguimiento-ejecutar")).leerConfigSeguimiento()).config.horaHasta : null;
+  const horaAviso = new Map<string, string>();
+  for (const c of fin ? sinLlegar : []) {
+    if (await avisoInasistenciaAutomatico(c, CLAVE_INASISTENCIA[c.tipo] ?? "inasistencia")) horaAviso.set(c.id, horaAvisoInasistencia(c.hora, a, fin!));
+  }
   const out: CitaDelDia[] = [];
   for (const f of filas) {
     const p = (Array.isArray(f.procesos_contratacion) ? f.procesos_contratacion[0] : f.procesos_contratacion) as {
@@ -1230,6 +1261,7 @@ export async function citasEntre(desde: string, hasta: string, opciones: { soloP
       lentes: Boolean(notaCitacion(p.licencia_runt, restriccionLeida.get(f.proceso_id as string))),
       reprogramaciones: reprogramacionesDe(todas, f.tipo as TipoCita),
       proponeCierre: superaReprogramaciones(todas, a, f.tipo as TipoCita),
+      avisoInasistenciaHora: horaAviso.get(f.id as string) ?? null,
     });
   }
   return out;

@@ -22,6 +22,39 @@ export function quedoEsperando(texto: string | null | undefined): boolean {
   return pareceAvisoDeRevision(texto ?? "") || /(tardando|demorando)[^.!?\n]{0,80}|seguimos (revisando|consultando|verificando)|te (escribimos|avisamos|contamos) apenas/i.test(texto ?? "");
 }
 
+interface MensajeChat {
+  direccion: string;
+  contenido: string | null;
+  generado_por_ia: boolean | null;
+}
+
+/** «¡Gracias, Luis! Que tengas un excelente día 👍»: no dice nada del proceso ni pregunta. */
+function esDeCortesia(texto: string | null): boolean {
+  const t = texto ?? "";
+  return t.length <= 160 && !t.includes("?") && /gracias|excelente|igualmente|con gusto|atent[oa]s?|pronto|en unos minutos/i.test(t) && !/licencia|requisito|cumpl|selecci|hoja de vida|\bcita|prueba|registrad|noticia/i.test(t);
+}
+
+/**
+ * ¿Se le anunció el resultado y no se le contó? (del más nuevo al más viejo).
+ * Mientras esperaba mandó un «👍» y la IA se despidió («¡Gracias! Que tengas un
+ * excelente día»): el resultado ya no salió y la persona quedó sin saber qué
+ * seguía (14-dic-2026). Se miran esas despedidas hasta encontrar el anuncio. PURO.
+ */
+export function quedoSinResultado(mensajes: MensajeChat[]): boolean {
+  const ultimo = mensajes[0];
+  if (!ultimo || ultimo.direccion !== "saliente" || !ultimo.generado_por_ia) return false;
+  if (quedoEsperando(ultimo.contenido)) return true;
+  // Dos mensajes nuestros seguidos: ya se le escribió por iniciativa propia, no se insiste.
+  if (mensajes[1]?.direccion !== "entrante") return false;
+  for (const m of mensajes) {
+    if (m.direccion !== "saliente") continue;
+    if (!m.generado_por_ia) return false;
+    if (quedoEsperando(m.contenido)) return true;
+    if (!esDeCortesia(m.contenido)) return false;
+  }
+  return false;
+}
+
 export async function avisarRevisionesPendientes(ahora: Date = new Date()): Promise<{ avisados: number }> {
   const { config } = await leerConfigSeguimiento();
   if (!enHorario(ahora, config.horaDesde, config.horaHasta)) return { avisados: 0 };
@@ -43,14 +76,13 @@ export async function avisarRevisionesPendientes(ahora: Date = new Date()): Prom
     .gte("timestamp", new Date(ahora.getTime() - 24 * 3_600_000).toISOString())
     .order("timestamp", { ascending: false })
     .limit(1000);
-  const ultimo = new Map<string, { direccion: string; contenido: string | null; generado_por_ia: boolean | null }>();
-  for (const m of mensajes ?? []) if (!ultimo.has(m.conversacion_id as string)) ultimo.set(m.conversacion_id as string, m as never);
+  const porChat = new Map<string, MensajeChat[]>();
+  for (const m of mensajes ?? []) porChat.set(m.conversacion_id as string, [...(porChat.get(m.conversacion_id as string) ?? []), m as MensajeChat]);
 
   let avisados = 0;
   for (const c of convs) {
     if (avisados >= MAX_POR_VUELTA) break;
-    const m = ultimo.get(c.id as string);
-    if (!m || m.direccion !== "saliente" || !m.generado_por_ia || !quedoEsperando(m.contenido)) continue;
+    if (!quedoSinResultado(porChat.get(c.id as string) ?? [])) continue;
     const id = c.id as string;
     const [licencia, fecha, demorada] = await Promise.all([licenciaVerificadaDeConversacion(id), fechaRechazadaDeConversacion(id), verificacionDemoradaDeConversacion(id)]);
     // Sin resultado todavía no hay nada que contarle.

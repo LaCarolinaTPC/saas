@@ -71,7 +71,7 @@ export async function llegadaReconocimientoAccion(citaId: string, llego: boolean
   try {
     const r = await llegadaReconocimiento(String(citaId), llego, await exigirEditor());
     refrescar();
-    return r.ok ? { ok: true } : { ok: false, error: r.error };
+    return r.ok ? { ok: true, envio: r.envio } : { ok: false, error: r.error };
   } catch (e) {
     return mal(e);
   }

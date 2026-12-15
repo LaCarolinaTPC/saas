@@ -43,6 +43,8 @@ export interface Cita {
   recordatorio_at: string | null;
   alerta_at: string | null;
   inasistencia_at: string | null;
+  /** Cuándo se atendió el aviso para reprogramar (15-dic-2026); sin la migración no viene. */
+  aviso_inasistencia_at?: string | null;
   creada_por: string | null;
   created_at: string;
   /** Dónde (entrega 4; la psicotécnica puede ser en una IPS). Vacío = la sede. */
@@ -70,6 +72,11 @@ export interface AjustesAgenda {
   recordatorioCitaHora: string;
   alertaNoConfirmoHora: string;
   toleranciaInasistenciaMinutos: number;
+  /**
+   * Minutos después de la hora de la cita en que sale solo el aviso para reprogramar
+   * (15-dic-2026). No sale apenas se marca «No asistió»: a veces sí llegó y se corrige después.
+   */
+  avisoInasistenciaMinutos: number;
   reprogramacionesMax: number;
   recordatorioEscuelaHora: string;
   laboratorioHora: string;
@@ -98,6 +105,7 @@ export const AJUSTES_AGENDA_POR_DEFECTO: AjustesAgenda = {
   recordatorioCitaHora: "08:00",
   alertaNoConfirmoHora: "11:00",
   toleranciaInasistenciaMinutos: 30,
+  avisoInasistenciaMinutos: 180,
   reprogramacionesMax: 2,
   recordatorioEscuelaHora: "07:30",
   // Salud Ocupacional, 21-nov-2026: a todos a las 6:30, por orden de llegada.
@@ -134,6 +142,7 @@ export function ajustesAgenda(filas: { clave: string; valor: unknown }[]): Ajust
     recordatorioCitaHora: hora("recordatorio_cita_hora", d.recordatorioCitaHora),
     alertaNoConfirmoHora: hora("alerta_no_confirmo_hora", d.alertaNoConfirmoHora),
     toleranciaInasistenciaMinutos: num("tolerancia_inasistencia_minutos", d.toleranciaInasistenciaMinutos),
+    avisoInasistenciaMinutos: num("aviso_inasistencia_minutos", d.avisoInasistenciaMinutos),
     reprogramacionesMax: num("reprogramaciones_max", d.reprogramacionesMax),
     recordatorioEscuelaHora: hora("recordatorio_escuela_hora", d.recordatorioEscuelaHora),
     laboratorioHora: hora("laboratorio_hora", d.laboratorioHora),
@@ -412,6 +421,27 @@ export function accionAgenda(c: Cita, ahora: Date, a: AjustesAgenda): AccionAgen
   // Avisó que no puede ese día: no se le dice «te esperamos hoy» (15-dic-2026).
   if (!c.recordatorio_at && c.estado !== "pide_otra_fecha" && ya >= a.recordatorioCitaHora) return "recordatorio";
   return null;
+}
+
+/** Margen antes de que termine el horario de los mensajes: si la cita fue tarde, el aviso sale a esa hora. */
+const MARGEN_FIN_HORARIO_MIN = 30;
+
+/**
+ * Hora («HH:MM») en que le sale solo el aviso para reprogramar a quien no
+ * asistió: la de la cita más la espera, sin pasarse del horario de los
+ * mensajes (el aviso dice «hoy»: no puede quedar para mañana).
+ */
+export function horaAvisoInasistencia(hora: string, a: AjustesAgenda, finHorario = "20:00"): string {
+  const cita = minutos(hora);
+  const tope = minutos(finHorario) - MARGEN_FIN_HORARIO_MIN;
+  const m = Math.max(cita + a.toleranciaInasistenciaMinutos, Math.min(cita + a.avisoInasistenciaMinutos, tope));
+  return `${String(Math.floor(Math.min(m, 1439) / 60)).padStart(2, "0")}:${String(Math.min(m, 1439) % 60).padStart(2, "0")}`;
+}
+
+/** ¿Ya toca avisarle a quien no asistió? Solo el mismo día y una vez. */
+export function tocaAvisoInasistencia(c: Cita, ahora: Date, a: AjustesAgenda, finHorario?: string): boolean {
+  if (!TIPOS_CON_SEGUIMIENTO.includes(c.tipo) || c.estado !== "no_asistio" || c.aviso_inasistencia_at) return false;
+  return c.fecha === fechaBogota(ahora.toISOString()) && horaBogota(ahora) >= horaAvisoInasistencia(c.hora, a, finHorario);
 }
 
 const normalizar = (t: string) =>

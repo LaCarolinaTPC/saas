@@ -8,6 +8,7 @@
  */
 import { cromaPausado, siCromaActivo } from "./pausa";
 import { encenderLasQueVolvieron, fuenteApagada, frenada, frenadas, mensajeApagada } from "./fuentes-apagadas-servidor";
+import { esperarConsulta, hayConsultaEnCurso, tomarConsulta, unaALaVez } from "./en-curso";
 import { apellidoEnNombre } from "./nombres";
 import { porQueNoConsultarRnmc, quedaTiempo, tocaReintentar, type FallaFuente } from "./reintentos";
 import { completarConductaRnmc, proveedorRnmcPortal } from "./rnmc-portal";
@@ -114,6 +115,8 @@ export async function consultarSimitProceso(
     forzar?: boolean;
     /** La consulta de prueba del cron: se hace aunque la fuente esté apagada (para saber si volvió). */
     sondeo?: boolean;
+    /** Ya se esperó a la que tenía otro mensaje: no se espera otra vez. */
+    esperada?: boolean;
   } = {}
 ): Promise<ResultadoConsultaSimit> {
   const admin = createAdminClient();
@@ -168,6 +171,22 @@ export async function consultarSimitProceso(
     }
   }
 
+  // Otro mensaje del aspirante ya la está consultando (15-dic-2026): se espera esa y no se paga otra.
+  const soltar = await tomarConsulta(procesoId, "simit");
+  if (!soltar) {
+    const termino = !opciones.esperada && (await esperarConsulta(procesoId, "simit", opciones.seguirMs ?? 0));
+    if (termino) return consultarSimitProceso(procesoId, actor, { ...opciones, esperada: true });
+    return { modo: "pendiente", mensaje: "La consulta del SIMIT ya se está haciendo; el resultado llega solo." };
+  }
+  try {
+    return await consultarSimitAhora(procesoId, cedula, proveedor, actor);
+  } finally {
+    await soltar();
+  }
+}
+
+async function consultarSimitAhora(procesoId: string, cedula: string, proveedor: NonNullable<ReturnType<typeof proveedorSimit>>, actor: ActorProceso): Promise<ResultadoConsultaSimit> {
+  const admin = createAdminClient();
   const r = await conReintentos(() => proveedor.consultarSimit(cedula));
   await admin.from("verificaciones_externas").insert({
     proceso_id: procesoId,
@@ -866,6 +885,14 @@ export async function consultarPoliciaProceso(
     .maybeSingle();
   if (previa && !opciones.forzar) return { modo: "omitida", mensaje: "La Policía ya se consultó para esta cédula." };
 
+  return unaALaVez<ResultadoConsultaPolicia>(procesoId, "policia", () => consultarPoliciaAhora(procesoId, cedula, proveedor, actor), {
+    modo: "pendiente",
+    mensaje: "La consulta de la Policía ya se está haciendo; el resultado llega solo.",
+  });
+}
+
+async function consultarPoliciaAhora(procesoId: string, cedula: string, proveedor: NonNullable<ReturnType<typeof proveedorPolicia>>, actor: ActorProceso): Promise<ResultadoConsultaPolicia> {
+  const admin = createAdminClient();
   const r = await conReintentos(() => proveedor.consultarPolicia(cedula));
   await admin.from("verificaciones_externas").insert({
     proceso_id: procesoId,
@@ -1414,7 +1441,7 @@ export async function consultarRnmcProceso(
   const respaldo = await respaldoPortalRnmc();
   // Apagado en Croma (10-dic-2026) o frenado en el cron: también directo al portal, que no cobra.
   const sinCroma = opciones.sinCroma || (!opciones.forzar && !opciones.sondeo && (await fuenteApagada("rnmc")));
-  let proveedor = (sinCroma ? null : await siCromaActivo(proveedorRnmc())) ?? (respaldo ? proveedorRnmcPortal() : null);
+  const proveedor = (sinCroma ? null : await siCromaActivo(proveedorRnmc())) ?? (respaldo ? proveedorRnmcPortal() : null);
   if (!proveedor && sinCroma) return { modo: "manual", mensaje: mensajeApagada("rnmc") };
   if (!proveedor) return { modo: "manual", mensaje: "No hay proveedor configurado (falta CROMA_API_KEY)." };
 
@@ -1425,76 +1452,81 @@ export async function consultarRnmcProceso(
     return { modo: "omitida", mensaje: no === "sin_nombre" ? "El RNMC ya respondió, sin el nombre: vale cuando algo confirme que la cédula es de esta persona." : "El RNMC ya se consultó para esta cédula." };
   }
 
-  const hasta = Date.now() + (opciones.esperarMs ?? 0);
-  // Croma responde el RNMC en línea (no deja trabajo en curso). Las buenas, entre el 26-nov y el
-  // 7-dic-2026: de 0 a 8 s o de 43 a 47 s (lo que tarda la Policía con un limpio). Si en un minuto no llegó,
-  // está caída: Croma corta a los 130 a 180 s con un 502, y no se espera eso para ir al portal.
-  const espera = opciones.esperaSegundos ?? 55;
-  const corte = respaldo ? 60_000 : 90_000;
-  let r = await proveedor.consultarRnmc(cedula, fecha, { esperaSegundos: espera, timeoutMs: corte });
-  // Con el portal como respaldo no se le insiste a Croma: al primer fallo se va a la web (7-dic-2026).
-  const reintentos = respaldo && proveedor.nombre !== "policia_portal" ? 0 : (opciones.reintentos ?? 2);
-  for (let i = 0; i < reintentos && r.estado === "error" && errorTransitorio(r.error) && Date.now() + 30_000 <= hasta; i++) {
-    r = await proveedor.consultarRnmc(cedula, fecha, { esperaSegundos: espera, timeoutMs: Math.min(corte, hasta - Date.now()) });
-  }
-  while (r.estado === "pendiente" && r.trabajoId && Date.now() + 4_000 <= hasta) {
-    await new Promise((ok) => setTimeout(ok, 4_000));
-    const t = await proveedor.consultarTrabajoRnmc(r.trabajoId);
-    // Un error al preguntar por el trabajo no lo pierde: sigue en curso en Croma.
-    if (t.estado === "error" && errorTransitorio(t.error)) continue;
-    r = t;
-  }
-  // Croma no respondió (caída, tiempo agotado, sin créditos): el portal de la Policía como respaldo (27-nov-2026).
-  // Enseguida, en la misma consulta. Lo que siga en curso en Croma no se toca: ese llega solo.
-  if (respaldo && r.estado === "error" && errorDeCroma(r.error) && proveedor.nombre !== "policia_portal") {
-    const portal = proveedorRnmcPortal();
-    const rp = await portal.consultarRnmc(cedula, fecha);
-    if (rp.estado === "ok") {
-      r = rp;
-      proveedor = portal;
-    } else {
-      r = { ...r, error: `${r.error} · respaldo del portal: ${rp.error ?? "sin respuesta"}` };
+  // Una sola a la vez (15-dic-2026): cada mensaje del aspirante mientras respondía lanzaba otra.
+  const elegido = proveedor;
+  return unaALaVez<ResultadoConsultaRnmc>(procesoId, "rnmc", async () => {
+    let proveedor = elegido;
+    const hasta = Date.now() + (opciones.esperarMs ?? 0);
+    // Croma responde el RNMC en línea (no deja trabajo en curso). Las buenas, entre el 26-nov y el
+    // 7-dic-2026: de 0 a 8 s o de 43 a 47 s (lo que tarda la Policía con un limpio). Si en un minuto no llegó,
+    // está caída: Croma corta a los 130 a 180 s con un 502, y no se espera eso para ir al portal.
+    const espera = opciones.esperaSegundos ?? 55;
+    const corte = respaldo ? 60_000 : 90_000;
+    let r = await proveedor.consultarRnmc(cedula, fecha, { esperaSegundos: espera, timeoutMs: corte });
+    // Con el portal como respaldo no se le insiste a Croma: al primer fallo se va a la web (7-dic-2026).
+    const reintentos = respaldo && proveedor.nombre !== "policia_portal" ? 0 : (opciones.reintentos ?? 2);
+    for (let i = 0; i < reintentos && r.estado === "error" && errorTransitorio(r.error) && Date.now() + 30_000 <= hasta; i++) {
+      r = await proveedor.consultarRnmc(cedula, fecha, { esperaSegundos: espera, timeoutMs: Math.min(corte, hasta - Date.now()) });
     }
-  }
-  const noCoincide = r.estado === "ok" && r.resumen?.fechaCoincide === false;
-  // La conducta de cada medida, del portal de la Policía por expediente (27-nov-2026): Croma solo
-  // trae la tabla y sin la conducta las reglas mandan la medida a revisión.
-  if (r.estado === "ok" && !noCoincide) r = { ...r, crudo: await completarConductaRnmc(r.crudo) };
-  // «El registro responde cualquier número»: limpio sin nombre no confirma a la
-  // persona, salvo que el RUNT ya la haya confirmado (el certificado de la
-  // Policía ya no imprime el nombre, 18-nov-2026). Sin esa confirmación queda
-  // como error hasta que algo la confirme (revalidarRnmcSinNombre).
-  const sinNombre =
-    r.estado === "ok" && r.resumen?.fechaCoincide === true && !r.resumen.nombre && !(await motivoIdentidad(procesoId).catch(() => null));
-  await admin.from("verificaciones_externas").insert({
-    proceso_id: procesoId,
-    cedula,
-    proveedor: proveedor.nombre,
-    fuente: "rnmc",
-    // Fecha que no coincide: queda como error para poder reintentar con otra.
-    estado: noCoincide || sinNombre ? "error" : r.estado,
-    valor: r.resumen?.cantidad ?? null,
-    // Con la fecha consultada (queda en el registro).
-    resultado:
-      r.estado === "pendiente"
-        ? { trabajo_id: r.trabajoId ?? null, fecha_expedicion_consultada: fecha }
-        : r.crudo && typeof r.crudo === "object"
-          ? { ...(r.crudo as object), fecha_expedicion_consultada: fecha }
-          : (r.crudo ?? null),
-    error: noCoincide
-      ? errorFechaNoCoincide(fecha)
-      : sinNombre
-        ? ERROR_RNMC_SIN_NOMBRE
-        : r.error
-          ? `${r.error} (fecha de expedición ${fecha})`
-          : null,
-    consultado_por: actor.userEmail,
-  });
-  if (sinNombre) return { modo: "error", mensaje: ERROR_RNMC_SIN_NOMBRE };
-  if (r.estado === "pendiente") return { modo: "pendiente", mensaje: "Croma está consultando el RNMC; el resultado llega en unos minutos." };
-  if (r.estado === "error" || !r.resumen) return { modo: "error", mensaje: r.error ?? "La consulta del RNMC falló." };
-  await aplicarRnmc(procesoId, r, proveedor.nombre, actor, { consultarRuntSiFalta: opciones.consultarRuntSiFalta });
-  return { modo: "consultado", medidasPendientes: r.resumen.medidasPendientes, fechaCoincide: r.resumen.fechaCoincide };
+    while (r.estado === "pendiente" && r.trabajoId && Date.now() + 4_000 <= hasta) {
+      await new Promise((ok) => setTimeout(ok, 4_000));
+      const t = await proveedor.consultarTrabajoRnmc(r.trabajoId);
+      // Un error al preguntar por el trabajo no lo pierde: sigue en curso en Croma.
+      if (t.estado === "error" && errorTransitorio(t.error)) continue;
+      r = t;
+    }
+    // Croma no respondió (caída, tiempo agotado, sin créditos): el portal de la Policía como respaldo (27-nov-2026).
+    // Enseguida, en la misma consulta. Lo que siga en curso en Croma no se toca: ese llega solo.
+    if (respaldo && r.estado === "error" && errorDeCroma(r.error) && proveedor.nombre !== "policia_portal") {
+      const portal = proveedorRnmcPortal();
+      const rp = await portal.consultarRnmc(cedula, fecha);
+      if (rp.estado === "ok") {
+        r = rp;
+        proveedor = portal;
+      } else {
+        r = { ...r, error: `${r.error} · respaldo del portal: ${rp.error ?? "sin respuesta"}` };
+      }
+    }
+    const noCoincide = r.estado === "ok" && r.resumen?.fechaCoincide === false;
+    // La conducta de cada medida, del portal de la Policía por expediente (27-nov-2026): Croma solo
+    // trae la tabla y sin la conducta las reglas mandan la medida a revisión.
+    if (r.estado === "ok" && !noCoincide) r = { ...r, crudo: await completarConductaRnmc(r.crudo) };
+    // «El registro responde cualquier número»: limpio sin nombre no confirma a la
+    // persona, salvo que el RUNT ya la haya confirmado (el certificado de la
+    // Policía ya no imprime el nombre, 18-nov-2026). Sin esa confirmación queda
+    // como error hasta que algo la confirme (revalidarRnmcSinNombre).
+    const sinNombre =
+      r.estado === "ok" && r.resumen?.fechaCoincide === true && !r.resumen.nombre && !(await motivoIdentidad(procesoId).catch(() => null));
+    await admin.from("verificaciones_externas").insert({
+      proceso_id: procesoId,
+      cedula,
+      proveedor: proveedor.nombre,
+      fuente: "rnmc",
+      // Fecha que no coincide: queda como error para poder reintentar con otra.
+      estado: noCoincide || sinNombre ? "error" : r.estado,
+      valor: r.resumen?.cantidad ?? null,
+      // Con la fecha consultada (queda en el registro).
+      resultado:
+        r.estado === "pendiente"
+          ? { trabajo_id: r.trabajoId ?? null, fecha_expedicion_consultada: fecha }
+          : r.crudo && typeof r.crudo === "object"
+            ? { ...(r.crudo as object), fecha_expedicion_consultada: fecha }
+            : (r.crudo ?? null),
+      error: noCoincide
+        ? errorFechaNoCoincide(fecha)
+        : sinNombre
+          ? ERROR_RNMC_SIN_NOMBRE
+          : r.error
+            ? `${r.error} (fecha de expedición ${fecha})`
+            : null,
+      consultado_por: actor.userEmail,
+    });
+    if (sinNombre) return { modo: "error", mensaje: ERROR_RNMC_SIN_NOMBRE };
+    if (r.estado === "pendiente") return { modo: "pendiente", mensaje: "Croma está consultando el RNMC; el resultado llega en unos minutos." };
+    if (r.estado === "error" || !r.resumen) return { modo: "error", mensaje: r.error ?? "La consulta del RNMC falló." };
+    await aplicarRnmc(procesoId, r, proveedor.nombre, actor, { consultarRuntSiFalta: opciones.consultarRuntSiFalta });
+    return { modo: "consultado", medidasPendientes: r.resumen.medidasPendientes, fechaCoincide: r.resumen.fechaCoincide };
+  }, { modo: "pendiente", mensaje: "La consulta del RNMC ya se está haciendo; el resultado llega solo." });
 }
 
 /**
@@ -1586,6 +1618,8 @@ async function seguirTrasAntecedentes(procesoId: string, actor: ActorProceso): P
   }
 }
 
+const FUENTES_ANTECEDENTES_PROCESO = ["policia", "procuraduria", "contraloria", "rnmc"] as const;
+
 /** Procuraduría o Contraloría para el proceso, una sola vez por cédula. */
 async function consultarFuenteAntecedentes(procesoId: string, cedula: string, fuente: FuenteAntecedenteCroma, actor: ActorProceso, forzar = false, sondeo = false): Promise<void> {
   // Apagada mientras Croma no la responde (10-dic-2026): no se consulta; el proceso sigue sin ella.
@@ -1603,6 +1637,17 @@ async function consultarFuenteAntecedentes(procesoId: string, cedula: string, fu
     .limit(1)
     .maybeSingle();
   if (previa && !forzar) return;
+  await unaALaVez<void>(procesoId, fuente, () => consultarFuenteAhora(procesoId, cedula, fuente, proveedor, actor), undefined);
+}
+
+async function consultarFuenteAhora(
+  procesoId: string,
+  cedula: string,
+  fuente: FuenteAntecedenteCroma,
+  proveedor: NonNullable<ReturnType<typeof proveedorAntecedentes>>,
+  actor: ActorProceso
+): Promise<void> {
+  const admin = createAdminClient();
   const r = await conReintentos(() => proveedor.consultar(fuente, cedula));
   await admin.from("verificaciones_externas").insert({
     proceso_id: procesoId,
@@ -1658,6 +1703,8 @@ export async function consultarAntecedentesProceso(
     no("contraloria") ? null : consultarFuenteAntecedentes(procesoId, cedula, "contraloria", actor, false, sondeo).catch(nunca("contraloría")),
     consultarRnmcProceso(procesoId, actor, null, { esperarMs: opciones.esperarRnmcMs ?? 20_000, sondeo, sinCroma: no("rnmc") }).catch(nunca("rnmc")),
   ]);
+  // Otro mensaje del aspirante sigue con alguna: ese turno, que termina después, decide con todo (15-dic-2026).
+  if (await hayConsultaEnCurso(procesoId, FUENTES_ANTECEDENTES_PROCESO)) return null;
   // Van a la vez: el RNMC sin nombre pudo terminar antes de que la Procuraduría trajera el nombre.
   await revalidarRnmcSinNombre(procesoId, actor).catch(nunca("rnmc sin nombre"));
   const evaluacion = await evaluarAntecedentesProceso(procesoId);

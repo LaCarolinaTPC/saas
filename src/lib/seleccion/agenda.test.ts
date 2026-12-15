@@ -7,6 +7,7 @@ import {
   ajustesAgenda,
   citasAfectadas,
   fechaEnTexto,
+  horaAvisoInasistencia,
   horaDelDia,
   horaEnTexto,
   interpretarRespuestaCita,
@@ -17,6 +18,7 @@ import {
   rutasAprendidas,
   siguienteDiaHabil,
   superaReprogramaciones,
+  tocaAvisoInasistencia,
   type Cita,
 } from "./agenda";
 
@@ -39,6 +41,29 @@ const cita = (extra: Partial<Cita> = {}): Cita => ({
   creada_por: null,
   created_at: "2026-11-18T15:00:00Z",
   ...extra,
+});
+
+test("aviso a quien no asistió: el mismo día, horas después de la cita y una sola vez", () => {
+  const dia = "2026-11-19";
+  const falto = (extra: Partial<Cita> = {}) => cita({ estado: "no_asistio", inasistencia_at: "x", aviso_inasistencia_at: null, ...extra });
+  // Cita a la 1:00 p. m. con 180 minutos de espera: sale a las 4:00.
+  assert.equal(horaAvisoInasistencia("13:00:00", A), "16:00");
+  assert.equal(tocaAvisoInasistencia(falto(), bogota(dia, "13:45"), A), false);
+  assert.equal(tocaAvisoInasistencia(falto(), bogota(dia, "15:59"), A), false);
+  assert.equal(tocaAvisoInasistencia(falto(), bogota(dia, "16:00"), A), true);
+  // Sábado a las 8:00 a. m.
+  assert.equal(horaAvisoInasistencia("08:00", A), "11:00");
+  // Corregida (sí llegó), ya avisada, o de otro día: nada.
+  assert.equal(tocaAvisoInasistencia(falto({ estado: "asistio" }), bogota(dia, "16:00"), A), false);
+  assert.equal(tocaAvisoInasistencia(falto({ aviso_inasistencia_at: "x" }), bogota(dia, "16:00"), A), false);
+  assert.equal(tocaAvisoInasistencia(falto(), bogota("2026-11-20", "16:00"), A), false);
+  // La marcó una persona antes de la hora: se espera igual.
+  assert.equal(tocaAvisoInasistencia(falto(), bogota(dia, "10:51"), A), false);
+  // Cita tarde: sale antes de que termine el horario de los mensajes, nunca antes de la tolerancia.
+  assert.equal(horaAvisoInasistencia("17:30", A, "20:00"), "19:30");
+  assert.equal(horaAvisoInasistencia("19:15", A, "20:00"), "19:45");
+  // El examen del laboratorio no lleva este aviso.
+  assert.equal(tocaAvisoInasistencia(falto({ tipo: "examen_f1" }), bogota(dia, "18:00"), A), false);
 });
 
 test("próxima cita: hoy antes del mediodía; si no, el siguiente día hábil; el sábado, en la mañana", () => {

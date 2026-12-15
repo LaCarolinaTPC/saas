@@ -12,7 +12,7 @@ import { reingresoPorAprobar } from "./vinculo-servidor";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentPermissions, puedeEditarEn, tienePermiso } from "@/lib/permissions";
 import { ACTOR_SISTEMA, actorUsuario, cambiarEstadoProceso } from "@/lib/contratacion/servidor";
-import { ETIQUETA_TIPO_CITA, TIPOS_CON_SEGUIMIENTO, accionAgenda, citaVigente, fechaEnTexto, horaEnTexto, leerRespuestaCita, type AjustesAgenda, type Cita, type ExcepcionProfesor } from "./agenda";
+import { ETIQUETA_TIPO_CITA, TIPOS_CON_SEGUIMIENTO, accionAgenda, citaVigente, fechaEnTexto, horaAvisoInasistencia, horaEnTexto, leerRespuestaCita, type AjustesAgenda, type Cita, type ExcepcionProfesor } from "./agenda";
 import {
   citaPropuesta,
   citarProceso,
@@ -344,7 +344,7 @@ export async function agendaSimuladaPrueba(procesoId: string, ahora: string | nu
       : accion === "alerta_no_confirmo"
         ? "como no ha confirmado, marcaría el chat para una persona y «Llamar» en la agenda."
         : accion === "inasistencia"
-          ? `pasada la tolerancia (${a.toleranciaInasistenciaMinutos} min) sin llegada, marcaría «No asistió» y dejaría el aviso de inasistencia como borrador.`
+          ? `pasada la tolerancia (${a.toleranciaInasistenciaMinutos} min) sin llegada, marcaría «No asistió». Si nadie corrige la llegada, el mensaje para reprogramar le llega hoy a las ${horaEnTexto(horaAvisoInasistencia(cita.hora, a))}.`
           : "no haría nada todavía.";
   return { texto: `Cita: ${cuando}. A esa hora el cron ${que}` };
 }

@@ -32,6 +32,8 @@ const RANGOS: Record<string, [number, number]> = {
   // 0 = la IA no retoma sola los chats que pasó a una persona (9-dic-2026).
   chat_retomar_ia_horas: [0, 23],
   tolerancia_inasistencia_minutos: [0, 240],
+  // Desde la hora de la cita; tiene que salir el mismo día (15-dic-2026).
+  aviso_inasistencia_minutos: [30, 480],
   preseleccion_cierre_minutos: [5, 1440],
   reprogramaciones_max: [0, 10],
   documentos_pendientes_dias: [1, 30],

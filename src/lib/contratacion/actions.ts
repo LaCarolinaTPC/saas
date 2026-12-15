@@ -37,6 +37,7 @@ import { revisarListoContratar } from "@/lib/seleccion/listo-contratar-revisar";
 import { aplicarFechasManuales } from "@/lib/seleccion/fechas-manuales-servidor";
 import { avisoFechasManuales } from "@/lib/seleccion/fechas-manuales";
 import { errorCelular } from "./celular";
+import { errorFechas } from "./fechas";
 import { revisarCambioFechaContrato } from "@/lib/seleccion/contratacion";
 
 export interface ProcesoInput {
@@ -283,6 +284,8 @@ async function crearProceso(input: ProcesoInput): Promise<{ id: string; aviso?: 
   const sinCelular = errorCelular(input.celular);
   if (sinCelular) throw new Error(sinCelular);
   const row = sanitize(input);
+  const malFecha = errorFechas({ ...row });
+  if (malFecha) throw new Error(malFecha);
   if (row.estado !== "contratado" && row.estado !== "cierre" && (await procesoAbiertoPorCedula(row.cedula))) {
     throw new Error(`Ya hay un proceso abierto para la cédula ${row.cedula}. Ciérrelo o edítelo en lugar de crear otro.`);
   }
@@ -370,6 +373,8 @@ async function actualizarProceso(id: string, input: ProcesoInput, original: Proc
   if (row.estado === "cierre" && !row.causa_no_contrato) {
     throw new Error("Para cerrar el proceso hay que indicar la causa.");
   }
+  const malFecha = errorFechas({ ...row }, antes as Record<string, unknown>);
+  if (malFecha) throw new Error(malFecha);
   // El celular no se puede borrar ni dejar mal escrito (los que no lo tenían siguen guardando lo demás).
   if (String(row.celular ?? "") !== String(antes.celular ?? "")) {
     const malCelular = errorCelular(row.celular);

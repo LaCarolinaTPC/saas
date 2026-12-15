@@ -217,6 +217,9 @@ export function AgendaDia({ puedeEditar }: { puedeEditar: boolean }) {
                   )}
                 </div>
               )}
+              {c.avisoInasistenciaHora && (
+                <p className="text-sm text-gray-600">Hoy a las {horaEnTexto(c.avisoInasistenciaHora)} le llega el mensaje para reprogramar. Si sí vino, corríjalo antes.</p>
+              )}
               <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
                 {puedeEditar && vigente && (
                   <>

@@ -6,7 +6,9 @@
  *
  *  - 8:00  recordatorio de la cita a los citados de hoy;
  *  - 11:00 quien no ha confirmado queda para llamar (chat marcado para una persona);
- *  - hora + tolerancia sin llegada: «No asistió» y el aviso como borrador (reversible);
+ *  - hora + tolerancia sin llegada: «No asistió» (reversible);
+ *  - unas horas después, el mismo día: el aviso para reprogramar a quien no asistió, si
+ *    nadie corrigió la llegada (15-dic-2026; antes quedaba como borrador y casi nunca salía);
  *  Lo mismo con las salidas de reconocimiento de ruta (21-nov-2026), con sus mensajes;
  *  - 7:30  recordatorio de escuela a quien siga en escuela (una vez por día);
  *  - cita propuesta que no salió o no contestó: se le envía otra vez (15-dic-2026), y la que no se alcanzó
@@ -23,10 +25,12 @@ import { enHorario, horaBogota } from "@/lib/comunicaciones/seguimiento";
 import { leerConfigSeguimiento } from "@/lib/comunicaciones/seguimiento-ejecutar";
 import { fechaBogota } from "@/lib/tesoreria/recobros";
 import { sumarDias } from "@/lib/tesoreria/calendario-pago";
-import { TIPOS_CON_SEGUIMIENTO, tocaRecordatorioExamenF2, accionAgenda, accionPropuesta, citasAfectadas, fechaEnTexto, horaEnTexto, hhmm, horaDelDia, leerRespuestaCita, citaVigente, type Cita } from "./agenda";
+import { TIPOS_CON_SEGUIMIENTO, tocaRecordatorioExamenF2, accionAgenda, accionPropuesta, citasAfectadas, fechaEnTexto, horaEnTexto, hhmm, horaDelDia, leerRespuestaCita, citaVigente, tocaAvisoInasistencia, type AjustesAgenda, type Cita } from "./agenda";
 import {
+  CLAVE_INASISTENCIA,
   CLAVE_RECORDATORIO,
   avisarProceso,
+  avisoInasistenciaAutomatico,
   cancelarCita,
   citarAutomaticamente,
   citasDeProceso,
@@ -49,6 +53,8 @@ export interface ResultadoAgendaCron {
   recordatoriosExamen?: number;
   alertas: number;
   inasistencias: number;
+  /** Avisos para reprogramar enviados a quienes no asistieron hoy. */
+  avisosInasistencia?: number;
   escuela: number;
   /** Citas de hoy que esperan reprogramación porque el profesor no puede. */
   porReprogramar: number;
@@ -92,7 +98,7 @@ export async function ejecutarAgenda(ahora: Date = new Date(), opciones: { soloP
   // NF8 (25-nov-2026): los mensajes automáticos de la agenda (recordatorio de la cita y de la
   // escuela) solo salen dentro del horario permitido de los mensajes de WhatsApp; fuera de él
   // esperan a la siguiente corrida dentro del horario. La alerta para llamar y el «No asistió»
-  // no le escriben al aspirante (el aviso queda como borrador), así que no dependen del horario.
+  // no le escriben al aspirante (el aviso sale después, en el horario), así que no dependen de él.
   const enHora = seguimiento ? enHorario(ahora, seguimiento.config.horaDesde, seguimiento.config.horaHasta) : true;
   // Ni candidatos del chat de prueba ni procesos ya cerrados o contratados.
   const citas = ((data ?? []) as FilaCita[]).filter((c) => {
@@ -143,6 +149,9 @@ export async function ejecutarAgenda(ahora: Date = new Date(), opciones: { soloP
     await registrarEvento(p.id, { tipo: "cita", detalle: { accion: "alerta_no_confirmo", tipo: c.tipo, fecha: c.fecha, hora: hhmm(c.hora) } }, ACTOR_SISTEMA);
     r.alertas++;
   }
+
+  // A quien no asistió hoy se le escribe para reprogramar (15-dic-2026). En el chat de prueba el texto ya se mostró al marcarlo.
+  if (enHora && !solo) r.avisosInasistencia = await avisarInasistencias(ahora, hoy, a, seguimiento?.config.horaHasta);
 
   // Cita propuesta sin respuesta (1-dic-2026): pasadas unas horas, el chat queda para que una persona lo llame
   // (una vez). No le escribe al aspirante, así que no depende del horario de WhatsApp.
@@ -257,6 +266,67 @@ export async function ejecutarAgenda(ahora: Date = new Date(), opciones: { soloP
     }
   }
   return r;
+}
+
+/**
+ * Aviso «¿Quieres que la reprogramemos?» a quien no asistió hoy, horas después
+ * de la cita para dar tiempo de corregir a quien sí llegó (el 5 y el 12-dic se
+ * corrigieron dos). Sale una vez por cita. No sale si ya tiene otra cita, si
+ * escribió después de la hora (el asistente ya conversa con la persona) o si el
+ * mensaje está en «revisar» (quedó como borrador al marcarla).
+ *
+ * Si había avisado que no podía, si dijo que no sigue o si el chat lo lleva una
+ * persona, queda como borrador: «te esperábamos hoy» sobra y decide una persona.
+ */
+export async function avisarInasistencias(ahora: Date, hoy: string, a: AjustesAgenda, finHorario?: string): Promise<number> {
+  const db = createAdminClient();
+  const { data, error } = await db
+    .from("seleccion_citas")
+    .select("*, procesos_contratacion!inner(id, nombre, celular, origen, estado)")
+    .eq("fecha", hoy)
+    .eq("estado", "no_asistio")
+    .is("aviso_inasistencia_at", null)
+    .in("tipo", [...TIPOS_CON_SEGUIMIENTO]);
+  // Sin la migración 20261215172523 el aviso queda como borrador al marcar la inasistencia.
+  if (error) return 0;
+  let enviados = 0;
+  for (const c of (data ?? []) as FilaCita[]) {
+    const p = uno(c.procesos_contratacion) as { id: string; nombre: string | null; celular: string | null; origen: string | null; estado?: string } | null;
+    if (!p || p.origen === "chat_prueba" || p.estado === "cierre" || p.estado === "contratado" || !tocaAvisoInasistencia(c, ahora, a, finHorario)) continue;
+    const clave = CLAVE_INASISTENCIA[c.tipo] ?? "inasistencia";
+    if (!(await avisoInasistenciaAutomatico(c, clave))) continue;
+    // Se reserva solo si sigue en «No asistió»: si la corrigieron mientras tanto, no sale.
+    const { data: tomada } = await db.from("seleccion_citas").update({ aviso_inasistencia_at: ahora.toISOString() }).eq("id", c.id).eq("estado", "no_asistio").is("aviso_inasistencia_at", null).select("id");
+    if (!tomada?.length) continue;
+    const [citas, propuesta, conv] = await Promise.all([citasDeProceso(p.id), propuestaPendiente(p.id), conversacionDeProceso({ id: p.id, celular: p.celular, origen: p.origen, nombre: p.nombre })]);
+    if (propuesta || citas.some((x) => x.tipo === c.tipo && citaVigente(x))) continue;
+    const horaCita = Date.parse(`${c.fecha}T${hhmm(c.hora)}:00-05:00`);
+    const yaConversa = !!conv?.ultimoEntranteAt && Date.parse(conv.ultimoEntranteAt) >= horaCita;
+    if (yaConversa) continue;
+    const paraPersona = !!conv && (!(await sePuedeInsistir(conv.id)) || (await avisoQueNoPodia(p.id, c)));
+    const cuando = { fecha: c.fecha, hora: c.hora };
+    let { envio } = await avisarProceso(p.id, clave, cuando, { directo: false, soloBorrador: paraPersona });
+    // Que no se pierda: si no salió, queda como borrador para que lo envíe una persona.
+    if (envio === "sin_plantilla" || envio === "fallido") envio = (await avisarProceso(p.id, clave, cuando, { directo: false, soloBorrador: true })).envio;
+    await registrarEvento(p.id, { tipo: "cita", detalle: { accion: "aviso_inasistencia", tipo: c.tipo, fecha: c.fecha, hora: hhmm(c.hora), envio } }, ACTOR_SISTEMA);
+    if (envio === "enviado") enviados++;
+  }
+  return enviados;
+}
+
+/** ¿Había dicho que no podía ir a esa cita? (al marcar «No asistió» se pierde el estado «pide otra fecha»). */
+async function avisoQueNoPodia(procesoId: string, c: Cita): Promise<boolean> {
+  const { data } = await createAdminClient()
+    .from("procesos_contratacion_eventos")
+    .select("detalle, created_at")
+    .eq("proceso_id", procesoId)
+    .eq("tipo", "cita")
+    .in("detalle->>accion", ["pide_otra_fecha", "confirmada"])
+    .eq("detalle->>fecha", c.fecha)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  // Cuenta lo último que dijo: si después confirmó, se le esperaba.
+  return (data?.[0]?.detalle as { accion?: string } | undefined)?.accion === "pide_otra_fecha";
 }
 
 /** ¿Se le puede volver a escribir? No si el chat lo lleva una persona, si está cerrado o si dijo que no sigue. */

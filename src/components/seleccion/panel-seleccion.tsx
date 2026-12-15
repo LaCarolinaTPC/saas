@@ -294,6 +294,8 @@ function describirCita(d: Record<string, unknown>): string {
       return "Llegó a la cita";
     case "no_asistio":
       return `No asistió a la cita del ${cuando}`;
+    case "aviso_inasistencia":
+      return `Aviso para reprogramar por no asistir a la cita del ${cuando}${envio}`;
     case "deshacer_no_asistio":
       return "Se corrigió el «No asistió»: la cita sigue en pie";
     case "recordatorio":

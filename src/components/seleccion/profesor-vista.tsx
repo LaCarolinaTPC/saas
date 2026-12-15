@@ -297,6 +297,9 @@ export function ProfesorVista({ acciones, puedeEditar, modoPrueba = false }: { a
                     {porEnviar.some((a) => a.procesoId === c.proceso_id) ? "Listo para exámenes" : "Registrar la prueba"}
                   </button>
                 )}
+                {c.avisoInasistenciaHora && (
+                  <p className="text-base text-gray-600">Hoy a las {horaEnTexto(c.avisoInasistenciaHora)} le llega el mensaje para reprogramar. Si sí vino, corríjalo antes.</p>
+                )}
                 {puedeEditar && c.estado === "no_asistio" && (
                   <button type="button" onClick={() => cita(c, "deshacer")} disabled={!!ocupado} className={SECUNDARIO}>
                     {ocupado === `${c.id}-deshacer` && <Loader2 className="h-5 w-5 animate-spin" />} Sí vino (deshacer)

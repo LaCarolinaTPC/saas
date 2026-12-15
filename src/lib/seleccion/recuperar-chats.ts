@@ -73,11 +73,12 @@ async function proponerDeNuevo(conversacionId: string, procesoId: string, noCump
     .maybeSingle();
   if (ultimo?.direccion === "entrante" && ventanaAbierta(ultimoEntranteAt, ahora)) return null;
   if ((await faltaParaCitar(procesoId)).length) return null;
-  // El cron de la agenda también repite las propuestas: que no le lleguen dos el mismo día.
-  if (ultimo?.direccion === "saliente" && ultimo.estado !== "failed" && ahora.getTime() - Date.parse(ultimo.timestamp as string) < HORAS_ENTRE_MENSAJES * 3_600_000) {
+  const antes = await propuestaPendiente(procesoId);
+  // El cron de la agenda también repite las propuestas: que no le lleguen dos el mismo día. Sin propuesta, lo último
+  // fue una respuesta («ya quedaste registrado, te escribimos con los siguientes pasos») y esta es la que le prometimos.
+  if (antes && ultimo?.direccion === "saliente" && ultimo.estado !== "failed" && ahora.getTime() - Date.parse(ultimo.timestamp as string) < HORAS_ENTRE_MENSAJES * 3_600_000) {
     return listo("No se le escribió otra vez: ya le salió un mensaje en las últimas 24 horas.");
   }
-  const antes = await propuestaPendiente(procesoId);
   if (antes) await repetirPropuesta(procesoId, ahora);
   // «Listo para citar» propone la cita; si ya estaba marcado, se propone aquí.
   else if (!(await marcarListoParaCitar(procesoId)) || !(await propuestaPendiente(procesoId))) await citarAutomaticamente(procesoId);
