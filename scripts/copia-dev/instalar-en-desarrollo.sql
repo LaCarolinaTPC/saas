@@ -127,7 +127,13 @@ BEGIN
 
   SELECT string_agg(format('%I', c), ', ') INTO v_lista FROM unnest(v_cols) c;
   SELECT string_agg(format('%1$I = EXCLUDED.%1$I', c), ', ') INTO v_set
-    FROM unnest(v_cols) c WHERE c <> ALL (v_llave);
+    FROM unnest(v_cols) c
+   WHERE c <> ALL (v_llave)
+     -- Las numeradas por Postgres (GENERATED ALWAYS, p. ej. accidentes.consecutivo)
+     -- se insertan con el número de producción, pero no se dejan actualizar.
+     AND NOT EXISTS (SELECT 1 FROM pg_attribute a
+                      WHERE a.attrelid = format('public.%I', p_tabla)::regclass
+                        AND a.attname = c AND a.attidentity = 'a');
 
   v_sql := format(
     'INSERT INTO public.%1$I (%2$s) OVERRIDING SYSTEM VALUE SELECT %2$s FROM jsonb_populate_recordset(NULL::public.%1$I, $1)',
