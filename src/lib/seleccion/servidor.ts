@@ -32,7 +32,8 @@ async function leerRenovara(procesoId: string): Promise<boolean | null> {
   if (error || !data) return null;
   return (data.renovara_licencia as boolean | null) ?? null;
 }
-import { NOMBRE_ASISTENTE_POR_DEFECTO, RESPUESTAS_ASISTENTE, primerNombre, renderizarConLineas, type MensajeSeleccion } from "./mensajes";
+import { NOMBRE_ASISTENTE_POR_DEFECTO, RESPUESTAS_ASISTENTE, renderizarConLineas, type MensajeSeleccion } from "./mensajes";
+import { nombreParaSaludar } from "./nombres-pila";
 import type { AjusteSeleccion } from "./ajustes";
 import type { ResumenRunt } from "@/lib/verificacion/proveedores";
 import type { FechaRechazada, LicenciaVerificada, RespuestaConfigurada } from "@/lib/comunicaciones/agente/motor";
@@ -1010,7 +1011,7 @@ export async function avisarCierrePorAntecedentes(procesoId: string): Promise<"e
   const texto = catalogo?.texto?.trim() || AVISO_NO_SELECCIONADO;
   const { data: conv } = await db
     .from("wa_conversaciones")
-    .select("id, ultimo_entrante_at, wa_contactos(telefono, nombre)")
+    .select("id, ultimo_entrante_at, prefiltro, wa_contactos(telefono, nombre), procesos_contratacion(nombre)")
     .eq("proceso_id", procesoId)
     .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
     .limit(1)
@@ -1026,7 +1027,7 @@ export async function avisarCierrePorAntecedentes(procesoId: string): Promise<"e
         telefono: contacto.telefono,
         ultimoEntranteAt: (conv.ultimo_entrante_at as string | null) ?? null,
         mensaje: catalogo,
-        valores: { ...valoresFijos(ajustes), nombre: primerNombre(contacto.nombre) },
+        valores: { ...valoresFijos(ajustes), nombre: nombreParaSaludar({ dicho: (conv.prefiltro as { nombre?: string | null } | null)?.nombre, proceso: (Array.isArray(conv.procesos_contratacion) ? conv.procesos_contratacion[0] : (conv.procesos_contratacion as { nombre?: string | null } | null))?.nombre, perfil: contacto.nombre }) },
         borradorSiNoSale: true,
       });
       aviso = r.resultado === "enviado" ? "enviado" : r.resultado === "borrador" ? "borrador" : "fallido";

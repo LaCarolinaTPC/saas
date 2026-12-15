@@ -121,7 +121,7 @@ export const TABLA_ANTECEDENTES: FuenteReglas[] = [
     cuando: EN_PRESELECCION,
     casos: [
       { clave: "licencias", etiqueta: "Categorías de licencia que sirven" },
-      { clave: "licencia_vigencia_minima_meses", etiqueta: "Vigencia mínima que le debe quedar", ayuda: "0 = basta con que no esté vencida.", sufijo: "meses" },
+      { clave: "licencia_vigencia_minima_meses", etiqueta: "Vigencia mínima que le debe quedar", ayuda: "Se cuenta el día de la revisión. 0 = basta con que no esté vencida.", sufijo: "meses" },
       { etiqueta: "Licencia vencida", ayuda: "No descarta enseguida: si dice que la va a renovar, sigue con la observación; si dice que no, no cumple.", fijo: "pregunta" },
       { etiqueta: "Restricción de lentes", ayuda: "Se le recuerda en la citación que los lleve a la prueba de manejo.", fijo: "pasa" },
       { clave: "ant_licencia_accion", etiqueta: "La licencia no sirve", ayuda: "No tiene, la categoría no es de las pedidas, está cancelada, suspendida o retenida, tiene una restricción por pérdida auditiva, o está vencida y no la va a renovar. «Propone cierre»: cierra solo a los 30 minutos. «Revisión manual»: no se cierra; queda para una persona." },

@@ -15,6 +15,7 @@ import { construirSistema, reglasSeleccion } from "@/lib/comunicaciones/agente/m
 import { contextoSeleccion, leerMensaje } from "@/lib/seleccion/servidor";
 import { CASOS } from "@/lib/seleccion/evaluacion/casos";
 import { SISTEMA_EXTRACCION } from "@/lib/seleccion/extraccion";
+import { notasDeLoEscrito } from "@/lib/seleccion/datos-escritos";
 
 const carpeta = process.argv[2];
 if (!carpeta) throw new Error("Indique la carpeta de salida.");
@@ -30,6 +31,8 @@ const config = {
   prompt: i > 0 ? readFileSync(process.argv[i + 1], "utf8") : guardada.prompt,
 };
 const ctx = await contextoSeleccion();
+const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+const rango = ctx.requisitos ? { min: ctx.requisitos.edadMinima, max: ctx.requisitos.edadMaxima } : null;
 const sistema = construirSistema(
   config.prompt,
   "Aspirante de prueba",
@@ -42,7 +45,8 @@ writeFileSync(join(carpeta, "sistema-extraccion.txt"), SISTEMA_EXTRACCION, "utf8
 writeFileSync(
   join(carpeta, "casos.json"),
   JSON.stringify(
-    CASOS.map((c) => ({ id: c.id, grupo: c.grupo, turnos: c.turnos, perfil: c.perfil ?? null, estilo: c.estilo ?? null, maxTurnos: c.maxTurnos ?? 12 })),
+    // `notas`: la revisión por código de lo que escribe en ese turno; va al final del prompt, como en el chat real.
+    CASOS.map((c) => ({ id: c.id, grupo: c.grupo, turnos: c.turnos.map((t) => ({ ...t, notas: notasDeLoEscrito(t.texto ?? "", hoy, rango) })), perfil: c.perfil ?? null, estilo: c.estilo ?? null, maxTurnos: c.maxTurnos ?? 12 })),
     null,
     1
   ),

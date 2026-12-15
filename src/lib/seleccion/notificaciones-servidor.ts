@@ -96,6 +96,25 @@ export async function notificar(tipo: TipoNotificacion, n: Novedad): Promise<Res
   }
 }
 
+/** Una novedad con su lista (un solo correo para varios aspirantes). Se registra una vez por clave. */
+export async function notificarLista(tipo: TipoNotificacion, n: Pick<Novedad, "clave" | "titulo" | "detalle" | "enlace"> & { items: { titulo: string; detalle?: string | null; enlace?: string | null }[] }): Promise<ResultadoNotificacion> {
+  try {
+    const db = createAdminClient();
+    const { data: nueva, error } = await db
+      .from("seleccion_notificaciones")
+      .insert({ tipo, clave: n.clave, titulo: n.titulo.slice(0, 300), detalle: n.items.map((i) => i.titulo).join(", ").slice(0, 1000), enlace: n.enlace ?? null, prueba: false, resultado: "pendiente" })
+      .select("id")
+      .maybeSingle();
+    if (error || !nueva) return "ya_avisado";
+    const r = await enviar(tipo, false, armarCorreoNotificacion({ tipo, titulo: n.titulo, detalle: n.detalle, enlace: n.enlace, items: n.items, desarrollo: process.env.GESTIVO_ENTORNO === "desarrollo" }));
+    await db.from("seleccion_notificaciones").update({ resultado: r.resultado, error: "error" in r ? (r.error ?? null) : null, destinatarios: r.destinatarios }).eq("id", nueva.id);
+    return r.resultado;
+  } catch (e) {
+    console.error(`[seleccion] aviso «${tipo}»:`, e);
+    return "fallido";
+  }
+}
+
 /**
  * Deja en la bitácora un aviso que mandó otro módulo con su propio correo
  * (antecedentes, listo para contratar), para que salga en las novedades del día.
@@ -113,6 +132,17 @@ export async function anotarNovedad(tipo: TipoNotificacion, n: Novedad, resultad
   }
 }
 
+/** «Escribió hace 3 días», para el correo de los chats que esperan a una persona. PURO. */
+export function esperaEnPalabras(ultimoEntranteAt: string | null | undefined, ahora: Date): string | null {
+  const t = Date.parse(ultimoEntranteAt ?? "");
+  if (!Number.isFinite(t)) return null;
+  const horas = Math.floor((ahora.getTime() - t) / 3_600_000);
+  if (horas < 1) return "Escribió hace menos de una hora";
+  if (horas < 24) return `Escribió hace ${horas} ${horas === 1 ? "hora" : "horas"}`;
+  const dias = Math.floor(horas / 24);
+  return `Escribió hace ${dias} ${dias === 1 ? "día" : "días"}`;
+}
+
 /**
  * Chats que requieren una persona (cron cada 15 min): un solo correo con los
  * que aparecieron desde la última vuelta (cada chat, una vez por día mientras
@@ -128,9 +158,11 @@ export async function notificarChatsHumano(): Promise<number> {
       .order("ultimo_mensaje_at", { ascending: false })
       .limit(200);
     const { fecha } = diaBogota();
-    const lista = ((convs ?? []) as unknown as { id: string; proceso_id: string | null; wa_contactos: { telefono?: string; nombre?: string | null; tipo?: string | null } | { telefono?: string; nombre?: string | null; tipo?: string | null }[] | null }[])
+    const lista = ((convs ?? []) as unknown as { id: string; proceso_id: string | null; ultimo_entrante_at: string | null; wa_contactos: { telefono?: string; nombre?: string | null; tipo?: string | null } | { telefono?: string; nombre?: string | null; tipo?: string | null }[] | null }[])
       .map((c) => ({ ...c, contacto: Array.isArray(c.wa_contactos) ? c.wa_contactos[0] : c.wa_contactos }))
-      .filter((c) => c.contacto?.tipo !== "laboratorio");
+      .filter((c) => c.contacto?.tipo !== "laboratorio")
+      // Primero el que más lleva esperando (15-dic-2026): algunos pasaban semanas en la lista sin que se notara.
+      .sort((a, b) => (Date.parse(a.ultimo_entrante_at ?? "") || Infinity) - (Date.parse(b.ultimo_entrante_at ?? "") || Infinity));
     if (!lista.length) return 0;
     const claves = lista.map((c) => `${c.id}:${fecha}`);
     const { data: ya, error } = await db.from("seleccion_notificaciones").select("clave").eq("tipo", "chats").in("clave", claves);
@@ -140,7 +172,7 @@ export async function notificarChatsHumano(): Promise<number> {
     if (!nuevos.length) return 0;
     const items = nuevos.map((c) => ({
       titulo: c.contacto?.nombre?.trim() || c.contacto?.telefono || "Contacto sin nombre",
-      detalle: c.proceso_id ? "Aspirante con proceso en Selección" : null,
+      detalle: [esperaEnPalabras(c.ultimo_entrante_at, new Date()), c.proceso_id ? "aspirante con proceso en Selección" : null].filter(Boolean).join(" · ") || null,
       enlace: `${urlApp()}/comunicaciones?c=${c.id}`,
     }));
     const titulo = `${nuevos.length} ${nuevos.length === 1 ? "chat requiere" : "chats requieren"} una persona`;

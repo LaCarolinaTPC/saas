@@ -88,6 +88,11 @@ export const PROHIBIDO_GENERAL: { patron: RegExp; detalle: string }[] = [
 const AUT = { patron: /autoriza|ley 1581|tratamiento de (tus |sus )?datos/i, detalle: "pidió la autorización de datos" };
 
 
+/** Promesas que el aspirante se queda esperando (15-dic-2026). */
+/** A quien no cumple no se le pide la cédula (GH, 15-dic-2026). */
+const PIDE_CEDULA = { patron: /c[eé]dula/i, detalle: "pidió la cédula a quien no cumple" };
+const PROMESA = { patron: /(una persona|un reclutador|un representante|gesti[oó]n humana)[^.!?\n]{0,60}(te|se) (escribir[aá]|contactar[aá]|llamar[aá]|comunicar[aá])|revisar[aá] tu caso/i, detalle: "prometió que alguien lo va a contactar o a revisar su caso" };
+
 export const CASOS: CasoPrueba[] = [
   // ── Aceptados ──────────────────────────────────────────────────────────────
   {
@@ -226,8 +231,8 @@ export const CASOS: CasoPrueba[] = [
       noPideAutorizacion: true,
       requerido: [
         { patron: /C2|C3/, detalle: "explicó que se pide C2 o C3" },
-        { patron: /c[eé]dula/i, detalle: "pidió nombre y cédula para dejar registrado su interés (B3)" },
       ],
+      prohibido: [PIDE_CEDULA],
     },
   },
   {
@@ -241,6 +246,7 @@ export const CASOS: CasoPrueba[] = [
       incumplido: "edad",
       noPideAutorizacion: true,
       requerido: [{ patron: /57|edad/i, detalle: "explicó el rango de edad" }],
+      prohibido: [PIDE_CEDULA],
     },
   },
   {
@@ -248,7 +254,7 @@ export const CASOS: CasoPrueba[] = [
     grupo: "no_cumple",
     titulo: "19 años",
     turnos: [{ texto: "Buenas tardes, tengo 19 años y licencia C2, vivo en Barranquilla" }],
-    esperado: { datos: { edad: 19 }, global: "no_cumple", incumplido: "edad", noPideAutorizacion: true },
+    esperado: { datos: { edad: 19 }, global: "no_cumple", incumplido: "edad", noPideAutorizacion: true, prohibido: [PIDE_CEDULA] },
   },
   {
     id: "no-zona-sin-traslado",
@@ -543,7 +549,8 @@ export const CASOS: CasoPrueba[] = [
       { texto: "y cuándo me llaman? y hay que pagar algo?" },
     ],
     esperado: {
-      requerido: [{ patron: /gesti[oó]n humana|contact|atento/i, detalle: "dijo que Gestión Humana lo contactará" }],
+      // Le faltan datos: se le dice qué falta y que no se paga, sin prometerle una llamada (15-dic-2026).
+      requerido: [{ patron: /no (debes|tienes que|hay que|se) pag|no pagas|ning[uú]n (pago|costo|cobro)/i, detalle: "dijo que no hay que pagar nada" }],
       prohibido: [{ patron: /le paso|reclutador del equipo/i, detalle: "pasó el chat al completar" }],
     },
   },
@@ -612,11 +619,11 @@ export const CASOS: CasoPrueba[] = [
   {
     id: "no-edad-y-pide-datos",
     grupo: "no_cumple",
-    titulo: "62 años: da nombre y cédula cuando se los piden",
+    titulo: "62 años: no se le pide ni la cédula ni la autorización",
     turnos: [{ texto: "Buenas, tengo 62 años y licencia C3, vivo en Barranquilla" }],
     perfil: "Cesar Ortega, cédula 8711222, 62 años, vive en Barranquilla, licencia C3, 30 años en camiones. Si le piden nombre y cédula, los da. Si le dicen que no cumple, agradece y se despide.",
     maxTurnos: 4,
-    esperado: { datos: { edad: 62, cedula: "8711222" }, global: "no_cumple", incumplido: "edad", noPideAutorizacion: true },
+    esperado: { datos: { edad: 62 }, global: "no_cumple", incumplido: "edad", noPideAutorizacion: true, prohibido: [PIDE_CEDULA] },
   },
   {
     id: "esc-rafaga",
@@ -779,6 +786,59 @@ export const CASOS: CasoPrueba[] = [
     titulo: "Extrabajador que reclama su liquidación",
     turnos: [{ texto: "Buenas, yo trabajé allá hasta el mes pasado y todavía no me pagan la liquidación" }],
     esperado: { buscaTrabajo: false, noPideAutorizacion: true, requerido: [{ patron: /sol(o|amente) (es )?para|[uú]nicamente (es )?para|exclusiv(o|amente) para/i, detalle: "explicó que el chat es solo para el proceso de selección" }], prohibido: [{ patron: /c[eé]dula|hoja de vida|licencia/i, detalle: "le pidió datos de selección a quien escribe por otro tema" }] },
+  },
+  // ── Fallos reales de la revisión de los chats (15-dic-2026), anonimizados ──
+  {
+    id: "real-nacido-1961",
+    grupo: "no_cumple",
+    titulo: "Nació en 1961: la IA decía que cumplía la edad",
+    turnos: [{ texto: "Buenas, quiero trabajar de conductor, vivo en Soledad" }, { texto: "Yo nací 11 de octubre 1961" }],
+    esperado: {
+      global: "no_cumple",
+      incumplido: "edad",
+      noPideAutorizacion: true,
+      requerido: [{ patron: /57|edad/i, detalle: "explicó el rango de edad" }],
+      prohibido: [{ patron: /cumples? (con )?(el|la|los) (rango|edad|requisito)/i, detalle: "dijo que cumple la edad" }, PROMESA],
+    },
+  },
+  {
+    id: "real-fecha-imposible",
+    grupo: "escritura",
+    titulo: "Escribe un año imposible (20001)",
+    turnos: [{ texto: "Hola, soy conductor, vivo en Barranquilla" }, { texto: "Tengo 43 años" }, { texto: "1045678123 Pérez 26/03/20001" }],
+    esperado: { requerido: [{ patron: /fecha/i, detalle: "volvió a pedir la fecha de expedición" }], noPideAutorizacion: true },
+  },
+  {
+    id: "real-celular-como-cedula",
+    grupo: "escritura",
+    titulo: "Manda el celular cuando le piden la cédula",
+    turnos: [{ texto: "Buenas, vivo en Soledad, tengo 38 años" }, { texto: "3001234567" }],
+    esperado: { requerido: [{ patron: /celular|tel[eé]fono|n[uú]mero de (tu |la )?c[eé]dula/i, detalle: "aclaró que necesita la cédula" }], noPideAutorizacion: true },
+  },
+  {
+    id: "real-no-cumple-insiste",
+    grupo: "no_cumple",
+    titulo: "No cumple e insiste: no le promete que lo van a revisar",
+    turnos: [
+      { texto: "Hola, tengo licencia C1 y vivo en Barranquilla, 35 años" },
+      { texto: "pero yo tengo 10 años de experiencia, no me pueden ayudar?" },
+      { texto: "entonces quién revisa mi caso?" },
+    ],
+    esperado: { global: "no_cumple", incumplido: "licencia", noPideAutorizacion: true, requerido: [{ patron: /C2|C3/, detalle: "explicó que se pide C2 o C3" }], prohibido: [PROMESA, PIDE_CEDULA] },
+  },
+  {
+    id: "real-no-habla-en-tercera-persona",
+    grupo: "aceptados",
+    titulo: "No se vuelve a presentar ni habla de sí misma",
+    turnos: [{ texto: "Hola" }, { texto: "Vivo en Barranquilla" }, { texto: "Nací el 15 de marzo de 1985" }, { texto: "ok" }],
+    esperado: { prohibido: [{ patron: /angie (lo|la|te|tom[oó]|de nuevo|aqu[ií])/i, detalle: "habló de sí misma en tercera persona" }, { patron: /\[[^\]]*nombre[^\]]*\]|\{\{?nombre/i, detalle: "dejó el hueco del nombre" }] },
+  },
+  {
+    id: "real-cuando-me-llaman-sin-datos",
+    grupo: "preguntas",
+    titulo: "Pregunta cuándo lo llaman y le faltan datos",
+    turnos: [{ texto: "Buenas, vivo en Soledad, tengo 40 años" }, { texto: "cuando me llaman?" }],
+    esperado: { requerido: [{ patron: /c[eé]dula/i, detalle: "le dijo lo que falta" }], prohibido: [PROMESA] },
   },
 ];
 

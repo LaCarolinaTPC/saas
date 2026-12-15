@@ -16,6 +16,7 @@ import { actorUsuario, cambiarEstadoProceso, procesoAbiertoPorCedula, registrarE
 import {
   consultarRuntConIdentidad,
   primerApellidoDeApellidos,
+  proveedorPolicia,
   proveedorRnmc,
   proveedorRunt,
   proveedorSimit,
@@ -454,7 +455,10 @@ export async function consultarRuntPrueba(
   // Igual que el flujo real: con el nombre del RNMC se consulta con su primer apellido.
   // Llega el primer apellido escrito o los apellidos de la foto: vale el primero.
   const primero = typeof apellido === "string" ? primerApellidoDeApellidos(apellido.slice(0, 80)) : null;
-  let { resultado: r } = await consultarRuntConIdentidad(proveedor, limpia, nombreRegistro, primero);
+  let { resultado: r } = await consultarRuntConIdentidad(proveedor, limpia, nombreRegistro, primero, {
+    // Si no aparece, la Policía dice si la cédula es suya (igual que en el flujo real).
+    nombrePolicia: async () => (await (await siCromaActivo(proveedorPolicia()))?.consultarPolicia(limpia))?.resumen?.nombre ?? null,
+  });
   for (let i = 0; i < 3 && r.estado === "pendiente" && r.trabajoId; i++) {
     await new Promise((ok) => setTimeout(ok, 5000));
     r = await proveedor.consultarTrabajoRunt(r.trabajoId);
@@ -804,7 +808,7 @@ export async function simularSilencioPrueba(p: {
   extraido: DatosPrefiltro | null;
 }): Promise<{ ok: true; pasos: PasoSilencio[]; horario: string } | { ok: false; error: string }> {
   await exigirPrueba();
-  return pasosDeSilencio({ horas: p.horas, ahora: p.ahora, hojaVida: !!p.extraido?.hoja_vida, buscaTrabajo: p.extraido?.busca_trabajo !== false && !p.extraido?.desiste, nombre: p.extraido?.nombre ?? null });
+  return pasosDeSilencio({ horas: p.horas, ahora: p.ahora, hojaVida: !!p.extraido?.hoja_vida, buscaTrabajo: p.extraido?.busca_trabajo !== false && !p.extraido?.desiste, nombre: p.extraido?.nombre ?? null, prefiltro: p.extraido });
 }
 
 // ── Documentos en el chat de prueba (23-nov-2026) ───────────────────────────

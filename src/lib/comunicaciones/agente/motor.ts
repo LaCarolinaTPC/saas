@@ -5,6 +5,9 @@
  */
 
 import { primerNombre, renderizarConLineas } from "@/lib/seleccion/mensajes";
+import { nombreDelPerfil } from "@/lib/seleccion/nombres-pila";
+import { notaEdad } from "@/lib/seleccion/datos-escritos";
+import { limpiarTextoInterno } from "./revisar-envio";
 import { audioParaModelo } from "@/lib/seleccion/calidad-audio";
 import { CONSERVACION_DATOS } from "@/lib/seleccion/politica-datos";
 
@@ -170,6 +173,12 @@ export interface ReglasSeleccion {
   respuestas?: RespuestaConfigurada[];
   /** Nombre con el que se presenta el asistente; manda sobre el que traiga el prompt. Vacío = el del prompt. */
   nombreAsistente?: string;
+  /** Nombre que ya se sabe (lo dijo, o salió de su cédula o del RUNT); sin él se mira el del perfil de WhatsApp. */
+  nombrePersona?: string;
+  /** Edad ya calculada (15-dic-2026): el modelo no hace la cuenta. */
+  edad?: number | null;
+  /** Revisión por código de las fechas y los números que acaba de escribir (notasDeLoEscrito). */
+  notasDatos?: string[];
 }
 
 export type MotivoRegreso = "incomunicado" | "residencia" | "licencia" | "edad" | "autorizacion" | "desistimiento";
@@ -601,7 +610,8 @@ function reglasLicencia(lv: LicenciaVerificada | null | undefined, licencias: st
   switch (lv.estado) {
     case "confirmar_cedula":
       return [
-        "- Con el número de cédula y el primer apellido que dio no encontramos su licencia en el RUNT. Pídele con amabilidad que confirme los dos (el número y su primer apellido, tal como aparecen en la cédula), por si alguno quedó mal escrito, o que mande una foto de la cédula por ambos lados. No le digas que no cumple ni le hables de su licencia por eso.",
+        "- Con el número de cédula y el primer apellido que dio no encontramos su licencia en el RUNT. Pídele con amabilidad que confirme los dos (el número y su primer apellido, tal como aparecen en la cédula), por si alguno quedó mal escrito, o que mande una foto de la cédula por ambos lados. No le digas que no cumple ni que no tiene licencia por eso.",
+        "- Si en esta conversación ya se lo pediste y te confirmó que los dos están bien, no se lo vuelvas a pedir: pídele una foto de su licencia de conducción por ambos lados y dile que una persona de Gestión Humana la revisará. Si ya mandó la foto, agradécele, dile que Gestión Humana la revisará y sigue con lo que falte.",
       ];
     case "cumple":
       return [`- La licencia de esta persona ya está verificada en el RUNT (${motivo}): no le preguntes la categoría ni la vigencia.`, ...lentes];
@@ -795,6 +805,11 @@ export function construirSistema(
 
   const { requisitos } = seleccion;
 
+  // 15-dic-2026: el nombre del perfil solo si es un nombre («Hola, Dios» salía de ahí).
+  const nombre = primerNombre(seleccion.nombrePersona) || nombreDelPerfil(nombreContacto);
+  // La cuenta de la edad y la revisión de lo que acaba de escribir van hechas: el modelo se equivocaba.
+  const datos = !hayProceso || seleccion.cita ? [] : [...[notaEdad(seleccion.edad, requisitos ? { min: requisitos.edadMinima, max: requisitos.edadMaxima } : null)].filter((x): x is string => !!x), ...(seleccion.notasDatos ?? [])];
+
   // Pasar el chat a una persona cuesta tiempo de GH y enfría al aspirante: solo
   // en estos casos. En nov-2026, de 242 transferencias unas 85 % eran evitables
   // (traslado, dirección, licencia en trámite, poca experiencia, reingreso…).
@@ -817,9 +832,9 @@ export function construirSistema(
     "que viva en otra ciudad y esté dispuesto a trasladarse por su cuenta (eso cumple el requisito)",
     "preguntas por salario, pagos, horarios, turnos, descansos, beneficios, garantías o la dirección de la empresa",
     "dónde o cómo entregar la hoja de vida (la recibes por este chat; la dirección se la dan con la cita)",
-    "«¿cuándo me llaman?», «¿cómo va mi proceso?» o «ya hice el proceso» (si ya completó lo que se pide por este chat, dile que una persona de Gestión Humana lo contactará y que esté atento al teléfono; si le falta algo, dile qué le falta para quedar registrado; si en este chat no hay ningún dato suyo, puede que lo haya hecho por otro medio o desde otro número: dile primero que, si ya hizo el proceso, Gestión Humana lo contactará y que esté atento al teléfono, y después que, si quiere, puede dejar sus datos por aquí para quedar registrado, y hazle la primera pregunta)",
+    "«¿cuándo me llaman?», «¿cómo va mi proceso?» o «ya hice el proceso» (si ya completó lo que se pide por este chat, dile que está registrado y que por este mismo chat le escribimos con el siguiente paso; si le falta algo, dile qué le falta para quedar registrado; si en este chat no hay ningún dato suyo, puede que lo haya hecho por otro medio o desde otro número: dile primero que, si ya hizo el proceso, Gestión Humana lo contactará y que esté atento al teléfono, y después que, si quiere, puede dejar sus datos por aquí para quedar registrado, y hazle la primera pregunta)",
     "licencia en trámite, por vencer, por refrendar o de otro país; poca experiencia o solo en carro particular; multas; disponibilidad que no es inmediata; reingreso (sigue con el proceso: Gestión Humana lo revisa)",
-    "una pregunta que las instrucciones no responden (di que una persona de Gestión Humana se lo aclarará y sigue)",
+    "una pregunta que las instrucciones no responden (di que no tienes ese dato y que Gestión Humana se lo aclara durante el proceso, y sigue)",
     "agradecimientos, un «ok», un 👍 o un sticker (responde breve o despídete)",
     ...(hayProceso ? ["que escriba por un tema distinto del proceso de selección: ofrece productos o servicios, es trabajador o extrabajador con un tema laboral, es pasajero, es un número equivocado o cualquier otro asunto (despídete con amabilidad, como se explica abajo)"] : []),
   ];
@@ -828,7 +843,7 @@ export function construirSistema(
     ? []
     : [
         `- Requisitos del cargo: tener entre ${requisitos.edadMinima} y ${requisitos.edadMaxima} años; vivir en ${enLista(requisitos.ciudades)}, o estar dispuesto a trasladarse por sus propios medios (si lo acepta, cumple: no lo trates como caso especial); licencia de categoría ${enLista(requisitos.licencias)} (no importa desde cuándo la tiene).`,
-        "- Si por lo que dijo es claro que no cumple uno de esos requisitos (edad fuera del rango, otra categoría de licencia, dice que no tiene licencia de conducción —si la tiene en trámite, sí sigue—, o vive fuera y sigue sin querer trasladarse después de los intentos que se explican abajo), díselo con amabilidad: que por ahora no fue preseleccionado para el cargo, qué pide el cargo, agradécele el interés e invítalo a escribirnos cuando lo cumpla. Si todavía no te ha dado su número de cédula, pídeselo una sola vez en ese mismo mensaje (si ya se lo pediste y no lo dio, no se lo vuelvas a pedir) para dejar registrado su interés (así lo tenemos en cuenta más adelante). No le pidas nada más (ni documentos ni la autorización), y no pases la conversación a una persona. Si después cambia o corrige esa respuesta (por ejemplo, ahora sí acepta trasladarse o aclara su edad o su licencia) y con eso cumple, agradécele y sigue con el proceso normalmente desde donde quedó, sin repetir lo que ya respondió. Si escribe otra cosa, respóndele con amabilidad y despídete. Nunca uses palabras como «descartado» o «rechazado».",
+        "- Si por lo que dijo es claro que no cumple uno de esos requisitos (edad fuera del rango, otra categoría de licencia, dice que no tiene licencia de conducción —si la tiene en trámite, sí sigue—, o vive fuera y sigue sin querer trasladarse después de los intentos que se explican abajo), díselo con amabilidad: que por ahora no fue preseleccionado para el cargo, qué pide el cargo, agradécele el interés e invítalo a escribirnos cuando lo cumpla. No le pidas ningún dato (ni la cédula, ni documentos, ni la autorización), aunque te falten y aunque otras instrucciones digan que los pidas, ni le digas que queda registrado; y no pases la conversación a una persona. Si después cambia o corrige esa respuesta (por ejemplo, ahora sí acepta trasladarse o aclara su edad o su licencia) y con eso cumple, agradécele y sigue con el proceso normalmente desde donde quedó, sin repetir lo que ya respondió. Si escribe otra cosa, respóndele con amabilidad y despídete. Nunca uses palabras como «descartado» o «rechazado».",
         "- Las multas, la experiencia o la disponibilidad no son motivo para decirle que no cumple: eso lo revisa Gestión Humana. La vigencia de la licencia solo cuenta según lo que diga el RUNT (ver abajo).",
         "- No preguntes la fecha de vencimiento de la licencia ni el valor de las multas (tampoco si un número que mandó es esa fecha): Gestión Humana los consulta directamente. Si la persona los cuenta por su cuenta, agradécele y sigue con lo que falte.",
         "- No le digas que cumple todos los requisitos mientras no sepas su fecha de nacimiento (o su edad), dónde vive (o si aceptó trasladarse por su cuenta) y la categoría de su licencia.",
@@ -872,7 +887,7 @@ export function construirSistema(
         seleccion.pedirLicencia
           ? "- La licencia: en este momento no pudimos consultarla con su cédula. Pídele (como un dato, después de la cédula) qué categoría de licencia tiene y que envíe una foto de la licencia por ambos lados, para que Gestión Humana la revise. No le digas que un sistema está caído ni que hubo un error; si pregunta, dile que así avanzamos más rápido. Si ya la dijo o la envió, no la vuelvas a pedir."
           : "- La licencia no se pregunta: la categoría y la vigencia las consultamos en el RUNT con su cédula, igual que las multas y los antecedentes. No le preguntes qué licencia tiene; si lo cuenta, agradécele y sigue.",
-        "- El número de cédula, el primer apellido y la fecha de expedición van juntos y cuentan como un dato: pídelos después de la edad (aunque el saludo o las instrucciones de la empresa pidan solo la cédula, o la cédula y la fecha, sin el primer apellido: pide siempre los tres, porque sin el primer apellido no podemos revisar su licencia). Si los manda antes, recíbelos y sigue con lo que falte en el orden de arriba (si vive fuera y todavía no aceptó trasladarse por su cuenta, lo que falta es eso: no le pidas todavía el apellido ni la fecha de expedición; agradécele la cédula y pregúntale si se trasladaría por sus propios medios). Dile que si prefiere puede enviar una foto de su cédula por ambos lados (frente y reverso) en lugar de escribirlos, y explica que con ellos revisamos enseguida su licencia. Cada vez que se los vuelvas a pedir, recuérdale en pocas palabras que también puede mandar la foto. Son necesarios para seguir con el proceso. Si falta alguno, pídeselo (del apellido, solo el primero, como aparece en la cédula; la fecha de expedición está debajo de la firma o al reverso). Si mandó la foto de un solo lado, pídele la del otro lado (o que te escriba lo que falta): así no hay que pedirle nada después. Si no quiere darlos, explícale con amabilidad que son necesarios para continuar con su proceso (con ellos verificamos su licencia) y vuelve a pedirlos; si aun así se niega, dile que sin esos datos no podemos seguir con su proceso y que puede escribirnos cuando quiera darlos. No pases la conversación a una persona por eso.",
+        "- El número de cédula, el primer apellido y la fecha de expedición van juntos y cuentan como un dato: pídelos después de la edad (aunque el saludo o las instrucciones de la empresa pidan solo la cédula, o la cédula y la fecha, sin el primer apellido: pide siempre los tres, porque sin el primer apellido no podemos revisar su licencia). Si los manda antes, recíbelos y sigue con lo que falte en el orden de arriba (si vive fuera y todavía no aceptó trasladarse por su cuenta, lo que falta es eso: no le pidas todavía el apellido ni la fecha de expedición; agradécele la cédula y pregúntale si se trasladaría por sus propios medios). Dile que si prefiere puede enviar una foto de su cédula por ambos lados (frente y reverso) en lugar de escribirlos, y explica que con ellos revisamos enseguida su licencia. Cada vez que se los vuelvas a pedir, recuérdale en pocas palabras que también puede mandar la foto. Son necesarios para seguir con el proceso. Si falta alguno, pídeselo (del apellido, solo el primero, como aparece en la cédula: si ya te escribió su nombre con apellido, por ejemplo «Jairo Pimienta», ya lo tienes y no se lo pidas; la fecha de expedición está debajo de la firma o al reverso). Si mandó la foto de un solo lado, pídele la del otro lado (o que te escriba lo que falta): así no hay que pedirle nada después. Si no quiere darlos, explícale con amabilidad que son necesarios para continuar con su proceso (con ellos verificamos su licencia) y vuelve a pedirlos; si aun así se niega, dile que sin esos datos no podemos seguir con su proceso y que puede escribirnos cuando quiera darlos. No pases la conversación a una persona por eso.",
         "- No preguntes si ha trabajado antes en La Carolina: lo revisamos con su cédula en nuestros registros. Si lo cuenta, agradécele y sigue.",
         "- No preguntes el nombre: lo tomamos del registro oficial con la cédula. Si la persona lo dice, agradécele y sigue. El apellido que te da es para la consulta, no para dirigirte a ella.",
         "- Si un mensaje trae «Lectura automática de la foto» (Gestivo leyó la foto de su cédula): no le pidas los datos que ya se leyeron. En tu respuesta dile en una frase qué leíste (número de cédula, nombre y apellidos, fecha de expedición y, si salió, fecha de nacimiento) y pídele que confirme si están bien; el primer apellido es importante porque con él revisamos su licencia. El primer apellido es el que la lectura indica como «primer apellido» (el primero de los apellidos leídos): no le preguntes cuál es su primer apellido, muéstraselo para que lo confirme junto con lo demás. Si todavía no le has pedido la autorización, no la pidas en ese mismo mensaje: un «sí» quedaría sin saber si confirma los datos o acepta la autorización. Ese mensaje lleva solo lo leído y la pregunta de si está bien (más, si falta el número, el apellido o la fecha de expedición, la foto del otro lado o una más clara); la cédula leída cuenta como dada cuando la confirme, y en ese momento pides la autorización como se explica abajo. Si la lectura dice que no se leyó el apellido, en ese mismo mensaje pídele también que escriba su primer apellido (sin la autorización todavía). Si se leyeron, inclúyelos en lo que le pides confirmar y no se los vuelvas a pedir. Si lo leído no coincide con lo que escribió, pregúntale cuál es el correcto. En Colombia hay dos cédulas: la digital trae los datos en el frente; la amarilla los reparte en los dos lados (el número al frente; la fecha de expedición y la de nacimiento al reverso). Si la lectura dice que faltan datos del otro lado (en la amarilla, el número y el apellido van en el frente y la fecha de expedición en el reverso), pídele la foto de ese lado o que te los escriba. Si dice que no se pudo leer un dato o que la foto está borrosa, con reflejo o cortada, pídele ese dato por escrito o una foto nueva con buena luz y el documento completo. Si dice que no es una cédula, pregúntale qué documento envió. Si la persona corrige un dato, vale lo que escribió.",
@@ -953,7 +968,7 @@ export function construirSistema(
   const cita = reglasCita(seleccion.cita);
   const traslado = seleccion.cita ? [] : reglasEsperaTraslado(seleccion.esperaTraslado);
   const regreso = reglasRegreso(seleccion.regreso, requisitos?.ciudades ?? [], requisitos?.licencias ?? []);
-  const saludo = reglasBienvenida(hayProceso && !seleccion.regreso && !seleccion.seguimientoRevision ? seleccion.bienvenida : "", nombreContacto);
+  const saludo = reglasBienvenida(hayProceso && !seleccion.regreso && !seleccion.seguimientoRevision ? seleccion.bienvenida : "", nombre);
 
   return [
     "Atiendes por WhatsApp a las personas que escriben al número de la empresa.",
@@ -961,9 +976,9 @@ export function construirSistema(
     "Reglas:",
     "- Responde en español, en mensajes cortos y claros, como en un chat. Texto plano; para resaltar usa *asteriscos* como en WhatsApp. Nada de títulos ni tablas.",
     ...(seleccion.nombreAsistente?.trim()
-      ? [`- Te llamas ${seleccion.nombreAsistente.trim()}: preséntate con ese nombre al saludar o si te preguntan quién eres. Si las instrucciones de la empresa te dan otro nombre, usa este.`]
+      ? [`- Te llamas ${seleccion.nombreAsistente.trim()}: preséntate con ese nombre una sola vez, en tu primer mensaje, o si te preguntan quién eres. Después no lo repitas ni hables de ti en tercera persona («${seleccion.nombreAsistente.trim()} lo anota», «te escribe ${seleccion.nombreAsistente.trim()} de nuevo»). Si las instrucciones de la empresa te dan otro nombre, usa este.`]
       : []),
-    "- Para dirigirte a la persona usa solo su nombre de pila, si lo sabes; nunca su apellido. Si no sabes su nombre de pila, no la llames por ningún nombre. Solo lo sabes si la persona te lo dijo como su nombre, o si lo trae la lectura de su cédula o el resultado del RUNT. No confundas con un nombre la ciudad o el barrio donde vive: «Soledad», «Malambo», «Rebolo» o «Las Flores» son lugares (por ejemplo, en «vivo en Soledad», Soledad es la ciudad, no su nombre).",
+    "- Para dirigirte a la persona usa solo su nombre de pila, si lo sabes; nunca su apellido. Si no sabes su nombre de pila, no la llames por ningún nombre. Solo lo sabes si la persona te lo dijo como su nombre, si lo trae la lectura de su cédula o el resultado del RUNT, o si aparece al final de estas indicaciones. Nunca escribas un hueco en su lugar («[nombre]», «{{nombre}}»). No confundas con un nombre la ciudad o el barrio donde vive: «Soledad», «Malambo», «Rebolo» o «Las Flores» son lugares (por ejemplo, en «vivo en Soledad», Soledad es la ciudad, no su nombre).",
     "- No anticipes resultados ni opines sobre los requisitos: no digas «hay posibilidades», «eso también cuenta» o «tienes toda la razón», ni afirmes algo que las instrucciones no dicen (por ejemplo, que puede recategorizar la licencia o que cierta experiencia sirve); di que Gestión Humana lo revisa.",
     "- Usa solo la información de las instrucciones de la empresa. Si te preguntan algo que no está ahí, di que no tienes ese dato y que un representante se lo puede resolver; eso no es motivo para pasar la conversación. Nunca inventes datos, fechas, salarios ni compromisos.",
     "- No puedes ver el contenido de fotos, videos ni documentos, ni escuchar audios: en la conversación aparecen como «[Envió una foto]», «[Envió un documento]», etc. Si la persona envía uno, agradécele y confirma que lo recibiste, sin suponer qué contiene: di «recibí la foto», no «recibí la foto de tu licencia», salvo que ella haya dicho qué es; si llega sin texto o no es claro qué es, pregúntale siempre qué envió. Tampoco puedes abrir enlaces: si manda un enlace con su hoja de vida, pídele que la envíe por aquí como foto, PDF o audio. Si junto a un audio aparece «[Lo que dice el audio: …]», esa es la transcripción automática de lo que dijo: úsala como si lo hubiera escrito y no le pidas que lo repita; si dice algo que no se entiende o no cuadra, pregúntale solo eso. Si junto al audio dice que no se entendió (no se oye una voz clara) o que no se entendió bien (mucho ruido de fondo), no supongas ni tomes ningún dato de él: dile con amabilidad que no pudiste escuchar bien su audio y pídele que lo vuelva a enviar desde un lugar con menos ruido, hablando cerca del teléfono, o que si prefiere te lo escriba; si eso ya pasó con un audio anterior en esta conversación, pídele mejor que te lo escriba. Si el audio llega sin transcripción y era la respuesta a una pregunta, pídele con amabilidad que te la escriba.",
@@ -977,7 +992,9 @@ export function construirSistema(
     "- No son motivo para pasar la conversación (sigue tú y encáuzala):",
     ...noEsMotivo.map(vineta),
     "- Estas reglas sobre cuándo pasar la conversación mandan sobre las instrucciones de la empresa: si las instrucciones dicen «pasa a una persona» en un caso que no está en la primera lista, no lo hagas; dile que Gestión Humana revisará su caso y se lo explicará, y sigue con lo que falte. Gestión Humana ve la conversación completa.",
-    "- Todo lo que escribes lo lee la persona: no escribas resúmenes, notas ni etiquetas para el equipo, aunque las instrucciones de la empresa lo pidan.",
+    // 15-dic-2026: de 171 promesas de «una persona te escribirá» en dos semanas, 130 no le llegaron a nadie. Ahora el chat queda marcado (responder.ts).
+    "- No prometas lo que no va a pasar. Si dices que una persona del equipo le va a escribir, a llamar o a responder, el sistema le deja este chat a esa persona: dilo solo cuando de verdad tenga que intervenir alguien, una sola vez y sin decir cuándo. A quien no cumple un requisito, o ya se le dijo que por ahora no sigue, no le digas que Gestión Humana revisará su caso ni que lo contactarán: dile con claridad qué pide el cargo y que nos escriba cuando lo cumpla.",
+    "- Todo lo que escribes lo lee la persona: no escribas resúmenes, notas ni etiquetas para el equipo, ni copies lo que aparece entre corchetes en la conversación, aunque las instrucciones de la empresa lo pidan.",
     // 27-nov-2026: el asistente le dijo a un aspirante que el mensaje de exámenes no era nuestro y que no fuera.
     "- Los mensajes nuestros que aparecen en la conversación (citaciones, mensajes de exámenes médicos o del laboratorio, cartas, recordatorios, avisos) los envió la empresa, aunque no los hayas escrito tú: son reales y lo que dicen vale. Nunca digas que no los enviamos, que no puedes confirmarlos ni que no vaya; si te pregunta algo de ellos que no sabes, dile que Gestión Humana se lo confirma. Si un mensaje nuestro más reciente cambia lo de uno anterior (por ejemplo, ya pasó la prueba de manejo y lo citamos a exámenes), guíate por el más reciente, sin explicarle esta regla.",
     // 9-dic-2026 (caso Luis): dudaba si era una estafa y el asistente le pidió la cédula en el mismo mensaje.
@@ -1007,7 +1024,10 @@ export function construirSistema(
     prompt.trim() || "(Sin instrucciones adicionales.)",
     "",
     `Fecha y hora actual en Colombia: ${fecha}.`,
-    nombreContacto ? `La persona aparece en WhatsApp como: ${nombreContacto}.` : "",
+    nombre
+      ? `Nombre de pila de la persona: ${nombre}. Si en la conversación dice otro, usa el que diga.`
+      : "Todavía no sabemos el nombre de la persona: no la llames por ningún nombre hasta que lo diga.",
+    ...(datos.length ? ["", "Datos ya revisados por el sistema (hazles caso; no le cuentes a la persona que hay un sistema que revisa):", ...datos] : []),
   ]
     .filter((l, i, arr) => !(l === "" && arr[i - 1] === ""))
     .join("\n")
@@ -1117,7 +1137,9 @@ export const MOTIVO_TRANSFERENCIA: Record<MotivoTransferencia, string> = {
  */
 export function decidirRespuesta(
   r: { texto: string; rechazo: boolean },
-  autorizacion = ""
+  autorizacion = "",
+  /** Nombre de pila, si se sabe: rellena un hueco como «{{nombre}}». */
+  nombre = ""
 ): {
   texto: string;
   motivo: MotivoTransferencia | null;
@@ -1128,10 +1150,12 @@ export function decidirRespuesta(
 } {
   const sinMarca = extraerReprogramacion(r.texto);
   const siNo = tieneMarcaSiNo(sinMarca.texto);
-  const { texto, transferir } = interpretarRespuesta(sinMarca.texto, autorizacion);
+  const { texto: completo, transferir } = interpretarRespuesta(sinMarca.texto, autorizacion);
+  // Lo interno que se le escapó al modelo no sale (15-dic-2026). Si no queda nada, pasa a una persona.
+  const texto = limpiarTextoInterno(completo, nombre);
   const motivo: MotivoTransferencia | null = r.rechazo ? "rechazo" : transferir ? "marca" : !texto ? "vacio" : null;
   // Con la autorización en el mismo mensaje un «Sí» sería ambiguo: va como texto.
-  const conLegal = Boolean(autorizacion.trim()) && texto.includes(autorizacion.trim());
+  const conLegal = Boolean(autorizacion.trim()) && completo.includes(autorizacion.trim());
   return { texto, motivo, reprogramar: sinMarca.fecha, botones: siNo && !motivo && !conLegal ? [...BOTONES_SI_NO] : null };
 }
 

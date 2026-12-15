@@ -257,14 +257,22 @@ export function horaDelDia(fecha: string, a: AjustesAgenda, excepciones: Excepci
  * hay prueba y su hora no ha pasado; si no, el siguiente día con prueba. Salta
  * domingos, festivos y los días en que el profesor no puede.
  */
-export function proximaCita(ahora: Date, a: AjustesAgenda, excepciones: ExcepcionProfesor[] = [], desdeManana = false): { fecha: string; hora: string } {
+export function proximaCita(
+  ahora: Date,
+  a: AjustesAgenda,
+  excepciones: ExcepcionProfesor[] = [],
+  desdeManana = false,
+  /** No antes de ese día (vive lejos o dijo cuándo llega, 15-dic-2026). */
+  noAntes: string | null = null
+): { fecha: string; hora: string } {
   const hoy = fechaBogota(ahora.toISOString());
   const ya = horaBogota(ahora);
-  if (!desdeManana) {
+  const minima = noAntes && noAntes > hoy ? noAntes : null;
+  if (!desdeManana && !minima) {
     const h = horaDelDia(hoy, a, excepciones);
     if (h && ya < a.citaLimiteMismoDia && ya < h) return { fecha: hoy, hora: h };
   }
-  let d = hoy;
+  let d = minima ? sumarDias(minima, -1) : hoy;
   // 60 días es de sobra: solo se agota si el profesor está fuera dos meses.
   for (let i = 0; i < 60; i++) {
     d = sumarDias(d, 1);
@@ -294,6 +302,70 @@ export function siguienteDiaHabil(fecha: string): string {
   do d = sumarDias(d, 1);
   while (!esDiaHabilRecobro(d));
   return d;
+}
+
+/** Municipios desde los que se viene y se vuelve el mismo día: se citan como quien vive en la ciudad. */
+const CERCA = ["malambo", "galapa", "puerto colombia", "sabanagrande", "santo tomas", "palmar de varela", "baranoa", "polonuevo", "tubara", "juan de acosta", "ponedera", "sabanalarga", "sitio nuevo", "sitionuevo"];
+/** Días que se le dan a quien viene de lejos y no dijo cuándo llega. */
+export const DIAS_DESDE_LEJOS = 3;
+
+/**
+ * Desde qué día se puede citar a quien vive fuera (15-dic-2026): se le proponía
+ * el día siguiente a quien escribía desde Cundinamarca, decía que sí y no
+ * alcanzaba a llegar. Vale lo que dijo («el 20 de diciembre», «la próxima
+ * semana», «en 15 días»); si no se entiende, `DIAS_DESDE_LEJOS` días. null: sin límite.
+ */
+export function noCitarAntesDe(p: { viveFuera: boolean; ciudad: string | null | undefined; llegada: string | null | undefined }, hoy: string): string | null {
+  if (!p.viveFuera) return null;
+  const ciudad = normalizar(p.ciudad ?? "");
+  const t = normalizar(p.llegada ?? "");
+  if (/\bya (estoy|vivo|llegue|me mude)\b/.test(t)) return null;
+  const tope = sumarDias(hoy, 45);
+  const dentro = (f: string) => (f > hoy && f <= tope ? f : null);
+  const [anio, mesHoy] = hoy.split("-").map(Number);
+  const enMes = (mes: number, dia: number) => dentro(`${mes < mesHoy ? anio + 1 : anio}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`);
+  const conDia = /\b(\d{1,2}) (?:de )?([a-z]+)\b/.exec(t);
+  if (conDia && MESES.includes(conDia[2]) && Number(conDia[1]) >= 1 && Number(conDia[1]) <= 28) {
+    const f = enMes(MESES.indexOf(conDia[2]) + 1, Number(conDia[1]));
+    if (f) return f;
+  }
+  const enDias = /\ben (\d{1,2}|una|dos|tres|quince|ocho) (dia|dias|semana|semanas)\b/.exec(t);
+  if (enDias) {
+    const n = { una: 1, dos: 2, tres: 3, ocho: 8, quince: 15 }[enDias[1] as "una"] ?? Number(enDias[1]);
+    const f = dentro(sumarDias(hoy, enDias[2].startsWith("semana") ? n * 7 : n));
+    if (f) return f;
+  }
+  if (/\b(proxima|otra|siguiente) semana\b|\bsemana (que viene|entrante|siguiente)\b/.test(t)) return sumarDias(hoy, 8 - diaIso(hoy));
+  const mes = MESES.findIndex((m) => new RegExp(`\\b${m}\\b`).test(t));
+  if (mes >= 0 && mes + 1 !== mesHoy) {
+    const f = enMes(mes + 1, 1);
+    if (f) return f;
+  }
+  if (CERCA.some((c) => ciudad.includes(c))) return null;
+  return sumarDias(hoy, DIAS_DESDE_LEJOS);
+}
+
+export type AccionPropuesta = "reintentar" | "segundo_aviso" | null;
+
+/**
+ * Qué hacer con una cita propuesta que no se ha confirmado (15-dic-2026; antes
+ * se quedaba quieta para siempre):
+ * - no salió (WhatsApp la rechazó o no había por dónde): se reintenta, hasta 3 veces;
+ * - no contestó: un segundo y último mensaje a las `HORAS_SEGUNDO_AVISO`.
+ * Si escribió después de la propuesta o pidió otra fecha, lo atiende el asistente.
+ */
+export const HORAS_SEGUNDO_AVISO = 20;
+export const MAX_INTENTOS_PROPUESTA = 3;
+export function accionPropuesta(
+  p: { at: string; envio: string | null; otraFecha: boolean; enviadas: number; intentos: number; ultimoEntranteAt: string | null },
+  ahora: Date
+): AccionPropuesta {
+  const horas = (ahora.getTime() - Date.parse(p.at)) / 3_600_000;
+  if (p.otraFecha) return null;
+  if (p.envio === "fallido" || p.envio === "sin_plantilla" || p.envio === "falta_dato") return p.intentos < MAX_INTENTOS_PROPUESTA && horas >= 1 ? "reintentar" : null;
+  if (p.envio !== "enviado" || p.enviadas >= 2 || horas < HORAS_SEGUNDO_AVISO) return null;
+  if (p.ultimoEntranteAt && Date.parse(p.ultimoEntranteAt) > Date.parse(p.at)) return null;
+  return "segundo_aviso";
 }
 
 const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
@@ -337,7 +409,8 @@ export function accionAgenda(c: Cita, ahora: Date, a: AjustesAgenda): AccionAgen
   // Ya pasó la hora: ni recordatorio ni alerta (se le espera hasta la tolerancia).
   if (ya >= hhmm(c.hora)) return null;
   if (!c.alerta_at && c.estado === "programada" && ya >= a.alertaNoConfirmoHora) return "alerta_no_confirmo";
-  if (!c.recordatorio_at && ya >= a.recordatorioCitaHora) return "recordatorio";
+  // Avisó que no puede ese día: no se le dice «te esperamos hoy» (15-dic-2026).
+  if (!c.recordatorio_at && c.estado !== "pide_otra_fecha" && ya >= a.recordatorioCitaHora) return "recordatorio";
   return null;
 }
 
@@ -360,6 +433,8 @@ export type RespuestaCita = "confirma" | "pide_otra_fecha" | "no_interesa" | nul
  */
 export function interpretarRespuestaCita(texto: string): RespuestaCita {
   const t = normalizar(texto);
+  // «Por favor anular la cita, no pude salir por el transporte» (15-dic-2026): aunque sea largo, no viene ese día.
+  if (pideAnularCita(t)) return /\b(no me interesa|ya no quiero|no (quiero|voy a) seguir|desisto)\b/.test(t) ? "no_interesa" : "pide_otra_fecha";
   if (!t || t.split(" ").length > 8) return null;
   if (/\b(ya no me interesa|no me interesa|no estoy interesad[oa]|ya no quiero|no voy a ir|no ire|desisto)\b/.test(t)) return "no_interesa";
   if (/\b(otra fecha|otro dia|reprogram\w*|no puedo (ir|asistir|ese dia|hoy|manana)|no alcanzo|cambiar la (fecha|cita|hora))\b/.test(t)) return "pide_otra_fecha";
@@ -367,6 +442,12 @@ export function interpretarRespuestaCita(texto: string): RespuestaCita {
     return "confirma";
   }
   return null;
+}
+
+/** Pide anular la cita. No cuenta una pregunta ni «no me cancelen la cita». */
+function pideAnularCita(t: string): boolean {
+  if (t.split(" ").length > 40 || /\bno (me |la |se |vayan a |quiero )*(anul|cancel)/.test(t) || /^(si |y si |puedo |se puede |que pasa )/.test(t)) return false;
+  return /\b(anul|cancel)\w*\b.{0,20}\b(cita|prueba|citacion)\b/.test(t);
 }
 
 /** Días y meses nombrados en un texto ya normalizado que no son los de `fecha`. */

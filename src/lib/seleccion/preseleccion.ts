@@ -201,6 +201,9 @@ export function estadoLicenciaRunt(
     if (runt.identidadVerificada) {
       return { tipo: "no_cumple", razon: "sin_licencia", motivo: "No aparece en el RUNT (consultado con su nombre del registro civil): no tiene licencia de conducción." };
     }
+    if (runt.cedulaDeOtro) {
+      return { tipo: "confirmar_cedula", motivo: "Según la Policía esta cédula es de otra persona: hay que confirmar el número con el aspirante." };
+    }
     return { tipo: "confirmar_cedula", motivo: "La cédula no aparece en el RUNT: hay que confirmar el número con el aspirante." };
   }
   // El RUNT trae la cédula a nombre de otra persona: nada de ese registro decide.
@@ -240,7 +243,11 @@ export function estadoLicenciaRunt(
       motivo: renovara ? `${base}; dijo que la va a renovar: Gestión Humana lo revisa.${lentes}` : `${base}: falta saber si la va a renovar.`,
     };
   }
-  if (r.licenciaVigenciaMinimaMeses > 0 && mejor.vence! < sumarMeses(hoy, r.licenciaVigenciaMinimaMeses)) {
+  // Los meses mínimos se cuentan desde el día de la revisión, no desde hoy (GH, 15-dic-2026): al recalcular
+  // cada día salían del proceso personas que ya habían pasado. Vencida sí se mira contra hoy (arriba).
+  const revisada = (runt.vigenciaDesde ?? runt.consultadoEl ?? "").slice(0, 10);
+  const desde = revisada && revisada < hoy ? revisada : hoy;
+  if (r.licenciaVigenciaMinimaMeses > 0 && mejor.vence! < sumarMeses(desde, r.licenciaVigenciaMinimaMeses)) {
     return {
       tipo: "no_cumple",
       razon: "vigencia_minima",
@@ -248,6 +255,16 @@ export function estadoLicenciaRunt(
     };
   }
   return { tipo: "cumple", motivo: `Licencia ${mejor.categoria} vigente hasta el ${fechaLarga(mejor.vence!)} (RUNT).${lentes}` };
+}
+
+/**
+ * Al consultar otra vez el RUNT de la misma cédula, la vigencia mínima se sigue contando desde el día
+ * en que la licencia ya había pasado. Si la consulta anterior no servía, cuenta la nueva.
+ */
+export function conservarRevision(nuevo: ResumenRunt, anterior: ResumenRunt | null | undefined, r: ReglasPreseleccion, ahora: Date = new Date()): ResumenRunt {
+  if (!anterior || !anterior.cedula || anterior.cedula !== nuevo.cedula) return nuevo;
+  if (estadoLicenciaRunt(anterior, r, ahora).tipo !== "cumple") return nuevo;
+  return { ...nuevo, vigenciaDesde: anterior.vigenciaDesde ?? anterior.consultadoEl };
 }
 
 /**

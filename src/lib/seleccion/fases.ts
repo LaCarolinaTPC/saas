@@ -68,13 +68,13 @@ export function faltasParaCitar(d: DatosParaCitar): string[] {
     faltan.push("Vive fuera: falta que diga si se traslada por su cuenta.");
   }
   const f = d.prefiltro;
+  // Sin la experiencia (meses): se pregunta, pero no es excluyente ni frena la cita (15-dic-2026).
   const datos: [boolean, string][] = [
     [!!f.cedula, "la cédula"],
     [!!f.fecha_expedicion, "la fecha de expedición de la cédula"],
     [f.edad != null || !!f.fecha_nacimiento, "la edad o la fecha de nacimiento"],
     [f.ciudad != null || f.dispuesto_traslado != null, "la ciudad donde vive"],
     [!!f.licencia, "la licencia (del RUNT)"],
-    [f.experiencia_meses != null, "la experiencia (meses)"],
     [!!f.hoja_vida, "la hoja de vida"],
   ];
   const sinDato = datos.filter(([ok]) => !ok).map(([, t]) => t);

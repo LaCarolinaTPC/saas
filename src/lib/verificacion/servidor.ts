@@ -8,6 +8,7 @@
  */
 import { cromaPausado, siCromaActivo } from "./pausa";
 import { encenderLasQueVolvieron, fuenteApagada, frenada, frenadas, mensajeApagada } from "./fuentes-apagadas-servidor";
+import { apellidoEnNombre } from "./nombres";
 import { porQueNoConsultarRnmc, quedaTiempo, tocaReintentar, type FallaFuente } from "./reintentos";
 import { completarConductaRnmc, proveedorRnmcPortal } from "./rnmc-portal";
 
@@ -24,6 +25,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTOR_SISTEMA, registrarEvento, type ActorProceso } from "@/lib/contratacion/servidor";
 import {
   evaluarAntecedentesProceso,
+  leerReglas,
   motivoIdentidad,
   marcarListoParaCitar,
   marcarRevisionAntecedentes,
@@ -32,7 +34,7 @@ import {
   simitObligatorio,
 } from "@/lib/seleccion/servidor";
 import { TEXTO_MOTIVO_IDENTIDAD, hallazgoDe, type EvaluacionAntecedentes } from "@/lib/seleccion/antecedentes";
-import { categoriasDeLicencia } from "@/lib/seleccion/preseleccion";
+import { categoriasDeLicencia, conservarRevision } from "@/lib/seleccion/preseleccion";
 import { ESCENARIO_BASE, type EscenarioCroma } from "@/lib/seleccion/escenario-croma";
 import { cedulaLeidaDeProceso } from "@/lib/seleccion/lectura-fotos";
 import {
@@ -586,7 +588,7 @@ async function aplicarRunt(
   // si el RNMC todavía no lo dio (se demoró y el RUNT salió con el apellido de
   // la foto o de ADRES) y el registro no es de otra persona. Los procesos que
   // creó Gestión Humana no se tocan.
-  const { data: actual } = await admin.from("procesos_contratacion").select("origen, nombre, candidate_id").eq("id", procesoId).maybeSingle();
+  const { data: actual } = await admin.from("procesos_contratacion").select("origen, nombre, candidate_id, licencia_runt").eq("id", procesoId).maybeSingle();
   const nombreRnmc = await nombreRegistroRnmc(procesoId);
   const nombreNuevo =
     !nombreRnmc && !ajeno && resumen.nombre && (actual?.origen === "whatsapp_agente" || actual?.origen === "chat_prueba") && actual.nombre !== resumen.nombre
@@ -595,7 +597,7 @@ async function aplicarRunt(
   await admin
     .from("procesos_contratacion")
     .update({
-      licencia_runt: resumen,
+      licencia_runt: conservarRevision(resumen, actual?.licencia_runt as ResumenRunt | null, await leerReglas()),
       // Si la cédula no aparece en el RUNT o el registro es de otra persona, la licencia no queda verificada.
       licencia_verificada_runt: resumen.registrado !== false && !ajeno,
       ...(categorias.length ? { licencia_categoria: categorias.join(", ") } : {}),
@@ -617,6 +619,9 @@ async function aplicarRunt(
           ...(resumen.restricciones?.length ? { restricciones: resumen.restricciones } : {}),
           ...(ajeno ? { nombre_no_coincide: true } : {}),
           ...(resumen.identidadVerificada ? { identidad_verificada: true } : {}),
+          // Con qué apellido se consultó (15-dic-2026): sin esto no se sabía por qué el RUNT no encontraba a alguien.
+          ...(resumen.apellidos?.length ? { apellidos: resumen.apellidos } : {}),
+          ...(resumen.cedulaDeOtro ? { cedula_de_otro: true } : {}),
         },
         ...(nombreNuevo ? { nombre: { anterior: actual?.nombre ?? null, nuevo: nombreNuevo, origen: "runt" } } : {}),
         proveedor,
@@ -641,10 +646,12 @@ export async function consultarRuntProceso(
     forzar?: boolean;
     /** La consulta de prueba del cron: se hace aunque el RUNT esté apagado (para saber si volvió). */
     sondeo?: boolean;
+    /** Hasta cuándo hay tiempo (Date.now()): si no alcanza, la comprobación con la Policía la termina el cron. */
+    hasta?: number;
   } = {}
 ): Promise<ResultadoConsultaRunt> {
   const admin = createAdminClient();
-  const { data: p } = await admin.from("procesos_contratacion").select("id, cedula, autorizacion_datos").eq("id", procesoId).maybeSingle();
+  const { data: p } = await admin.from("procesos_contratacion").select("id, cedula, autorizacion_datos, licencia_runt").eq("id", procesoId).maybeSingle();
   if (!p) return { modo: "error", mensaje: "El proceso no existe." };
   if (p.autorizacion_datos !== "si") {
     return { modo: "error", mensaje: "El aspirante no ha autorizado el tratamiento de datos: no se puede consultar." };
@@ -683,8 +690,20 @@ export async function consultarRuntProceso(
   }
 
   // Con el nombre del registro civil (RNMC) se consulta con su primer apellido.
-  const nombreRegistro = opciones.nombreRegistro ?? (await nombreRegistroRnmc(procesoId));
-  const { resultado: r, intentos } = await consultarRuntConIdentidad(proveedor, cedula, nombreRegistro, opciones.apellido ?? null);
+  const nombreRnmc = await nombreRegistroRnmc(procesoId);
+  const nombreRegistro = opciones.nombreRegistro ?? nombreRnmc;
+  const anterior = (p.licencia_runt as ResumenRunt | null) ?? null;
+  const { resultado: r, intentos } = await consultarRuntConIdentidad(proveedor, cedula, nombreRegistro, opciones.apellido ?? null, {
+    registroOficial: !!nombreRnmc && nombreRegistro === nombreRnmc,
+    // Si no aparece, el nombre de la Policía dice si la cédula es suya (15-dic-2026).
+    nombrePolicia: async () => {
+      if (opciones.hasta && opciones.hasta - Date.now() < TIEMPO_COMPROBAR_MS) return nombreDePolicia(procesoId, cedula);
+      await consultarPoliciaProceso(procesoId, actor, { seguirMs: opciones.seguirMs });
+      return nombreDePolicia(procesoId, cedula);
+    },
+    // Con un botón se consulta otra vez todo; solo, los apellidos ya probados no se pagan de nuevo.
+    probados: !opciones.forzar && anterior?.registrado === false && anterior.cedula === cedula.replace(/\D/g, "") ? anterior.apellidos : undefined,
+  });
   for (const i of intentos) {
     await admin.from("verificaciones_externas").insert({
       proceso_id: procesoId,
@@ -693,7 +712,7 @@ export async function consultarRuntProceso(
       fuente: "runt",
       estado: i.resultado.estado,
       valor: null,
-      resultado: i.resultado.estado === "pendiente" ? { trabajo_id: i.resultado.trabajoId ?? null } : (i.resultado.crudo ?? null),
+      resultado: i.resultado.estado === "pendiente" ? { trabajo_id: i.resultado.trabajoId ?? null, apellido: i.apellido } : (i.resultado.crudo ?? null),
       error: i.resultado.error ?? null,
       consultado_por: actor.userEmail,
     });
@@ -701,8 +720,28 @@ export async function consultarRuntProceso(
 
   if (r.estado === "pendiente") return { modo: "pendiente", mensaje: "Croma está consultando el RUNT; el resultado llega en unos minutos." };
   if (r.estado === "error" || !r.resumen) return { modo: "error", mensaje: r.error ?? "La consulta del RUNT falló." };
-  await aplicarRunt(procesoId, r, proveedor.nombre, actor, cedula, nombreRegistro);
+  // Si el apellido se corrigió con el de la Policía, el nombre con que se compara es ese.
+  await aplicarRunt(procesoId, r, proveedor.nombre, actor, cedula, r.resumen.nombreRegistro ?? nombreRegistro);
   return { modo: "consultado", tieneLicencia: r.resumen.tieneLicencia };
+}
+
+/** Lo que pueden tardar la Policía y otra consulta del RUNT, para no pasarse del turno. */
+const TIEMPO_COMPROBAR_MS = 110_000;
+
+/** Nombre que la Policía trajo para esa cédula en este proceso; null si no se ha consultado o no lo trae. */
+async function nombreDePolicia(procesoId: string, cedula: string): Promise<string | null> {
+  const { data } = await createAdminClient()
+    .from("verificaciones_externas")
+    .select("resultado")
+    .eq("proceso_id", procesoId)
+    .eq("fuente", "policia")
+    .eq("cedula", cedula.replace(/\D/g, ""))
+    .eq("estado", "ok")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const nombre = (data?.resultado as { full_name?: unknown } | null)?.full_name;
+  return typeof nombre === "string" && nombre.trim() ? nombre.trim() : null;
 }
 
 /** Termina las consultas del RUNT que quedaron como trabajo asíncrono (cron de seguimiento). */
@@ -734,8 +773,12 @@ export async function resolverRuntPendientes(limite = 20): Promise<{ revisadas: 
       terminadas++;
       continue;
     }
-    const r = await proveedor.consultarTrabajoRunt(trabajoId);
-    if (r.estado === "pendiente") continue;
+    const trabajo = await proveedor.consultarTrabajoRunt(trabajoId);
+    if (trabajo.estado === "pendiente") continue;
+    // Con qué apellido se había consultado: si apareció, es ella; si no, lo comprueba comprobarRuntNoEncontrados.
+    const apellido = (f.resultado as { apellido?: string | null } | null)?.apellido ?? null;
+    const r: ResultadoRunt =
+      apellido && trabajo.resumen ? { ...trabajo, resumen: { ...trabajo.resumen, apellidos: [apellido], identidadVerificada: trabajo.resumen.registrado !== false } } : trabajo;
     await admin.from("verificaciones_externas").update({ estado: r.estado, resultado: r.crudo ?? null, error: r.error ?? null }).eq("id", f.id);
     terminadas++;
     if (f.proceso_id) {
@@ -767,7 +810,11 @@ async function aplicarPolicia(procesoId: string, r: ResultadoPolicia, proveedor:
   const runt = (p?.licencia_runt as ResumenRunt | null) ?? null;
   const runtNombre = runt && !runt.nombreNoCoincide ? (runt.nombre ?? null) : null;
   const nombre = r.resumen.nombre;
-  const usar = nombre && !runtNombre && !(await nombreRegistroRnmc(procesoId)) && (p?.origen === "whatsapp_agente" || p?.origen === "chat_prueba") && p.nombre !== nombre ? nombre : null;
+  // Si no se parece al apellido que dio, la cédula quedó mal escrita: ese nombre es de otra persona (15-dic-2026).
+  const dicho = nombre ? await datosNombreDeProceso(procesoId).catch(() => null) : null;
+  const apellidoDicho = dicho?.apellidoEscrito ?? primerApellidoDeApellidos(dicho?.foto?.apellidos);
+  const deOtro = !!nombre && !!apellidoDicho && !apellidoEnNombre(apellidoDicho, nombre);
+  const usar = nombre && !deOtro && !runtNombre && !(await nombreRegistroRnmc(procesoId)) && (p?.origen === "whatsapp_agente" || p?.origen === "chat_prueba") && p.nombre !== nombre ? nombre : null;
   if (usar) {
     await admin.from("procesos_contratacion").update({ nombre: usar }).eq("id", procesoId);
     if (p?.candidate_id) await admin.from("candidates").update({ full_name: usar }).eq("id", p.candidate_id);
@@ -779,6 +826,7 @@ async function aplicarPolicia(procesoId: string, r: ResultadoPolicia, proveedor:
       detalle: {
         policia: { tiene_antecedentes: r.resumen.tieneAntecedentes, estado: r.resumen.estadoTexto },
         ...(usar ? { nombre: { anterior: p?.nombre ?? null, nuevo: usar, origen: "policia" } } : {}),
+        ...(deOtro ? { cedula_de_otro: true } : {}),
         proveedor,
       },
     },
@@ -1158,6 +1206,51 @@ export async function consultarRuntFaltantes(limite = 5, opciones: { hasta?: num
     consultados++;
     // En «Antecedentes» el asistente ya siguió con él: no se le vuelve a contar la revisión.
     if (p.estado === "pendiente") hechos.push(id);
+  }
+  return [...hechos, ...(await comprobarRuntNoEncontrados(limite - consultados, opciones))];
+}
+
+/**
+ * El RUNT no encontró a la persona con el apellido que dio y en ese momento no
+ * se supo el nombre de la Policía (quedó en curso, falló o no hubo tiempo).
+ * Cuando ya está, se comprueba si la cédula es suya y, si escribió el apellido
+ * con una falta, se consulta con el bueno (15-dic-2026). Cada cédula, una vez.
+ */
+async function comprobarRuntNoEncontrados(limite: number, opciones: { hasta?: number }): Promise<string[]> {
+  if (limite <= 0 || (await frenada("runt"))) return [];
+  const { data } = await createAdminClient()
+    .from("procesos_contratacion")
+    .select("id, cedula, licencia_runt")
+    .eq("estado", "pendiente")
+    .eq("autorizacion_datos", "si")
+    .eq("origen", "whatsapp_agente")
+    .eq("licencia_runt->>registrado", "false")
+    .gte("updated_at", new Date(Date.now() - 7 * 24 * 3_600_000).toISOString())
+    .order("updated_at", { ascending: false })
+    .limit(50);
+  const hechos: string[] = [];
+  for (const p of data ?? []) {
+    if (hechos.length >= limite || !quedaTiempo(opciones.hasta)) break;
+    const runt = p.licencia_runt as ResumenRunt;
+    const id = p.id as string;
+    if (runt.identidadVerificada || runt.cedulaDeOtro) continue;
+    if (!(await nombreDePolicia(id, String(p.cedula ?? "")))) {
+      // La Policía ya se consultó y no dio el nombre (o sigue en curso): no se paga otra vez.
+      const { count } = await createAdminClient()
+        .from("verificaciones_externas")
+        .select("id", { count: "exact", head: true })
+        .eq("proceso_id", id)
+        .eq("fuente", "policia")
+        .eq("cedula", String(p.cedula ?? "").replace(/\D/g, ""));
+      if (count !== 0) continue;
+    }
+    const d = await datosNombreDeProceso(id);
+    const n = await nombreParaRunt(id, d.foto, d.apellidoEscrito);
+    if (!n.nombre) continue;
+    const r = await consultarRuntProceso(id, ACTOR_SISTEMA, { nombreRegistro: n.nombre, apellido: n.apellido, sondeo: true });
+    if (r.modo !== "consultado") continue;
+    await reevaluarPreseleccion(id);
+    hechos.push(id);
   }
   return hechos;
 }

@@ -48,6 +48,17 @@ test("ventana cerrada: la plantilla según lo que ya pasó", () => {
   // «Solo nos falta tu hoja de vida» nunca a quien ya la envió.
   assert.deepEqual(decidirRetomar(chat({ ...viejo, hojaVidaRecibida: true }), AHORA), { tipo: "plantilla", claves: ["reactivacion_2"] });
   assert.equal(decidirRetomar(chat({ ...viejo, proceso: proceso("pendiente") }), AHORA).tipo, "plantilla");
+  // Ni a quien le falta algo más (15-dic-2026).
+  assert.deepEqual(decidirRetomar(chat({ ...viejo, soloFaltaHoja: false }), AHORA), { tipo: "plantilla", claves: ["reactivacion_2"] });
+});
+
+test("ventana cerrada en «Antecedentes»: pide la hoja de vida solo si es lo único que falta", () => {
+  const c = { ultimo: nuestro(50), ultimoEntranteAt: hace(51), proceso: proceso("antecedentes"), soloFaltaHoja: true, antecedentesPermiten: true };
+  assert.deepEqual(decidirRetomar(chat({ ...c, paso: 4 }), AHORA), { tipo: "plantilla", claves: ["reactivacion_1", "reactivacion_2"] });
+  assert.equal(decidirRetomar(chat({ ...c, antecedentesPermiten: false }), AHORA).tipo, "nada");
+  assert.equal(decidirRetomar(chat({ ...c, hojaVidaRecibida: true }), AHORA).tipo, "nada");
+  assert.equal(decidirRetomar(chat({ ...c, soloFaltaHoja: false }), AHORA).tipo, "nada");
+  assert.equal(decidirRetomar(chat({ ...c, noCumple: "edad" }), AHORA).tipo, "nada");
 });
 
 test("ventana cerrada: pausar y reactivar no repite el mensaje el mismo día", () => {

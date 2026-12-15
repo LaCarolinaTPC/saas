@@ -26,7 +26,13 @@ import {
   type MensajeHistorial,
 } from "./motor";
 import { generarRespuesta } from "./proveedores";
+import { prometePersona } from "./revisar-envio";
+import { leerConfigSeguimiento } from "../seguimiento-ejecutar";
+import { enHorario } from "../seguimiento";
 import { conEsteAlFinal, leTocaContestar, type MensajeTurno } from "./turno";
+import { edadEfectiva, type DatosPrefiltro } from "@/lib/seleccion/extraccion";
+import { notasDeLoEscrito } from "@/lib/seleccion/datos-escritos";
+import { nombreParaSaludar } from "@/lib/seleccion/nombres-pila";
 import { actualizarDesdeChat, regresoDeConversacion } from "@/lib/seleccion/proceso-desde-chat";
 import { correoParaAsistente } from "@/lib/seleccion/correo-psico-servidor";
 import { preguntaExamenDeConversacion } from "@/lib/seleccion/respuestas-examenes-servidor";
@@ -45,6 +51,30 @@ import {
   pedirLicenciaDeConversacion,
   verificacionDemoradaDeConversacion,
 } from "@/lib/seleccion/servidor";
+
+/**
+ * Lo que ya se sabe de la persona, con la cuenta hecha (15-dic-2026): su nombre
+ * de pila, su edad y lo raro de las fechas y los números que acaba de escribir.
+ */
+async function datosDeLaPersona(conversacionId: string, perfil: string | null, historial: MensajeHistorial[], requisitos: { edadMinima: number; edadMaxima: number } | null | undefined) {
+  const { data } = await createAdminClient().from("wa_conversaciones").select("prefiltro, procesos_contratacion(nombre)").eq("id", conversacionId).maybeSingle();
+  const prefiltro = (data?.prefiltro as Partial<DatosPrefiltro> | null) ?? null;
+  const p = data?.procesos_contratacion as { nombre?: string | null } | { nombre?: string | null }[] | null | undefined;
+  const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+  const reciente = [textoReciente(historial), ...recientesEnAudio(historial)].join("\n");
+  return {
+    nombrePersona: nombreParaSaludar({ dicho: prefiltro?.nombre, proceso: (Array.isArray(p) ? p[0] : p)?.nombre, perfil }),
+    edad: prefiltro ? edadEfectiva({ edad: prefiltro.edad ?? null, fecha_nacimiento: prefiltro.fecha_nacimiento ?? null }, hoy) : null,
+    notasDatos: notasDeLoEscrito(reciente, hoy, requisitos ? { min: requisitos.edadMinima, max: requisitos.edadMaxima } : null),
+  };
+}
+
+/** Lo que dijo en audio desde la última respuesta nuestra. */
+function recientesEnAudio(historial: MensajeHistorial[]): string[] {
+  const r: string[] = [];
+  for (let i = historial.length - 1; i >= 0 && historial[i].direccion === "entrante"; i--) if (historial[i].transcripcion) r.unshift(historial[i].transcripcion!);
+  return r;
+}
 
 export const FIRMA_AGENTE = "Agente IA";
 
@@ -120,6 +150,18 @@ async function registrarCosto(fila: {
  * Si Meta rechaza el interactivo, va como texto para que la persona responda escribiendo.
  */
 async function enviarComoAgente(conversacionId: string, telefono: string, texto: string, botones: string[] | null = null): Promise<boolean> {
+  const ok = await enviarTextoDelAgente(conversacionId, telefono, texto, botones);
+  // 15-dic-2026: si le dijo que alguien le va a escribir o a llamar, el chat queda para esa persona (sin
+  // pausar la IA). Antes la promesa no le llegaba a nadie.
+  if (ok && prometePersona(texto)) {
+    const db = createAdminClient();
+    await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conversacionId);
+    await db.from("wa_conversaciones").update({ no_leidos: 1 }).eq("id", conversacionId).eq("no_leidos", 0);
+  }
+  return ok;
+}
+
+async function enviarTextoDelAgente(conversacionId: string, telefono: string, texto: string, botones: string[] | null): Promise<boolean> {
   if (botones?.length) {
     const corte = texto.length > MAX_CUERPO_BOTONES ? texto.lastIndexOf("\n") : -1;
     const antes = corte > 0 ? texto.slice(0, corte).trim() : "";
@@ -292,7 +334,9 @@ async function enviarSeguimientoRevision(
     antecedentesEnRevisionDeConversacion(conversacionId).catch(() => false),
     cerradoPorAntecedentesDeConversacion(conversacionId).catch(() => false),
   ]);
+  const persona = await datosDeLaPersona(conversacionId, nombreContacto, historial, ctx?.requisitos).catch(() => null);
   const sistema = construirSistema(config.prompt, nombreContacto, new Date(), {
+    ...(persona ? { nombrePersona: persona.nombrePersona, edad: persona.edad } : {}),
     ...reglasSeleccion(conCatalogo(config, ctx), recibidos, ctx?.autorizacion ?? "", ctx?.requisitos ?? null, licencia, true, enRevision, cerradoAntecedentes, vinculo?.tipo ?? null, fechaRechazada, demorada),
     // El seguimiento solo sale después de que aceptó la autorización.
     autorizada: true,
@@ -302,7 +346,7 @@ async function enviarSeguimientoRevision(
   const inicio = Date.now();
   const nota = notaRevision(fechaRechazada, demorada, licencia, ctx?.requisitos?.licencias);
   const r = await generarRespuesta(config, claves, sistema, [...construirHistorial(historial), { role: "user", content: nota }]);
-  const { texto, motivo } = decidirRespuesta(r, ctx?.autorizacion ?? "");
+  const { texto, motivo } = decidirRespuesta(r, ctx?.autorizacion ?? "", persona?.nombrePersona);
   const base = { conversacionId, config, modeloUsado: r.modeloUsado, tokensEntrada: r.tokensEntrada, tokensSalida: r.tokensSalida, costoUsd: r.costoUsd, duracionMs: Date.now() - inicio };
   if (motivo || !texto.trim()) {
     await registrarEjecucion({ ...base, resultado: "error", error: "Seguimiento de la revisión sin texto para enviar." });
@@ -345,6 +389,13 @@ export async function avisarResultadoRevision(procesoId: string): Promise<void> 
     // Fuera de la ventana de 24 h de WhatsApp no se puede escribir texto libre.
     const ultimoEntrante = Date.parse((conv.ultimo_entrante_at as string | null) ?? "");
     if (!Number.isFinite(ultimoEntrante) || Date.now() - ultimoEntrante > 23 * 3_600_000) return;
+    // 15-dic-2026: de noche no (salvo que acabe de escribir): lo cuenta avisarRevisionesPendientes en la mañana.
+    if (Date.now() - ultimoEntrante > 30 * 60_000) {
+      const { config: seguimiento } = await leerConfigSeguimiento();
+      if (!enHorario(new Date(), seguimiento.horaDesde, seguimiento.horaHasta)) return;
+    }
+    // Sin resultado no se escribe: «seguimos revisando tus datos» salió seis veces en una noche.
+    if (await verificacionDemoradaDeConversacion(conv.id as string).catch(() => false)) return;
     const contacto = (Array.isArray(conv.wa_contactos) ? conv.wa_contactos[0] : conv.wa_contactos) as { telefono: string; nombre: string | null } | null;
     if (!contacto?.telefono) return;
     const { data: medios } = await db
@@ -539,6 +590,7 @@ export async function responderConAgente(
     const examen = sigue ? await examenDeConversacion(conversacionId).catch(() => null) : null;
     // Primera respuesta (nadie le ha escrito todavía): va el saludo del catálogo de mensajes.
     const primeraRespuesta = enSeleccion && !regreso && !(await tieneSalientes(conversacionId));
+    const persona = await datosDeLaPersona(conversacionId, contacto.nombre, historial, ctx?.requisitos).catch(() => null);
     const sistema = construirSistema(config.prompt, contacto.nombre, new Date(), {
       ...reglasSeleccion(
         conCatalogo(config, ctx),
@@ -564,10 +616,11 @@ export async function responderConAgente(
       bienvenida: primeraRespuesta ? ctx?.bienvenida ?? "" : "",
       nombreAsistente: ctx?.nombreAsistente ?? "",
       respuestas: ctx?.respuestas ?? [],
+      ...(persona ?? {}),
     });
     const r = await generarRespuesta(config, claves, sistema, turnos);
     const duracionMs = Date.now() - inicio;
-    const decision = decidirRespuesta(r, ctx?.autorizacion ?? "");
+    const decision = decidirRespuesta(r, ctx?.autorizacion ?? "", persona?.nombrePersona);
     const { motivo } = decision;
     let texto = decision.texto;
     const base = { conversacionId, config, modeloUsado: r.modeloUsado, tokensEntrada: r.tokensEntrada, tokensSalida: r.tokensSalida, costoUsd: r.costoUsd, duracionMs };

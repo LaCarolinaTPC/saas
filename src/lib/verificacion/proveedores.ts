@@ -275,10 +275,21 @@ export interface ResumenRunt {
   /** Nombre según el RNMC con el que se comparó. */
   nombreRegistro?: string | null;
   /**
-   * true si la consulta se hizo con el primer apellido del registro civil
-   * (RNMC): un «no aparece» quiere decir que esa persona no está en el RUNT.
+   * true si el RUNT encontró a la persona con su apellido o, si no aparece, se
+   * comprobó con el nombre que un registro oficial trae para esa cédula (RNMC o
+   * Policía): solo entonces un «no aparece» quiere decir que no está en el RUNT.
+   * Con el apellido que escribió la persona y nada más, no (15-dic-2026).
    */
   identidadVerificada?: boolean;
+  /** Apellidos con que ya se consultó esta cédula (sin tildes): si corrige el apellido, se vuelve a consultar. */
+  apellidos?: string[];
+  /** La Policía trae esta cédula a nombre de otra persona: lo más probable es un dígito mal escrito. */
+  cedulaDeOtro?: boolean;
+  /**
+   * Día en que la licencia pasó la revisión por primera vez, si después se volvió a consultar:
+   * desde ahí se cuentan los meses mínimos de vigencia (GH, 15-dic-2026). Sin dato, `consultadoEl`.
+   */
+  vigenciaDesde?: string;
 }
 
 const PARTICULAS = new Set(["DE", "DEL", "LA", "LAS", "LOS", "SAN", "SANTA", "VAN", "VON", "Y"]);
@@ -287,11 +298,11 @@ const PARTICULAS = new Set(["DE", "DEL", "LA", "LAS", "LOS", "SAN", "SANTA", "VA
  * Palabras del nombre agrupadas en bloques: cada partícula («DE», «LA»…) va
  * con la palabra que la sigue, así «DE LA HOZ» o «DE AVILA» son un solo bloque.
  * Como pide el RUNT, guiones, apóstrofes y demás símbolos se quitan y el texto
- * queda continuo («D'ALEMAN» → «DALEMAN», «GARCÍA-PÉREZ» → «GARCÍAPÉREZ»).
+ * queda continuo («D'ALEMAN» → «DALEMAN», «GARCÍA-PÉREZ» → «GARCIAPEREZ»), y las
+ * tildes también: el RUNT no encuentra un apellido escrito con tilde (la Ñ se queda).
  */
 function bloquesNombre(nombreCompleto: string | null | undefined): string[] {
-  const t = (nombreCompleto ?? "")
-    .toUpperCase()
+  const t = sinTildes(nombreCompleto ?? "")
     .replace(/[^\p{L}\s]+/gu, "")
     .replace(/\s+/g, " ")
     .trim()
@@ -335,7 +346,7 @@ export function primerApellido(nombreCompleto: string | null | undefined): strin
 }
 
 // Comparación de nombres: en ./nombres (pura; también la usan las reglas de antecedentes).
-import { nombresCoinciden } from "./nombres";
+import { apellidoEnNombre, nombresCoinciden, sinTildes } from "./nombres";
 import { registrarLlamada } from "@/lib/servicios/registro-llamadas";
 import { leerEncabezadosCreditos, type SaldoCroma } from "./creditos-croma";
 export { nombresCoinciden };
@@ -479,6 +490,12 @@ export interface ProveedorRunt {
  * posible (apellidosPosibles). Nunca se consulta sin apellido teniendo el
  * nombre: si con ninguno aparece, esa persona no está en el RUNT. Sin nombre
  * del registro (consulta a mano de Gestión Humana), una sola consulta sin apellido.
+ *
+ * Desde el 15-dic-2026, si no aparece y el apellido solo lo dijo la persona (o se
+ * leyó en la foto), no se da por cierto: se mira qué nombre trae la Policía para
+ * esa cédula. Si es ella (aunque haya escrito el apellido con una falta), se
+ * consulta con el apellido de la Policía; si es otra persona, la cédula está mal
+ * escrita y hay que confirmarla. Antes se cerraba como «no tiene licencia».
  * Devuelve el resultado que vale y todas las consultas hechas (para guardarlas).
  */
 export async function consultarRuntConIdentidad(
@@ -486,12 +503,22 @@ export async function consultarRuntConIdentidad(
   cedula: string,
   nombreRegistro: string | null,
   /** Apellido ya conocido (p. ej. leído en la foto de la cédula): va primero. */
-  apellidoConocido?: string | null
+  apellidoConocido?: string | null,
+  op: {
+    /** El nombre es de un registro oficial para esa cédula (RNMC): un «no aparece» ya es cierto. */
+    registroOficial?: boolean;
+    /** Nombre que la Policía trae para la cédula; solo se pide si no aparece. */
+    nombrePolicia?: () => Promise<string | null>;
+    /** Apellidos con que ya se consultó esta cédula: no se pagan otra vez. */
+    probados?: string[];
+  } = {}
 ): Promise<{ resultado: ResultadoRunt; intentos: { resultado: ResultadoRunt; apellido: string | null }[] }> {
-  const apellidos = [...new Set([...(apellidoConocido ? [apellidoConocido] : []), ...apellidosPosibles(nombreRegistro)])];
+  const conocido = apellidoConocido ? sinTildes(apellidoConocido).trim() : null;
+  const apellidos = [...new Set([...(conocido ? [conocido] : []), ...apellidosPosibles(nombreRegistro)])];
   const intentos: { resultado: ResultadoRunt; apellido: string | null }[] = [];
-  const marcar = (r: ResultadoRunt, extra: Partial<ResumenRunt>): ResultadoRunt =>
-    r.resumen ? { ...r, resumen: { ...r.resumen, nombreRegistro, ...extra } } : r;
+  const probados = [...(op.probados ?? [])];
+  const marcar = (r: ResultadoRunt, extra: Partial<ResumenRunt>, registro: string | null = nombreRegistro): ResultadoRunt =>
+    r.resumen ? { ...r, resumen: { ...r.resumen, nombreRegistro: registro, ...(probados.length ? { apellidos: [...probados] } : {}), ...extra } } : r;
 
   if (!apellidos.length) {
     const r = await proveedor.consultarRunt(cedula, null);
@@ -499,20 +526,57 @@ export async function consultarRuntConIdentidad(
     return { resultado: nombreRegistro ? marcar(r, { identidadVerificada: false }) : r, intentos };
   }
 
-  let primero: ResultadoRunt | null = null;
-  for (const apellido of apellidos) {
-    const r = await proveedor.consultarRunt(cedula, apellido);
-    intentos.push({ resultado: r, apellido });
-    primero ??= r;
-    // Error o en curso: no se sigue probando (el trabajo en curso lo termina el cron).
-    if (r.estado !== "ok" || !r.resumen) return { resultado: marcar(r, { identidadVerificada: true }), intentos };
-    if (r.resumen.registrado !== false) {
-      const coincide = nombresCoinciden(r.resumen.nombre, nombreRegistro);
-      return { resultado: marcar(r, { identidadVerificada: true, nombreNoCoincide: !coincide }), intentos };
+  let noAparece: ResultadoRunt | null = null;
+  /** Consulta con cada apellido sin repetir; null si con ninguno aparece. */
+  const probar = async (lista: string[], registro: string | null): Promise<ResultadoRunt | null> => {
+    for (const apellido of lista) {
+      if (probados.includes(apellido)) continue;
+      const r = await proveedor.consultarRunt(cedula, apellido);
+      intentos.push({ resultado: r, apellido });
+      // Error o en curso: no se sigue probando (el trabajo en curso lo termina el cron).
+      if (r.estado !== "ok" || !r.resumen) return r;
+      probados.push(apellido);
+      if (r.resumen.registrado !== false) {
+        const coincide = nombresCoinciden(r.resumen.nombre, registro);
+        return marcar(r, { identidadVerificada: true, nombreNoCoincide: !coincide }, registro);
+      }
+      noAparece ??= r;
     }
+    return null;
+  };
+  const sinRegistro = (extra: Partial<ResumenRunt>, registro: string | null = nombreRegistro): ResultadoRunt =>
+    marcar(
+      noAparece ?? { estado: "ok", crudo: null, resumen: { registrado: false, tieneLicencia: false, categorias: [], consultadoEl: new Date().toISOString() } },
+      extra,
+      registro
+    );
+
+  const directo = await probar(apellidos, nombreRegistro);
+  if (directo) return { resultado: directo, intentos };
+  // Con ningún apellido posible del registro civil aparece esta persona: no está en el RUNT.
+  if (op.registroOficial) return { resultado: sinRegistro({ identidadVerificada: true }), intentos };
+
+  const policia = (await op.nombrePolicia?.().catch(() => null)) ?? null;
+  if (!policia) return { resultado: sinRegistro({ identidadVerificada: false }), intentos };
+  if (!apellidoEnNombre(conocido ?? apellidosPosibles(nombreRegistro)[0], policia)) {
+    return { resultado: sinRegistro({ identidadVerificada: false, cedulaDeOtro: true }), intentos };
   }
-  // Con ningún apellido posible aparece esta persona: no está en el RUNT.
-  return { resultado: marcar(primero!, { identidadVerificada: true }), intentos };
+  // Es ella. Si ya se consultó con su apellido bien escrito, no está en el RUNT; si lo escribió con una falta, se prueba con el bueno.
+  const suyos = apellidosPosibles(policia);
+  if (!suyos.some((a) => probados.includes(a))) {
+    const corregido = await probar(suyos, policia);
+    if (corregido) return { resultado: corregido, intentos };
+  }
+  return { resultado: sinRegistro({ identidadVerificada: true }, policia), intentos };
+}
+
+/**
+ * ¿Hay que volver a consultar el RUNT porque la persona corrigió su apellido?
+ * Solo si no apareció, nada comprobó que fuera ella y ese apellido no se ha probado.
+ */
+export function apellidoSinProbar(runt: ResumenRunt | null | undefined, apellido: string | null | undefined): boolean {
+  if (!runt || runt.registrado !== false || runt.identidadVerificada || !apellido?.trim()) return false;
+  return !(runt.apellidos ?? []).includes(sinTildes(apellido).trim());
 }
 
 /** Proveedor para el RUNT de personas, o null si no hay ninguno configurado (modo manual). */
@@ -526,7 +590,7 @@ export function proveedorRunt(op: OpcionesProveedor = {}): ProveedorRunt | null 
         const { status, json } = await llamarCroma(croma, {
           metodo: "POST",
           ruta: "/co/runt/citizen-by-document/v1",
-          cuerpo: { document_type: "CC", document_number: cedula.replace(/\D/g, ""), ...(apellido ? { first_surname: apellido } : {}) },
+          cuerpo: { document_type: "CC", document_number: cedula.replace(/\D/g, ""), ...(apellido ? { first_surname: sinTildes(apellido) } : {}) },
         });
         if (status === 200) return interpretarRuntCroma((json?.data ?? null) as RuntDataCroma | null);
         if (status === 202) return seguirTrabajoCroma(croma, interpretarTrabajoRunt((json ?? {}) as JobEnvelope), (env) => interpretarTrabajoRunt(env), op.seguirMs);

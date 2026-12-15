@@ -8,9 +8,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { leerConfigSeguimiento } from "@/lib/comunicaciones/seguimiento-ejecutar";
 import { ACTOR_SISTEMA, cambiarEstadoProceso } from "@/lib/contratacion/servidor";
 import { CAUSAS_NO_CONTRATO } from "@/lib/contratacion/constants";
-import { primerNombre } from "./mensajes";
-import { leerAjustes, leerMensajes, valoresFijos } from "./servidor";
+import { nombreParaSaludar } from "./nombres-pila";
+import { leerAjustes, leerMensajes, leerReglas, valoresFijos } from "./servidor";
+import { diceQueNoSigue, leDijimosQueNoSigue, requisitoIncumplido, soloFaltaHojaDeVida, type PreseleccionDelProceso } from "./a-quien-escribir";
+import { ultimosTextos } from "@/lib/comunicaciones/ultimos-textos";
 import { enviarMensajeSeleccion } from "./envio";
+import { permiteSeguir, type VeredictoAntecedentes } from "./antecedentes";
 import { accionReactivacion, desdeReactivable, tiemposDesdeAjustes, type ConversacionReactivacion } from "./reactivacion";
 import { topeAlcanzado } from "./consumos-servidor";
 import { conversacionesDeLaboratorio } from "./laboratorio-servidor";
@@ -29,6 +32,8 @@ export interface ResultadoReactivacion {
   incomunicados: number;
   reiniciadas: number;
   fallidos: number;
+  /** No se les escribió: dijeron que no siguen o ya se les había dicho que no. */
+  noToca: number;
 }
 
 interface Fila {
@@ -48,8 +53,8 @@ interface Fila {
 const uno = <T,>(v: unknown): T | null => ((Array.isArray(v) ? v[0] : v) as T | null) ?? null;
 
 export async function ejecutarReactivacion(ahora: Date = new Date()): Promise<ResultadoReactivacion> {
-  const r: ResultadoReactivacion = { avisos: 0, borradores: 0, sinPlantilla: 0, llamar: 0, incomunicados: 0, reiniciadas: 0, fallidos: 0 };
-  const [mensajes, ajustes, seguimiento] = await Promise.all([leerMensajes(), leerAjustes(), leerConfigSeguimiento()]);
+  const r: ResultadoReactivacion = { avisos: 0, borradores: 0, sinPlantilla: 0, llamar: 0, incomunicados: 0, reiniciadas: 0, fallidos: 0, noToca: 0 };
+  const [mensajes, ajustes, seguimiento, reglas] = await Promise.all([leerMensajes(), leerAjustes(), leerConfigSeguimiento(), leerReglas().catch(() => null)]);
   const aviso1 = mensajes.find((m) => m.clave === "reactivacion_1");
   const aviso2 = mensajes.find((m) => m.clave === "reactivacion_2");
   if (!aviso1 || !aviso2) return { ...r, omitida: "falta la migración 20261113205625 (catálogo de selección)" };
@@ -64,12 +69,14 @@ export async function ejecutarReactivacion(ahora: Date = new Date()): Promise<Re
   const { data, error } = await db
     .from("wa_conversaciones")
     .select(
-      "id, estado, agente_pausado, ultimo_mensaje_at, ultimo_entrante_at, reactivacion_paso, reactivacion_ultimo_at, prefiltro, proceso_id, wa_contactos(telefono, nombre), procesos_contratacion(estado, nombre, hoja_vida_recibida_at)"
+      "id, estado, agente_pausado, ultimo_mensaje_at, ultimo_entrante_at, reactivacion_paso, reactivacion_ultimo_at, prefiltro, proceso_id, wa_contactos(telefono, nombre), procesos_contratacion(estado, nombre, hoja_vida_recibida_at, preseleccion, antecedentes_resultado, antecedentes_decision)"
     )
-    .lt("reactivacion_paso", 4)
     // Los que tiene una persona no entran: ella decide (vuelven al devolverle el chat a la IA).
     .eq("agente_pausado", false)
-    .or(`reactivacion_paso.gt.0,and(ultimo_mensaje_at.lte.${limite},ultimo_mensaje_at.gte.${desde})`)
+    // El 4 («Incomunicado») es el final, salvo que haya vuelto a escribir: entonces la cuenta empieza de nuevo (15-dic-2026).
+    .or(
+      `reactivacion_paso.in.(1,2,3),and(reactivacion_paso.eq.4,ultimo_entrante_at.gte.${desde}),and(reactivacion_paso.eq.0,ultimo_mensaje_at.lte.${limite},ultimo_mensaje_at.gte.${desde})`
+    )
     .order("ultimo_mensaje_at", { ascending: true })
     .limit(500);
   if (error) return { ...r, omitida: `consulta: ${error.message}` };
@@ -81,7 +88,7 @@ export async function ejecutarReactivacion(ahora: Date = new Date()): Promise<Re
   let envios = 0;
   for (const f of (data ?? []) as Fila[]) {
     if (laboratorios.has(f.id)) continue;
-    const proceso = uno<{ estado: string; nombre: string | null; hoja_vida_recibida_at: string | null }>(f.procesos_contratacion);
+    const proceso = uno<{ estado: string; nombre: string | null; hoja_vida_recibida_at: string | null; preseleccion: PreseleccionDelProceso | null; antecedentes_resultado: VeredictoAntecedentes | null; antecedentes_decision: string | null }>(f.procesos_contratacion);
     const contacto = uno<{ telefono: string; nombre: string | null }>(f.wa_contactos);
     const c: ConversacionReactivacion = {
       ultimoMensajeAt: f.ultimo_mensaje_at,
@@ -96,6 +103,8 @@ export async function ejecutarReactivacion(ahora: Date = new Date()): Promise<Re
       esAspirante: Boolean(f.prefiltro) || Boolean(f.proceso_id),
       conPersona: Boolean(f.agente_pausado),
       desistio: f.prefiltro?.desiste === true,
+      antecedentesPermiten: permiteSeguir(proceso?.antecedentes_resultado, proceso?.antecedentes_decision),
+      noCumple: requisitoIncumplido(proceso?.preseleccion, f.prefiltro, reglas, ahora) !== null,
     };
     const accion = accionReactivacion(c, ahora, tiempos);
     if (!accion) continue;
@@ -136,11 +145,25 @@ export async function ejecutarReactivacion(ahora: Date = new Date()): Promise<Re
 
     // Avisos 1 y 2.
     if (envios >= MAX_ENVIOS || !contacto) continue;
-    const mensaje = accion === "aviso1" ? aviso1 : aviso2;
+    // Lo último que se habló (15-dic-2026): la lectura de la IA no siempre marca el «ya no me interesa».
+    const ultimos = await ultimosTextos(f.id);
+    if (diceQueNoSigue(ultimos.entrante) || leDijimosQueNoSigue(ultimos.nuestro)) {
+      r.noToca++;
+      continue;
+    }
+    // «Solo nos falta tu hoja de vida» únicamente cuando es cierto: si falta algo más, el primer aviso
+    // lleva el texto general (el del segundo), con el modo de envío del primero.
+    const soloHojaVida = soloFaltaHojaDeVida(f.prefiltro);
+    const mensaje = accion === "aviso2" ? aviso2 : soloHojaVida ? aviso1 : { ...aviso2, modo: aviso1.modo };
     const siguiente = accion === "aviso1" ? 1 : 2;
+    // Ya recibió el texto general en el primer aviso: no se le repite; sigue a «Llamar».
+    if (accion === "aviso2" && !soloHojaVida) {
+      await reservar(2);
+      continue;
+    }
     if (!(await reservar(siguiente))) continue;
     envios++;
-    const nombre = primerNombre(f.prefiltro?.nombre ?? proceso?.nombre ?? contacto.nombre);
+    const nombre = nombreParaSaludar({ dicho: f.prefiltro?.nombre, proceso: proceso?.nombre, perfil: contacto.nombre });
     const resultado = await enviarMensajeSeleccion({
       conversacionId: f.id,
       telefono: contacto.telefono,

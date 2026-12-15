@@ -4,7 +4,9 @@
  * y el simulador del cron (27-nov-2026). Solo servidor.
  */
 import { leerConfigSeguimiento } from "@/lib/comunicaciones/seguimiento-ejecutar";
-import { leerAjustes, leerMensajes, valoresFijos } from "./servidor";
+import { leerAjustes, leerMensajes, leerReglas, valoresFijos } from "./servidor";
+import { motivoParaNoEscribir, soloFaltaHojaDeVida } from "./a-quien-escribir";
+import type { DatosPrefiltro } from "./extraccion";
 import { NOMBRE_DE_RESPALDO, primerNombre, renderizarConLineas, parametrosPlantilla } from "./mensajes";
 import { tiemposDesdeAjustes } from "./reactivacion";
 import { simularSilencio } from "./simulacion";
@@ -26,10 +28,12 @@ export async function pasosDeSilencio(p: {
   hojaVida: boolean;
   buscaTrabajo: boolean;
   nombre: string | null;
+  /** Los datos del chat, para decir lo mismo que el cron (15-dic-2026): a quién no se le escribe y con qué texto. */
+  prefiltro?: Partial<DatosPrefiltro> | null;
 }): Promise<{ ok: true; pasos: PasoSilencio[]; horario: string } | { ok: false; error: string }> {
   const horas = Math.min(Math.max(Number(p.horas) || 0, 1), 24 * 14);
   const ahora = p.ahora ? new Date(p.ahora) : new Date();
-  const [ajustes, mensajes, seguimiento] = await Promise.all([leerAjustes(), leerMensajes(), leerConfigSeguimiento()]);
+  const [ajustes, mensajes, seguimiento, reglas] = await Promise.all([leerAjustes(), leerMensajes(), leerConfigSeguimiento(), leerReglas().catch(() => null)]);
   if (!mensajes.length) return { ok: false, error: "Falta aplicar la migración del catálogo de selección." };
   const tiempos = tiemposDesdeAjustes(ajustes, seguimiento.config);
   const { pasos } = simularSilencio({
@@ -37,18 +41,22 @@ export async function pasosDeSilencio(p: {
     ahora: Number.isNaN(ahora.getTime()) ? new Date() : ahora,
     tiempos,
     hojaVida: !!p.hojaVida,
-    buscaTrabajo: p.buscaTrabajo,
+    buscaTrabajo: p.buscaTrabajo && !(p.prefiltro && motivoParaNoEscribir({ preseleccion: null, prefiltro: p.prefiltro, reglas, ahora })),
     procesoEstado: null,
   });
   const valores = { ...valoresFijos(ajustes), nombre: primerNombre(p.nombre ?? undefined) };
-  const salida: PasoSilencio[] = pasos.map((x) => {
+  // Si falta algo más que la hoja de vida, el primer aviso lleva el texto general y no se repite en el segundo.
+  const general = !!p.prefiltro && !soloFaltaHojaDeVida(p.prefiltro);
+  const salida: PasoSilencio[] = pasos.filter((x) => !(general && x.accion === "aviso2")).map((x) => {
     if (x.accion === "llamar") {
       return { ...x, como: "marca", plantilla: null, estadoPlantilla: null, texto: null, nota: "El chat queda marcado «Llamar» en la bandeja para que Gestión Humana lo llame." };
     }
     if (x.accion === "incomunicado") {
       return { ...x, como: "marca", plantilla: null, estadoPlantilla: null, texto: null, nota: "El proceso se cierra con la causa «Incomunicado» (queda en el historial)." };
     }
-    const m = mensajes.find((y) => y.clave === (x.accion === "aviso1" ? "reactivacion_1" : "reactivacion_2"))!;
+    const primero = mensajes.find((y) => y.clave === "reactivacion_1")!;
+    const segundo = mensajes.find((y) => y.clave === "reactivacion_2")!;
+    const m = x.accion === "aviso2" ? segundo : general ? { ...segundo, modo: primero.modo } : primero;
     let texto = renderizarConLineas(m.texto, valores);
     // Variables del texto que quedan vacías (27-nov-2026): la observación lo dice, para que se vea al probar.
     const vacias = [...new Set([...m.texto.matchAll(/\{([a-z_]+)\}/g)].map((g) => g[1]))].filter((k) => !String((valores as Record<string, unknown>)[k] ?? "").trim());

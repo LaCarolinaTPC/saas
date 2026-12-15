@@ -15,8 +15,8 @@
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { registrarEvento, type ActorProceso } from "@/lib/contratacion/servidor";
-import { marcarListoParaCitar, marcarRevisionAntecedentes, reevaluarPreseleccion } from "@/lib/seleccion/servidor";
-import { categoriasDeLicencia } from "@/lib/seleccion/preseleccion";
+import { leerReglas, marcarListoParaCitar, marcarRevisionAntecedentes, reevaluarPreseleccion } from "@/lib/seleccion/servidor";
+import { categoriasDeLicencia, conservarRevision } from "@/lib/seleccion/preseleccion";
 import type { ResumenRunt } from "@/lib/verificacion/proveedores";
 import { limpiarRegistros, type RegistroCertificado } from "@/lib/verificacion/lectura-certificado";
 import { completarConductaRnmc } from "@/lib/verificacion/rnmc-portal";
@@ -193,9 +193,10 @@ export async function revisarFuenteManual(
         restricciones: licencia.restricciones ? [licencia.restricciones] : [],
         identidadVerificada: true,
       };
+      const { data: antes } = await admin.from("procesos_contratacion").select("licencia_runt").eq("id", procesoId).maybeSingle();
       await admin
         .from("procesos_contratacion")
-        .update({ licencia_categoria: licencia.categorias.join(", "), licencia_verificada_runt: true, licencia_runt: runt, ...(licencia.restricciones ? { licencia_restricciones: licencia.restricciones } : {}) })
+        .update({ licencia_categoria: licencia.categorias.join(", "), licencia_verificada_runt: true, licencia_runt: conservarRevision(runt, antes?.licencia_runt as ResumenRunt | null, await leerReglas()), ...(licencia.restricciones ? { licencia_restricciones: licencia.restricciones } : {}) })
         .eq("id", procesoId);
     }
     await registrarEvento(

@@ -10,7 +10,7 @@ import { anotarMensajePrueba } from "./mensajes-prueba";
 import type { ExamenAsistente } from "@/lib/comunicaciones/agente/motor";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTOR_SISTEMA, cambiarEstadoProceso, registrarEvento, type ActorProceso } from "@/lib/contratacion/servidor";
-import { horaBogota, ventanaAbierta } from "@/lib/comunicaciones/seguimiento";
+import { enHorario, horaBogota, ventanaAbierta } from "@/lib/comunicaciones/seguimiento";
 import { esDiaHabilRecobro, fechaBogota } from "@/lib/tesoreria/recobros";
 import {
   ajustesAgenda,
@@ -20,6 +20,7 @@ import {
   hhmm,
   horaDelDia,
   horaEnTexto,
+  noCitarAntesDe,
   proximaCita,
   proximaFechaReconocimiento,
   reprogramacionesDe,
@@ -171,9 +172,36 @@ export async function excepcionesProximas(ahora: Date = new Date()): Promise<Exc
 }
 
 /** Fecha y hora que se proponen para citar (saltan los días sin profesor). */
-export async function citaPropuesta(ahora: Date = new Date(), desdeManana = false): Promise<{ fecha: string; hora: string }> {
+export async function citaPropuesta(ahora: Date = new Date(), desdeManana = false, noAntes: string | null = null): Promise<{ fecha: string; hora: string }> {
   const [a, ex] = await Promise.all([leerAjustesAgenda(), excepcionesProximas(ahora)]);
-  return proximaCita(ahora, a, ex, desdeManana);
+  return proximaCita(ahora, a, ex, desdeManana, noAntes);
+}
+
+/** La fecha que Gestivo le propone solo a ese aspirante: si vive lejos, con tiempo para llegar (15-dic-2026). */
+async function citaPropuestaPara(p: ProcesoAgenda, ajustes: { clave: string; valor: unknown }[], ahora: Date = new Date()): Promise<{ fecha: string; hora: string }> {
+  const viveFuera = seTrasladaPorSuCuenta(p.ciudad_residencia, p.dispuesto_traslado, reglasDesdeAjustes(ajustes));
+  let llegada: string | null = null;
+  if (viveFuera) {
+    // Sin la migración 20261120011552 no existe la columna: vale el plazo por defecto.
+    const { data } = await createAdminClient().from("procesos_contratacion").select("llegada_ciudad").eq("id", p.id).maybeSingle();
+    llegada = (data?.llegada_ciudad as string | null | undefined) ?? null;
+  }
+  return citaPropuesta(ahora, true, noCitarAntesDe({ viveFuera, ciudad: p.ciudad_residencia, llegada }, hoy(ahora)));
+}
+
+/**
+ * ¿Es hora de escribirle por cuenta propia? Dentro del horario de los mensajes
+ * automáticos o si acaba de escribir (15-dic-2026: la propuesta de cita salía a
+ * las 12:30 de la noche, cuando terminaban los antecedentes).
+ */
+async function esHoraDeEscribirle(p: ProcesoAgenda, ahora: Date): Promise<boolean> {
+  if (p.origen === "chat_prueba") return true;
+  const { leerConfigSeguimiento } = await import("@/lib/comunicaciones/seguimiento-ejecutar");
+  const { config } = await leerConfigSeguimiento();
+  if (enHorario(ahora, config.horaDesde, config.horaHasta)) return true;
+  const { data } = await createAdminClient().from("wa_conversaciones").select("ultimo_entrante_at").eq("proceso_id", p.id).order("ultimo_entrante_at", { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
+  const ultimo = Date.parse((data?.ultimo_entrante_at as string | null) ?? "");
+  return Number.isFinite(ultimo) && ahora.getTime() - ultimo < 30 * 60_000;
 }
 
 interface ConversacionAgenda {
@@ -946,11 +974,13 @@ export async function citarAutomaticamente(procesoId: string, opciones: { faltaR
   if (p.origen !== "chat_prueba" && !valoresFijos(ajustes).direccion.trim()) return null;
   if ((await citaVigenteDeProceso(procesoId)) || (await propuestaPendiente(procesoId))) return null;
   if (await citadoAMano(procesoId)) return null;
+  // De noche no: la propone el cron apenas empiece el horario (proponerCitasPendientes en agenda-ejecutar).
+  if (!(await esHoraDeEscribirle(p, new Date()))) return null;
   // Desde mañana (GH, 27-nov-2026): citado a las 8:15 para la 1:00 p. m. del mismo día no alcanzaba a organizarse.
   // La hora límite del mismo día sigue valiendo para la cita que propone el diálogo de una persona.
   // Solo se propone (GH, 1-dic-2026): la cita se guarda cuando el aspirante confirme.
   // Si la citación está en «revisar antes de enviar», el mensaje queda como borrador.
-  const r = await proponerCita(procesoId, await citaPropuesta(new Date(), true), ACTOR_SISTEMA);
+  const r = await proponerCita(procesoId, await citaPropuestaPara(p, ajustes), ACTOR_SISTEMA);
   if (!r.ok) {
     console.error("[agenda] no se pudo proponer la cita automáticamente:", r.error);
     return null;
@@ -958,6 +988,21 @@ export async function citarAutomaticamente(procesoId: string, opciones: { faltaR
   // Ya tiene la propuesta: la confirmación la atiende el asistente; si no responde, el cron lo deja para llamar.
   if (r.envio === "enviado") await createAdminClient().from("wa_conversaciones").update({ requiere_humano: false }).eq("proceso_id", procesoId);
   return r;
+}
+
+/**
+ * Vuelve a enviar la propuesta que no salió o que no contestó (15-dic-2026;
+ * reglas en accionPropuesta). Conserva la fecha si todavía falta para ese día;
+ * si ya pasó (o es hoy), propone la siguiente. Si ya había dicho que sí a la
+ * pregunta, le sale otra vez la citación con su fecha.
+ */
+export async function repetirPropuesta(procesoId: string, ahora: Date = new Date()): Promise<ResultadoAgenda | null> {
+  const [p, prop] = await Promise.all([leerProceso(procesoId), propuestaPendiente(procesoId)]);
+  if (!p || !prop || (await citaVigenteDeProceso(procesoId))) return null;
+  const ajustes = await leerAjustes();
+  const vigente = prop.fecha > hoy(ahora);
+  if (vigente && prop.acepto) return aceptarPregunta(procesoId, { fecha: prop.fecha, hora: prop.hora }, ACTOR_SISTEMA);
+  return proponerCita(procesoId, vigente ? { fecha: prop.fecha, hora: prop.hora } : await citaPropuestaPara(p, ajustes, ahora), ACTOR_SISTEMA);
 }
 
 /**
@@ -1042,6 +1087,12 @@ export async function confirmarCita(citaId: string, actor: ActorProceso): Promis
 /** El aspirante pidió otra fecha: queda marcada para que una persona la mueva. */
 export async function pedirOtraFecha(citaId: string, actor: ActorProceso): Promise<ResultadoAgenda> {
   const r = await cambiarCita(citaId, ["programada", "confirmada"], { estado: "pide_otra_fecha" }, { accion: "pide_otra_fecha" }, actor);
+  return { ok: r.ok, error: r.error, citaId };
+}
+
+/** El aspirante dijo que no sigue: la cita se libera (15-dic-2026). Cerrar el proceso lo decide una persona. */
+export async function cancelarCita(citaId: string, motivo: string, actor: ActorProceso): Promise<ResultadoAgenda> {
+  const r = await cambiarCita(citaId, ["programada", "confirmada", "pide_otra_fecha"], { estado: "cancelada" }, { accion: "cancelada", motivo }, actor);
   return { ok: r.ok, error: r.error, citaId };
 }
 

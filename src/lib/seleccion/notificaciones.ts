@@ -27,7 +27,7 @@ export interface DefinicionNotificacion {
 export const NOTIFICACIONES: Record<TipoNotificacion, DefinicionNotificacion> = {
   antecedentes: {
     nombre: "Antecedentes por revisar",
-    cuando: "Una fuente trae una anotación que las reglas mandan a revisión, una fuente no respondió, un requisito quedó para una persona o llegó tarde un resultado después del aval.",
+    cuando: "Una fuente trae una anotación que las reglas mandan a revisión, una fuente no respondió, un requisito quedó para una persona o llegó tarde un resultado después del aval. Además, cada mañana, un solo correo con los aspirantes que llevan más de un día esperando una decisión o una llamada.",
     grupo: "revision",
     activo: "antecedentes_alerta_activo",
     correos: "antecedentes_alerta_correos",

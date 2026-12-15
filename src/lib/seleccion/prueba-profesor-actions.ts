@@ -25,6 +25,7 @@ import {
   leerDisponibilidad,
   marcarLlegada,
   marcarNoAsistio,
+  cancelarCita,
   pedirOtraFecha,
   preguntaDeProceso,
   proponerCita,
@@ -256,7 +257,10 @@ export async function respuestaCitaPrueba(procesoId: string, texto: string, ante
     await pedirOtraFecha(cita.id, actor);
     return { nota: "Gestivo: quedó «Pide otra fecha». El asistente le pregunta por qué, intenta que vaya y, si no puede, le ofrece solo el siguiente día hábil." };
   }
-  if (r === "no_interesa") return { nota: "Gestivo: dijo que ya no le interesa; el chat pasaría a una persona para cerrar por desistimiento." };
+  if (r === "no_interesa") {
+    await cancelarCita(cita.id, "El aspirante dijo que no sigue en el proceso.", actor);
+    return { nota: "Gestivo: dijo que ya no le interesa: la cita quedó cancelada, le llegaría el aviso a Gestión Humana y el chat pasaría a una persona para cerrar por desistimiento." };
+  }
   return { nota: null };
 }
 

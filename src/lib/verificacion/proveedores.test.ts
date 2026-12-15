@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fechaRunt, interpretarRuntCroma, interpretarSimitCroma, interpretarTrabajoCroma, interpretarTrabajoRunt, textosRestriccion, interpretarPoliciaCroma, interpretarTrabajoPolicia, interpretarRnmcCroma, primerApellido, apellidosPosibles, nombresCoinciden, errorTransitorio, primerApellidoDeApellidos, consultarRuntConIdentidad, type ProveedorRunt } from "./proveedores";
+import { apellidoSinProbar, fechaRunt, interpretarRuntCroma, interpretarSimitCroma, interpretarTrabajoCroma, interpretarTrabajoRunt, textosRestriccion, interpretarPoliciaCroma, interpretarTrabajoPolicia, interpretarRnmcCroma, primerApellido, apellidosPosibles, nombresCoinciden, errorTransitorio, primerApellidoDeApellidos, consultarRuntConIdentidad, type ProveedorRunt } from "./proveedores";
+import { apellidoEnNombre } from "./nombres";
 
 test("SIMIT de Croma: sin cuenta, a paz y salvo y con deuda", () => {
   assert.deepEqual(interpretarSimitCroma({ found: false }).valor, 0);
@@ -127,7 +128,7 @@ test("primer apellido del nombre del registro civil", () => {
   assert.equal(primerApellido(null), null);
   // Símbolos fuera, texto continuo (regla del RUNT).
   assert.equal(primerApellido("PEDRO D'ALEMAN RUIZ"), "DALEMAN");
-  assert.equal(primerApellido("ANA GARCÍA-PÉREZ LÓPEZ"), "GARCÍAPÉREZ");
+  assert.equal(primerApellido("ANA GARCÍA-PÉREZ LÓPEZ"), "GARCIAPEREZ");
   assert.equal(primerApellido("LUIS O´NEILL. DÍAZ"), "ONEILL");
   // Segundo apellido con partícula: antes salía «DE» o «DE LA» (18-nov-2026).
   assert.equal(primerApellido("ROSARIO ELENA MARTINEZ DE AVILA"), "MARTINEZ");
@@ -139,7 +140,9 @@ test("primer apellido del nombre del registro civil", () => {
 test("primer apellido desde el campo «Apellidos» de la cédula (foto o escrito)", () => {
   assert.equal(primerApellidoDeApellidos("MANJARRES DE AVILA"), "MANJARRES");
   assert.equal(primerApellidoDeApellidos("DE LA HOZ PEREZ"), "DE LA HOZ");
-  assert.equal(primerApellidoDeApellidos("pérez"), "PÉREZ");
+  assert.equal(primerApellidoDeApellidos("pérez"), "PEREZ");
+  // El RUNT no encuentra un apellido con tilde, pero la Ñ sí va (15-dic-2026).
+  assert.equal(primerApellidoDeApellidos("Muñoz Gutiérrez"), "MUÑOZ");
   assert.equal(primerApellidoDeApellidos(""), null);
   assert.equal(primerApellidoDeApellidos(null), null);
 });
@@ -202,7 +205,7 @@ const falso = (porApellido: Record<string, unknown>): ProveedorRunt & { llamadas
 test("RUNT con identidad: sin apellido abría a otra persona (caso real del 17-nov); con el apellido del RNMC no aparece", async () => {
   const otro = { found: true, person: { full_name: "JHOONYS ALFONSO GONZALEZ CARRILLO", has_licenses: false }, licenses: [] };
   const p = falso({ ARDILA: { found: false }, MARTINEZ: { found: false }, "": otro });
-  const { resultado, intentos } = await consultarRuntConIdentidad(p, "72009959", "ALEXANDER ARDILA MARTINEZ");
+  const { resultado, intentos } = await consultarRuntConIdentidad(p, "72009959", "ALEXANDER ARDILA MARTINEZ", null, { registroOficial: true });
   // Siempre con apellido: el más probable y el otro posible, nunca sin apellido.
   assert.deepEqual(p.llamadas, ["ARDILA", "MARTINEZ"]);
   assert.equal(intentos.length, 2);
@@ -228,4 +231,72 @@ test("RUNT con identidad: aparece con el apellido; y sin nombre del registro, un
   assert.deepEqual(r.llamadas, ["CARLOS", "PEREZ"]);
   assert.equal(uno.resultado.resumen?.registrado, true);
   assert.equal(uno.resultado.resumen?.nombreNoCoincide, false);
+});
+
+// ── 15-dic-2026: se cerraba como «no tiene licencia» a quien sí la tiene ──
+
+const conC2 = (nombre: string) => ({ found: true, person: { full_name: nombre, has_licenses: true }, licenses: [{ status: "ACTIVA", categories: [{ category: "C2", expiry_date: "2029-01-01" }] }] });
+const no = { found: false };
+
+test("RUNT: el apellido con tilde se consulta sin ella", async () => {
+  const p = falso({ PEREZ: conC2("ANA PEREZ GOMEZ"), "PÉREZ": no });
+  const { resultado } = await consultarRuntConIdentidad(p, "1", "PÉREZ", "PÉREZ");
+  assert.deepEqual(p.llamadas, ["PEREZ"]);
+  assert.equal(resultado.resumen?.tieneLicencia, true);
+  assert.deepEqual(resultado.resumen?.apellidos, ["PEREZ"]);
+});
+
+test("RUNT: escribió el apellido con una falta; se consulta con el de la Policía", async () => {
+  const p = falso({ GARSIA: no, GARCIA: conC2("LUIS GARCIA MORA") });
+  const { resultado } = await consultarRuntConIdentidad(p, "1", "GARSIA", "GARSIA", { nombrePolicia: async () => "LUIS GARCIA MORA" });
+  assert.deepEqual(p.llamadas, ["GARSIA", "GARCIA"]);
+  assert.equal(resultado.resumen?.tieneLicencia, true);
+  assert.equal(resultado.resumen?.nombreNoCoincide, false);
+  assert.equal(resultado.resumen?.nombreRegistro, "LUIS GARCIA MORA");
+});
+
+test("RUNT: la cédula es de otra persona según la Policía: se confirma el número, no se descarta", async () => {
+  const p = falso({ MORA: no });
+  const { resultado } = await consultarRuntConIdentidad(p, "1", "MORA", "MORA", { nombrePolicia: async () => "CARLOS TORRES DIAZ" });
+  assert.deepEqual(p.llamadas, ["MORA"]);
+  assert.equal(resultado.resumen?.identidadVerificada, false);
+  assert.equal(resultado.resumen?.cedulaDeOtro, true);
+});
+
+test("RUNT: es ella según la Policía y no aparece: ahí sí no tiene licencia, sin pagar otra consulta", async () => {
+  const p = falso({ MORA: no, LEON: no });
+  const { resultado } = await consultarRuntConIdentidad(p, "1", "MORA", "MORA", { nombrePolicia: async () => "LUIS MORA LEON" });
+  assert.deepEqual(p.llamadas, ["MORA"]);
+  assert.equal(resultado.resumen?.registrado, false);
+  assert.equal(resultado.resumen?.identidadVerificada, true);
+});
+
+test("RUNT: sin el nombre de la Policía no se da por cierto que no tiene licencia", async () => {
+  const sin = await consultarRuntConIdentidad(falso({ MORA: no }), "1", "MORA", "MORA", { nombrePolicia: async () => null });
+  assert.equal(sin.resultado.resumen?.identidadVerificada, false);
+  const falla = await consultarRuntConIdentidad(falso({ MORA: no }), "1", "MORA", "MORA", { nombrePolicia: async () => { throw new Error("x"); } });
+  assert.equal(falla.resultado.resumen?.identidadVerificada, false);
+});
+
+test("RUNT: un apellido ya probado no se paga otra vez; uno nuevo sí se consulta", async () => {
+  const p = falso({ MORA: no });
+  const { resultado } = await consultarRuntConIdentidad(p, "1", "MORA", "MORA", { probados: ["MORA"], nombrePolicia: async () => "LUIS MORA LEON" });
+  assert.deepEqual(p.llamadas, []);
+  assert.equal(resultado.estado, "ok");
+  assert.equal(resultado.resumen?.identidadVerificada, true);
+  const r = { registrado: false, identidadVerificada: false, apellidos: ["MORA"], tieneLicencia: false, categorias: [], consultadoEl: "" };
+  assert.equal(apellidoSinProbar(r, "Mora"), false);
+  assert.equal(apellidoSinProbar(r, "Morón"), true);
+  assert.equal(apellidoSinProbar({ ...r, identidadVerificada: true }, "Morón"), false);
+  assert.equal(apellidoSinProbar({ ...r, registrado: true }, "Morón"), false);
+  assert.equal(apellidoSinProbar(null, "Morón"), false);
+});
+
+test("¿el apellido está en el nombre, aunque tenga una falta?", () => {
+  assert.equal(apellidoEnNombre("Garsia", "LUIS GARCIA MORA"), true);
+  assert.equal(apellidoEnNombre("OLANIA", "ANA POLANIA RUIZ"), true);
+  assert.equal(apellidoEnNombre("De la Hoz", "JUAN DE LA HOZ PEREZ"), true);
+  assert.equal(apellidoEnNombre("MUÑOZ", "JUAN MUNOZ PEREZ"), true);
+  assert.equal(apellidoEnNombre("MORA", "CARLOS TORRES DIAZ"), false);
+  assert.equal(apellidoEnNombre("", "CARLOS TORRES DIAZ"), false);
 });

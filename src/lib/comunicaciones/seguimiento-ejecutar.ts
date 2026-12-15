@@ -13,6 +13,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enviarTexto } from "./whatsapp";
 import { registrarSaliente } from "./registro";
+import { ultimosTextos } from "./ultimos-textos";
 import {
   SEGUIMIENTO_POR_DEFECTO,
   debeRecordar,
@@ -22,8 +23,10 @@ import {
   type ConfigSeguimiento,
   type ConversacionSeguimiento,
 } from "./seguimiento";
-import { PREFILTRO_VACIO, datosDelChatCompletos, edadEfectiva, type DatosPrefiltro } from "@/lib/seleccion/extraccion";
-import { evaluarPreseleccion, type ReglasPreseleccion } from "@/lib/seleccion/preseleccion";
+import { PREFILTRO_VACIO, datosDelChatCompletos, type DatosPrefiltro } from "@/lib/seleccion/extraccion";
+import type { ReglasPreseleccion } from "@/lib/seleccion/preseleccion";
+import { diceQueNoSigue, leDijimosQueNoSigue, requisitoIncumplido } from "@/lib/seleccion/a-quien-escribir";
+import { nombreParaSaludar } from "@/lib/seleccion/nombres-pila";
 import { leerReglas } from "@/lib/seleccion/servidor";
 import { topeAlcanzado } from "@/lib/seleccion/consumos-servidor";
 import { conversacionesDeLaboratorio } from "@/lib/seleccion/laboratorio-servidor";
@@ -100,7 +103,7 @@ type Fila = {
 };
 
 const SELECT_BASE =
-  "id, estado, ultimo_mensaje_at, ultimo_entrante_at, seguimiento_enviado_at, seguimiento_escalado_at, requiere_humano, prefiltro, wa_contactos(telefono, nombre), procesos_contratacion(estado, preseleccion)";
+  "id, estado, ultimo_mensaje_at, ultimo_entrante_at, seguimiento_enviado_at, seguimiento_escalado_at, requiere_humano, prefiltro, wa_contactos(telefono, nombre), procesos_contratacion(estado, nombre, preseleccion)";
 const SELECT = `${SELECT_BASE}, seguimiento_conteo`;
 
 /** ¿Falta la columna seguimiento_conteo? (migración 20261119145413 sin aplicar) */
@@ -125,28 +128,8 @@ function esperaRespuesta(f: Fila, reglas: ReglasPreseleccion | null, ahora: Date
   if (d.desiste) return false;
   // La licencia no se le pregunta (sale del RUNT).
   if (datosDelChatCompletos(d)) return false;
-  // Sin proceso todavía (no dio la cédula): lo que dijo ya basta para saber que no cumple.
-  if (!proceso && reglas) {
-    const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(ahora);
-    const r = evaluarPreseleccion(
-      {
-        edad: edadEfectiva(d, hoy),
-        ciudad: d.ciudad,
-        dispuestoTraslado: d.dispuesto_traslado,
-        licencia: d.licencia,
-        licenciaVerificada: false,
-        licenciaRunt: null,
-        licenciaRenovara: d.renovara_licencia,
-        simitEstado: null,
-        simitValor: null,
-        simitVerificado: false,
-        experienciaMeses: d.experiencia_meses,
-      },
-      reglas,
-      ahora
-    );
-    if (r.global === "no_cumple") return false;
-  }
+  // Sin el semáforo del proceso todavía: lo que dijo ya basta para saber que no cumple.
+  if (requisitoIncumplido(proceso?.preseleccion, d, reglas, ahora)) return false;
   return true;
 }
 
@@ -216,6 +199,9 @@ export async function ejecutarSeguimiento(ahora: Date = new Date()): Promise<Res
     if (!debeRecordar(conv, ahora, cfgRecordar)) continue;
     const contacto = contactoDe(f);
     if (!contacto) continue;
+    // Lo último que se habló (15-dic-2026): a quien dijo que no, o a quien le dijimos que no, no se le insiste.
+    const ultimos = await ultimosTextos(f.id);
+    if (diceQueNoSigue(ultimos.entrante) || leDijimosQueNoSigue(ultimos.nuestro)) continue;
     // Se reserva antes de enviar: si otra corrida la tomó primero, no se repite.
     const cambios: Record<string, unknown> = { seguimiento_enviado_at: ahora.toISOString() };
     if (conConteo) cambios.seguimiento_conteo = recordatoriosEnviados(conv) + 1;
@@ -225,7 +211,9 @@ export async function ejecutarSeguimiento(ahora: Date = new Date()): Promise<Res
     if (!tomada?.length) continue;
 
     // Cada recordatorio con su texto (el 1.º, el 2.º…).
-    const texto = textoRecordatorio(mensajeDelRecordatorio(config, recordatoriosEnviados(conv) + 1), contacto.nombre);
+    // El nombre que se sabe, o el del perfil si es un nombre: salía «Hola Dios», «Hola El», «Hola Mis» (15-dic-2026).
+    const nombre = nombreParaSaludar({ dicho: f.prefiltro?.nombre, proceso: uno<{ nombre?: string | null }>(f.procesos_contratacion)?.nombre, perfil: contacto.nombre });
+    const texto = textoRecordatorio(mensajeDelRecordatorio(config, recordatoriosEnviados(conv) + 1), nombre);
     const envio = await enviarTexto(contacto.telefono, texto);
     await registrarSaliente(f.id, envio, { contenido: texto }, FIRMA_SEGUIMIENTO, { automatico: true });
     if (envio.ok) r.recordados++;

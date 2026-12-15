@@ -22,6 +22,7 @@ import {
 import { generarRespuesta, generarRespuestaLocal, type RespuestaModelo } from "@/lib/comunicaciones/agente/proveedores";
 import { notaRevision, type RespuestaConfigurada, type MotivoRegreso, type CitaAsistente, type FechaRechazada, type LicenciaVerificada, type ReglasSeleccion, type TurnoModelo } from "@/lib/comunicaciones/agente/motor";
 import { SISTEMA_EXTRACCION, interpretarExtraccion, transcribir, type DatosPrefiltro } from "../extraccion";
+import { corregirDatos, notasDeLoEscrito } from "../datos-escritos";
 import type { ReglasPreseleccion } from "../preseleccion";
 import { simularPreseleccion, type MensajeSimulado, type ResultadoConversacion } from "../simulacion";
 import type { TurnoCaso } from "./casos";
@@ -58,6 +59,8 @@ export interface ContextoSimulacion {
   esperaTraslado?: string | null;
   /** El candidato de prueba se cerró solo y la persona vuelve a escribir. */
   regreso?: MotivoRegreso | null;
+  /** Edad que ya se sabe (de lo leído del chat). */
+  edad?: number | null;
   /** Saludo del catálogo de mensajes; el asistente lo usa en su primera respuesta. */
   bienvenida?: string;
   /** Nombre con el que se presenta el asistente. */
@@ -73,6 +76,8 @@ export interface ContextoSimulacion {
   /** Solo pruebas: todo (asistente, extracción y aspirante) va a un servidor local tipo LM Studio. */
   local?: { url: string; modelo: string | null };
 }
+
+const HOY_BOGOTA = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(d);
 
 function llamar(
   config: AgenteConfig,
@@ -110,7 +115,8 @@ export async function extraerDeConversacion(
   const { texto } = transcribir(mensajes.map((m, i) => ({ ...m, id: String(i) })));
   try {
     const r = await llamar(config, claves, SISTEMA_EXTRACCION, [{ role: "user", content: texto }], local);
-    return interpretarExtraccion(r.texto);
+    const d = interpretarExtraccion(r.texto);
+    return d ? corregirDatos(d, HOY_BOGOTA(new Date())) : null;
   } catch {
     return null;
   }
@@ -141,6 +147,9 @@ export async function responderSimulado(
       bienvenida: historial.some((m) => m.direccion === "saliente") ? "" : ctx.bienvenida ?? "",
       nombreAsistente: ctx.nombreAsistente ?? "",
       respuestas: ctx.respuestas ?? [],
+      edad: ctx.edad ?? null,
+      // Como el chat real: las fechas y los números que acaba de escribir, ya revisados.
+      notasDatos: ctx.seguimientoRevision ? [] : notasDeLoEscrito(textoReciente(historial), HOY_BOGOTA(ctx.ahora ?? new Date()), ctx.requisitos ? { min: ctx.requisitos.edadMinima, max: ctx.requisitos.edadMaxima } : null),
     }
   );
   const inicio = Date.now();

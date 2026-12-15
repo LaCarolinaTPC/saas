@@ -160,11 +160,11 @@ test("respuesta: se recorta al tope de WhatsApp", () => {
 });
 
 test("sistema: incluye el prompt, la marca, la fecha en Colombia y el contacto", () => {
-  const s = construirSistema("Somos La Empresa. Horario: 8 a 5.", "Ana", new Date("2026-10-19T15:00:00Z"));
+  const s = construirSistema("Somos La Empresa. Horario: 8 a 5.", "CARLOS RUIZ", new Date("2026-10-19T15:00:00Z"));
   assert.ok(s.includes("Somos La Empresa. Horario: 8 a 5."));
   assert.ok(s.includes(MARCA_TRANSFERIR));
   assert.ok(s.includes("10:00"), s);
-  assert.ok(s.includes("Ana"));
+  assert.ok(s.includes("Nombre de pila de la persona: Carlos."));
   assert.ok(!s.includes("\n\n\n"));
 });
 
@@ -172,6 +172,32 @@ test("sistema: sin prompt ni contacto sigue siendo válido", () => {
   const s = construirSistema("   ", null, new Date());
   assert.ok(s.includes("(Sin instrucciones adicionales.)"));
   assert.ok(!s.includes("aparece en WhatsApp"));
+});
+
+test("sistema: el perfil de WhatsApp solo sirve de nombre si es un nombre (15-dic-2026)", () => {
+  for (const perfil of ["Dios", "El Zarco", "Mis hijos", "Ana"]) {
+    const s = construirSistema("", perfil, new Date());
+    assert.ok(s.includes("Todavía no sabemos el nombre"), perfil);
+    assert.ok(!s.includes(`persona: ${perfil}`), perfil);
+  }
+  const r = reglasSeleccion(CONFIG_POR_DEFECTO, "");
+  assert.ok(construirSistema("", "Dios", new Date(), { ...r, nombrePersona: "BORIS DÍAZ" }).includes("Nombre de pila de la persona: Boris."));
+});
+
+test("sistema: la edad y los datos raros van ya calculados (15-dic-2026)", () => {
+  const requisitos = { edadMinima: 20, edadMaxima: 57, ciudades: ["Barranquilla"], licencias: ["C2", "C3"] };
+  const r = { ...reglasSeleccion(CONFIG_POR_DEFECTO, "", "", requisitos), edad: 65, notasDatos: ["- «26/03/20001» no puede ser una fecha."] };
+  const s = construirSistema("", null, new Date(), r);
+  assert.match(s, /65 años \(no cumple: pasa de 57\)/);
+  assert.match(s, /26\/03\/20001/);
+  // Con cita ya no se piden datos: no estorba.
+  assert.ok(!/ya calculada/.test(construirSistema("", null, new Date(), { ...r, edad: null, notasDatos: [] })));
+});
+
+test("respuesta: lo interno no sale, y si no queda nada pasa a una persona (15-dic-2026)", () => {
+  assert.equal(decidirRespuesta({ texto: "Gracias, {{nombre}}. ¿Dónde vives?", rechazo: false }).texto, "Gracias. ¿Dónde vives?");
+  assert.equal(decidirRespuesta({ texto: "Gracias, [Nombre].", rechazo: false }, "", "Luis").texto, "Gracias, Luis.");
+  assert.equal(decidirRespuesta({ texto: "[Envió un audio] no llegó transcripción.", rechazo: false }).motivo, "vacio");
 });
 
 test("sistema: ya no ofrece pasar a una persona por no saber o no entender", () => {

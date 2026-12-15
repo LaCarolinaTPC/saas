@@ -30,7 +30,7 @@ import {
   fechaExpedicionRechazada,
   nombreParaRunt,
 } from "@/lib/verificacion/servidor";
-import { proveedorRunt } from "@/lib/verificacion/proveedores";
+import { apellidoSinProbar, proveedorRunt, type ResumenRunt } from "@/lib/verificacion/proveedores";
 import { cedulaLeidaDeProceso } from "./lectura-fotos";
 import {
   PREFILTRO_VACIO,
@@ -45,6 +45,7 @@ import {
   type MensajeTranscripcion,
 } from "./extraccion";
 import { categoriasDeLicencia } from "./preseleccion";
+import { corregirDatos } from "./datos-escritos";
 import type { ResultadoPreseleccionGuardado } from "@/lib/contratacion/constants";
 import { marcarListoParaCitar, reevaluarPreseleccion, textoAutorizacion } from "./servidor";
 import { CAUSAS_REABRIBLES, cambioQueReabre, cambiosDesdeChat } from "./actualizacion-chat";
@@ -150,7 +151,8 @@ export async function actualizarDesdeChat(
   if (procesoEnlazado && procesoEnlazado.estado !== "pendiente" && procesoEnlazado.estado !== "antecedentes" && procesoEnlazado.autorizacion_datos && !causaCierre) return;
   // Con todo respondido ya no hace falta leer, salvo en «Pendiente»: ahí todavía
   // puede cambiar una respuesta (p. ej. acepta el traslado) y cambiar la preselección.
-  if (previo && prefiltroCompleto({ ...PREFILTRO_VACIO, ...previo }) && procesoEnlazado?.autorizacion_datos && procesoEnlazado.estado !== "pendiente" && !causaCierre) return;
+  // Sin la experiencia se sigue leyendo: no frena, pero interesa guardarla cuando la diga.
+  if (previo && prefiltroCompleto({ ...PREFILTRO_VACIO, ...previo }) && previo.experiencia_meses != null && procesoEnlazado?.autorizacion_datos && procesoEnlazado.estado !== "pendiente" && !causaCierre) return;
 
   const { data: filas } = await db
     .from("wa_mensajes")
@@ -215,7 +217,9 @@ export async function actualizarDesdeChat(
   }
   if (!extraido) return;
 
-  const datos = fusionarPrefiltro(previo, extraido);
+  const tel = (Array.isArray(conv.wa_contactos) ? conv.wa_contactos[0] : conv.wa_contactos) as { telefono: string } | null;
+  // Lo que no puede ser (el celular como cédula, la expedición como nacimiento) no se guarda (15-dic-2026).
+  const datos = corregirDatos(fusionarPrefiltro(previo, extraido), hoyBogota(), tel?.telefono);
   // Respondió si viene recomendado (sí o no): la hora de ese mensaje queda fija desde la primera vez.
   if (datos.recomendado != null && !datos.recomendado_at) {
     const idMensaje = datos.recomendado_mensaje ? idPorNumero.get(datos.recomendado_mensaje) ?? null : null;
@@ -484,8 +488,10 @@ export async function registrarAspirante(p: RegistroAspirante): Promise<{ proces
   const runtFrenado = reeval?.consultarRunt ? !(await puedeReintentarRunt(procesoId)) : false;
   const sinTiempo = !esperaNombre && !runtFrenado && reeval?.consultarRunt && queda() < TIEMPO_RUNT_MS;
   if (sinTiempo) console.warn(`[seleccion] sin tiempo para el RUNT en este turno (proceso ${procesoId}): lo termina el cron.`);
-  if (reeval?.consultarRunt && !esperaNombre && !sinTiempo && !runtFrenado) {
-    const runt = await consultarRuntProceso(procesoId, ACTOR_AGENTE, { nombreRegistro: nombre.nombre, apellido: nombre.apellido, seguirMs: SEGUIR_EN_TURNO_MS }).catch((e) => {
+  // No apareció y corrigió su apellido: se consulta otra vez con ese (15-dic-2026).
+  const otroApellido = !reeval?.consultarRunt && conCroma && queda() >= TIEMPO_RUNT_MS && (await corrigioApellido(procesoId, nombre.apellido));
+  if ((reeval?.consultarRunt || otroApellido) && !esperaNombre && !sinTiempo && !runtFrenado) {
+    const runt = await consultarRuntProceso(procesoId, ACTOR_AGENTE, { nombreRegistro: nombre.nombre, apellido: nombre.apellido, seguirMs: SEGUIR_EN_TURNO_MS, hasta: fin }).catch((e) => {
       console.error("[seleccion] RUNT:", e);
       return null;
     });
@@ -565,6 +571,13 @@ async function corregirCedula(p: ProcesoActual, nueva: string): Promise<ProcesoA
   if (candidateId) await db.from("procesos_contratacion").update({ candidate_id: candidateId }).eq("id", p.id);
   await registrarEvento(p.id, { tipo: "dato", detalle: { cedula: { anterior: actual, nueva: limpia }, origen: p.origen } }, ACTOR_AGENTE);
   return { ...p, cedula: limpia, licencia_verificada_runt: false };
+}
+
+/** ¿El RUNT no encontró a esta cédula y la persona ya dio otro apellido? Solo en «Pendiente». Nunca lanza. */
+async function corrigioApellido(procesoId: string, apellido: string | null): Promise<boolean> {
+  if (!apellido) return false;
+  const { data } = await createAdminClient().from("procesos_contratacion").select("estado, licencia_runt").eq("id", procesoId).maybeSingle();
+  return data?.estado === "pendiente" && apellidoSinProbar((data.licencia_runt as ResumenRunt | null) ?? null, apellido);
 }
 
 /** Consulta la Policía solo si el RUNT no trajo el nombre. Nunca lanza. */

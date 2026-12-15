@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  REGLAS_POR_DEFECTO as R, categoriasDeLicencia, licenciaVerificadaDesdeRunt, notaCitacion, requiereLentes, restriccionAuditiva, causaPropuesta, cartaLaboralPendiente, debeAvanzarAAntecedentes,
+  REGLAS_POR_DEFECTO as R, categoriasDeLicencia, conservarRevision, licenciaVerificadaDesdeRunt, notaCitacion, requiereLentes, restriccionAuditiva, causaPropuesta, cartaLaboralPendiente, debeAvanzarAAntecedentes,
   debeConsultarRunt, debeConsultarSimit, diceQueNoTieneLicencia, evaluarPreseleccion, reglasDesdeAjustes, seTrasladaPorSuCuenta, trasladoSinResponder, type DatosPreseleccion,
 } from "./preseleccion";
 
@@ -150,6 +150,18 @@ test("licencia por el RUNT: vigente, vencida, otra categoría, sin licencia y su
   const conMinimo = { ...R, licenciaVigenciaMinimaMeses: 6 };
   assert.equal(ev({ licenciaRunt: runt([{ categoria: "C2", vence: "2027-02-01" }]) }, conMinimo).color, "rojo");
   assert.equal(ev({ licenciaRunt: runt([{ categoria: "C2", vence: "2027-06-01" }]) }, conMinimo).color, "verde");
+  // Cuenta el día de la revisión (GH, 15-dic-2026): el paso de los días no saca a quien ya pasó; vencida, sí.
+  const revisada = runt([{ categoria: "C2", vence: "2027-05-20" }]);
+  const dia = (iso: string) => evaluarPreseleccion(datos({ licenciaRunt: revisada }), conMinimo, new Date(iso)).licencia.color;
+  assert.equal(dia("2026-11-14T15:00:00Z"), "verde");
+  assert.equal(dia("2027-01-20T15:00:00Z"), "verde");
+  assert.notEqual(dia("2027-05-21T15:00:00Z"), "verde");
+  // Consultarla otra vez no mueve la fecha; si antes no servía o es otra cédula, cuenta la nueva.
+  const otraVez = { ...revisada, cedula: "1", consultadoEl: "2027-01-20T00:00:00Z" };
+  const enero = new Date("2027-01-20T15:00:00Z");
+  assert.equal(conservarRevision(otraVez, { ...revisada, cedula: "1" }, conMinimo, enero).vigenciaDesde, revisada.consultadoEl);
+  assert.equal(conservarRevision(otraVez, { ...revisada, cedula: "2" }, conMinimo, enero).vigenciaDesde, undefined);
+  assert.equal(conservarRevision(otraVez, { ...runt([], false), cedula: "1" }, conMinimo, enero).vigenciaDesde, undefined);
   // Rojo de licencia: no se cita.
   assert.equal(evaluarPreseleccion(datos({ licenciaRunt: runt([{ categoria: "B1", vence: "2030-01-01" }]) }), R, AHORA).global, "no_cumple");
 });

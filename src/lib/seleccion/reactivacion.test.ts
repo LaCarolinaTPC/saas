@@ -28,6 +28,11 @@ test("primer aviso a las 24 h de silencio sin hoja de vida", () => {
   assert.equal(accionReactivacion(conv({ ultimoEsNuestro: false }), AHORA, T), null);
 });
 
+test("«Incomunicado» que vuelve a escribir: la cuenta empieza de nuevo", () => {
+  assert.equal(accionReactivacion(conv({ paso: 4, ultimoPasoAt: haceH(90), ultimoEntranteAt: haceH(26) }), AHORA, T), "reiniciar");
+  assert.equal(accionReactivacion(conv({ paso: 4, ultimoPasoAt: haceH(20), ultimoEntranteAt: haceH(200) }), AHORA, T), null);
+});
+
 test("no se reactiva a quien ya envió la hoja de vida, no busca trabajo o ya avanzó", () => {
   assert.equal(accionReactivacion(conv({ hojaVidaRecibida: true }), AHORA, T), null);
   assert.equal(accionReactivacion(conv({ buscaTrabajo: false }), AHORA, T), null);
@@ -51,7 +56,9 @@ test("secuencia: segundo aviso a las 72 h, llamada 24 h después e incomunicado 
   assert.equal(accionReactivacion(conv({ ...callado, paso: 1, ultimoPasoAt: haceH(72), ultimoMensajeAt: haceH(72) }), AHORA, T), "aviso2");
   assert.equal(accionReactivacion(conv({ ...callado, paso: 2, ultimoPasoAt: haceH(24), ultimoMensajeAt: haceH(24) }), AHORA, T), "llamar");
   assert.equal(accionReactivacion(conv({ paso: 3, ultimoPasoAt: haceH(1), ultimoEntranteAt: haceH(6 * 24) }), AHORA, T), null);
-  assert.equal(accionReactivacion(conv({ paso: 3, ultimoPasoAt: haceH(1), ultimoEntranteAt: haceH(7 * 24) }), AHORA, T), "incomunicado");
+  assert.equal(accionReactivacion(conv({ paso: 3, ultimoPasoAt: haceH(48), ultimoEntranteAt: haceH(7 * 24) }), AHORA, T), "incomunicado");
+  // A quien se le volvió a escribir después de semanas le quedan dos días para la llamada (15-dic-2026).
+  assert.equal(accionReactivacion(conv({ paso: 3, ultimoPasoAt: haceH(1), ultimoEntranteAt: haceH(20 * 24) }), AHORA, T), null);
   assert.equal(accionReactivacion(conv({ paso: 4, ultimoPasoAt: haceH(1) }), AHORA, T), null);
 });
 
@@ -86,4 +93,9 @@ test("un chat quieto más que el plazo de «Incomunicado» no empieza la reactiv
 test("no se reactiva a quien dijo que no sigue (2-dic-2026)", () => {
   assert.equal(accionReactivacion(conv({ desistio: true }), AHORA, T), null);
   assert.equal(accionReactivacion(conv({ desistio: true, paso: 2, ultimoPasoAt: haceH(25) }), AHORA, T), null, "ni se marca para llamar");
+});
+
+test("a quien no cumple un requisito no se le reactiva", () => {
+  assert.equal(accionReactivacion(conv({ noCumple: true }), AHORA, T), null);
+  assert.equal(accionReactivacion(conv({ noCumple: true, paso: 1, ultimoPasoAt: haceH(80), ultimoEntranteAt: haceH(120) }), AHORA, T), null);
 });

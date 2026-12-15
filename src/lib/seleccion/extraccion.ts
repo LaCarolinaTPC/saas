@@ -330,12 +330,14 @@ export function fusionarPrefiltro(anterior: Partial<DatosPrefiltro> | null | und
  * ¿Ya se tienen los datos del prefiltro (A1) y la respuesta a la autorización?
  * El nombre no hace falta (sale del RUNT) y la edad puede venir de la fecha de nacimiento. La
  * fecha de expedición de la cédula sí: es necesaria para seguir (la exige el RNMC).
+ * La experiencia no frena (15-dic-2026): se pregunta, pero no es excluyente y está en la hoja de
+ * vida; sin ella había aspirantes con todo listo y un «ya quedaste registrado» que nunca se citaban.
  */
 export function prefiltroCompleto(d: DatosPrefiltro): boolean {
   const residencia = d.ciudad != null || d.dispuesto_traslado != null;
   const conEdad = d.edad != null || d.fecha_nacimiento != null;
   return Boolean(
-    d.cedula && d.fecha_expedicion && conEdad && residencia && d.licencia && d.experiencia_meses != null && d.hoja_vida && d.autorizacion
+    d.cedula && d.fecha_expedicion && conEdad && residencia && d.licencia && d.hoja_vida && d.autorizacion
   );
 }
 

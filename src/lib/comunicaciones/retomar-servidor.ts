@@ -5,12 +5,13 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PROCESO_ESTADOS } from "@/lib/contratacion/constants";
 import { enviarMensajeDirecto, prepararMensaje } from "@/lib/seleccion/envio";
-import { primerNombre } from "@/lib/seleccion/mensajes";
+import { nombreParaSaludar } from "@/lib/seleccion/nombres-pila";
 import { leerAjustes, leerMensajes, valoresFijos } from "@/lib/seleccion/servidor";
 import { topeAlcanzado } from "@/lib/seleccion/consumos-servidor";
 import { esConversacionDeLaboratorio } from "@/lib/seleccion/laboratorio-servidor";
-import { PREFILTRO_VACIO, edadEfectiva, type DatosPrefiltro } from "@/lib/seleccion/extraccion";
-import { evaluarPreseleccion, type ReglasPreseleccion } from "@/lib/seleccion/preseleccion";
+import type { DatosPrefiltro } from "@/lib/seleccion/extraccion";
+import { requisitoIncumplido, soloFaltaHojaDeVida } from "@/lib/seleccion/a-quien-escribir";
+import { permiteSeguir, type VeredictoAntecedentes } from "@/lib/seleccion/antecedentes";
 import { leerReglas } from "@/lib/seleccion/servidor";
 import { responderConAgente } from "./agente/responder";
 import { mismoTelefono } from "./ficha";
@@ -23,39 +24,9 @@ type ProcesoDelChat = {
   nombre: string | null;
   hoja_vida_recibida_at: string | null;
   preseleccion: { global?: string; incumplido?: string | null } | null;
+  antecedentes_resultado: VeredictoAntecedentes | null;
+  antecedentes_decision: string | null;
 };
-
-const NOMBRE_REQUISITO: Record<string, string> = { edad: "edad", residencia: "ciudad de residencia", licencia: "licencia", simit: "multas (SIMIT)" };
-
-/**
- * El requisito de la preselección que no cumple, según su proceso o, si no
- * tiene, lo que dijo en el chat (como el recordatorio de seguimiento); null si
- * cumple o no se sabe.
- */
-function requisitoIncumplido(proceso: ProcesoDelChat | null, prefiltro: Partial<DatosPrefiltro> | null, reglas: ReglasPreseleccion | null, ahora: Date): string | null {
-  if (proceso?.preseleccion?.global === "no_cumple") return NOMBRE_REQUISITO[proceso.preseleccion.incumplido ?? ""] ?? "la preselección";
-  if (proceso || !prefiltro || !reglas) return null;
-  const d = { ...PREFILTRO_VACIO, ...prefiltro };
-  const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(ahora);
-  const r = evaluarPreseleccion(
-    {
-      edad: edadEfectiva(d, hoy),
-      ciudad: d.ciudad,
-      dispuestoTraslado: d.dispuesto_traslado,
-      licencia: d.licencia,
-      licenciaVerificada: false,
-      licenciaRunt: null,
-      licenciaRenovara: d.renovara_licencia,
-      simitEstado: null,
-      simitValor: null,
-      simitVerificado: false,
-      experienciaMeses: d.experiencia_meses,
-    },
-    reglas,
-    ahora
-  );
-  return r.global === "no_cumple" ? (NOMBRE_REQUISITO[r.incumplido ?? ""] ?? "la preselección") : null;
-}
 
 /**
  * El proceso más reciente con ese celular y si el teléfono es de un conductor
@@ -69,7 +40,7 @@ async function quienEsPorTelefono(telefono: string): Promise<{ proceso: ProcesoD
   const [procs, conds] = await Promise.all([
     db
       .from("procesos_contratacion")
-      .select("estado, nombre, celular, hoja_vida_recibida_at, preseleccion")
+      .select("estado, nombre, celular, hoja_vida_recibida_at, preseleccion, antecedentes_resultado, antecedentes_decision")
       .ilike("celular", patron)
       .order("created_at", { ascending: false })
       .limit(10),
@@ -86,6 +57,8 @@ async function quienEsPorTelefono(telefono: string): Promise<{ proceso: ProcesoD
           nombre: proceso.nombre as string | null,
           hoja_vida_recibida_at: proceso.hoja_vida_recibida_at as string | null,
           preseleccion: (proceso.preseleccion as ProcesoDelChat["preseleccion"]) ?? null,
+          antecedentes_resultado: (proceso.antecedentes_resultado as VeredictoAntecedentes | null) ?? null,
+          antecedentes_decision: (proceso.antecedentes_decision as string | null) ?? null,
         }
       : null,
     conductorActivo,
@@ -130,7 +103,7 @@ export async function retomarChat(
     db
       .from("wa_conversaciones")
       .select(
-        "estado, ultimo_entrante_at, prefiltro, reactivacion_paso, reactivacion_ultimo_at, wa_contactos(telefono, nombre), procesos_contratacion(estado, nombre, hoja_vida_recibida_at, preseleccion)"
+        "estado, ultimo_entrante_at, prefiltro, reactivacion_paso, reactivacion_ultimo_at, wa_contactos(telefono, nombre), procesos_contratacion(estado, nombre, hoja_vida_recibida_at, preseleccion, antecedentes_resultado, antecedentes_decision)"
       )
       .eq("id", conversacionId)
       .maybeSingle(),
@@ -169,7 +142,9 @@ export async function retomarChat(
       paso,
       pausadaPorLaIa: motivoPausa === "agente" || motivoPausa === "solicitud",
       conductorActivo: porTelefono.conductorActivo,
-      noCumple: requisitoIncumplido(proceso, prefiltro, reglas, ahora),
+      noCumple: requisitoIncumplido(proceso?.preseleccion, prefiltro, reglas, ahora),
+      soloFaltaHoja: soloFaltaHojaDeVida(prefiltro),
+      antecedentesPermiten: permiteSeguir(proceso?.antecedentes_resultado, proceso?.antecedentes_decision),
     },
     ahora
   );
@@ -194,7 +169,7 @@ export async function retomarChat(
   const usePlantilla = "Use «Plantilla» para escribirle; cuando conteste, la IA sigue.";
   if (!contacto?.telefono) return { aviso: "La IA queda activa, pero el contacto no tiene teléfono para escribirle." };
   const [mensajes, ajustes] = await Promise.all([leerMensajes(), leerAjustes()]);
-  const valores = { ...valoresFijos(ajustes), nombre: primerNombre(prefiltro?.nombre ?? proceso?.nombre ?? contacto.nombre) };
+  const valores = { ...valoresFijos(ajustes), nombre: nombreParaSaludar({ dicho: prefiltro?.nombre, proceso: proceso?.nombre, perfil: contacto.nombre }) };
   const elegido = accion.claves
     .map((clave) => ({ clave, mensaje: mensajes.find((m) => m.clave === clave) }))
     .find((x): x is { clave: ClaveReactivacion; mensaje: NonNullable<typeof x.mensaje> } => !!x.mensaje && !!prepararMensaje(x.mensaje, valores).parametros);

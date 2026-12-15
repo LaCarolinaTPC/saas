@@ -16,6 +16,8 @@ import { topeAlcanzado } from "@/lib/seleccion/consumos-servidor";
 import { getAgenteConfig } from "./agente/config";
 import { debeRetomarSolo, horasRetomarSolo, primeroSinRespuesta } from "./retomar";
 import { retomarChat } from "./retomar-servidor";
+import { enHorario } from "./seguimiento";
+import { leerConfigSeguimiento } from "./seguimiento-ejecutar";
 
 /** Cada uno puede llevar una respuesta de la IA (segundos): el resto sigue en la próxima vuelta. */
 const MAX_POR_VUELTA = 5;
@@ -45,6 +47,11 @@ export async function retomarChatsSinAtender(ahora: Date = new Date(), soloIds?:
   if (horas <= 0) return { ...r, omitido: "apagado (0 horas)" };
   if (!(await getAgenteConfig()).activo) return { ...r, omitido: "el agente está apagado" };
   if (await topeAlcanzado()) return { ...r, omitido: "tope mensual del gasto alcanzado" };
+  // 15-dic-2026: contestaba a las 3:15 y a las 4:30 de la mañana. Espera al horario de los mensajes automáticos.
+  if (!soloIds) {
+    const { config } = await leerConfigSeguimiento();
+    if (!enHorario(ahora, config.horaDesde, config.horaHasta)) return { ...r, omitido: "fuera del horario de los mensajes" };
+  }
 
   let consulta = db
     .from("wa_conversaciones")

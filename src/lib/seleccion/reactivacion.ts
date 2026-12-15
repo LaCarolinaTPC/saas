@@ -47,11 +47,20 @@ export interface ConversacionReactivacion {
   conPersona: boolean;
   /** Dijo que no sigue (otro trabajo, ya no le interesa): no se le reactiva (2-dic-2026). */
   desistio?: boolean;
+  /** Por sus datos no cumple un requisito: «solo nos falta tu hoja de vida» sería mentira (15-dic-2026). */
+  noCumple?: boolean;
+  /** En «Antecedentes»: no tiene nada por decidir (ni anotaciones por revisar ni un rechazo), solo falta lo suyo. */
+  antecedentesPermiten?: boolean;
 }
 
 export type AccionReactivacion = "reiniciar" | "aviso1" | "aviso2" | "llamar" | "incomunicado" | null;
 
 const HORA = 3_600_000;
+/**
+ * Entre «Llamar» y cerrar por «Incomunicado» pasan al menos dos días (15-dic-2026): a quien se le
+ * volvió a escribir después de semanas, el plazo desde su último mensaje ya estaba vencido.
+ */
+const HORAS_PARA_LLAMAR = 48;
 const ms = (iso: string | null) => (iso ? Date.parse(iso) : NaN);
 
 /** ¿El aspirante escribió después del último paso? Entonces la secuencia vuelve a cero. */
@@ -77,11 +86,13 @@ function demasiadoViejo(iso: string, ahora: Date, t: Pick<TiemposReactivacion, "
 /** Siguiente acción de la reactivación para esta conversación, o null si no toca nada. */
 export function accionReactivacion(c: ConversacionReactivacion, ahora: Date, t: TiemposReactivacion): AccionReactivacion {
   if (respondioDespues(c)) return "reiniciar";
-  if (c.cerrada || !c.esAspirante || !c.buscaTrabajo || c.desistio || c.hojaVidaRecibida) return null;
+  if (c.cerrada || !c.esAspirante || !c.buscaTrabajo || c.desistio || c.noCumple || c.hojaVidaRecibida) return null;
   // Una persona lleva el chat (30-nov-2026): ella decide si le escribe.
   if (c.conPersona) return null;
-  // Solo en preselección: más adelante el proceso lo lleva Gestión Humana.
-  if (c.procesoEstado && c.procesoEstado !== "pendiente") return null;
+  // Solo en preselección y, desde el 15-dic-2026, en «Antecedentes» cuando falta la hoja de vida y no hay
+  // nada por decidir (se quedaban quietos semanas sin que nadie se la pidiera). Más adelante lo lleva Gestión Humana.
+  const enAntecedentes = c.procesoEstado === "antecedentes" && c.antecedentesPermiten === true;
+  if (c.procesoEstado && c.procesoEstado !== "pendiente" && !enAntecedentes) return null;
 
   const transcurrido = (iso: string | null) => ahora.getTime() - ms(iso);
   const enHora = enHorario(ahora, t.horaDesde, t.horaHasta);
@@ -102,7 +113,7 @@ export function accionReactivacion(c: ConversacionReactivacion, ahora: Date, t: 
     case 3: {
       // Días sin respuesta contados desde su último mensaje (o desde el primer aviso si nunca escribió después).
       const desde = c.ultimoEntranteAt ?? c.ultimoMensajeAt;
-      return transcurrido(desde) >= t.incomunicadoDias * 24 * HORA ? "incomunicado" : null;
+      return transcurrido(desde) >= t.incomunicadoDias * 24 * HORA && transcurrido(c.ultimoPasoAt) >= HORAS_PARA_LLAMAR * HORA ? "incomunicado" : null;
     }
     default:
       return null;

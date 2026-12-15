@@ -310,3 +310,55 @@ test("recordatorio de la fase 2 la víspera (27-nov-2026)", () => {
   assert.equal(tocaRecordatorioExamenF2({ ...cita, estado: "cancelada" }, tarde, a), false);
   assert.equal(tocaRecordatorioExamenF2(cita, tarde, { ...a, recordatorioExamenF2Activo: false }), false);
 });
+
+test("desde cuándo citar a quien vive lejos (15-dic-2026)", async () => {
+  const { noCitarAntesDe, proximaCita: proxima } = await import("./agenda");
+  const hoy = "2026-12-15"; // martes
+  const lejos = (llegada: string | null, ciudad = "Villeta, Cundinamarca") => noCitarAntesDe({ viveFuera: true, ciudad, llegada }, hoy);
+  assert.equal(noCitarAntesDe({ viveFuera: false, ciudad: "Soledad", llegada: null }, hoy), null);
+  assert.equal(lejos(null), "2026-12-18");
+  assert.equal(lejos("inmediatamente"), "2026-12-18");
+  assert.equal(lejos("el 20 de diciembre"), "2026-12-20");
+  assert.equal(lejos("la próxima semana"), "2026-12-21");
+  assert.equal(lejos("en 15 días"), "2026-12-30");
+  assert.equal(lejos("después del 10 de enero"), "2027-01-10");
+  assert.equal(lejos("en enero"), "2027-01-01");
+  assert.equal(lejos("ya estoy allá"), null);
+  // Una fecha que ya pasó no sirve: el plazo por defecto.
+  assert.equal(lejos("el 1 de diciembre"), "2026-12-18");
+  // Vecinos de Barranquilla: como quien vive en la ciudad.
+  assert.equal(lejos(null, "Malambo"), null);
+  // La cita queda en el primer día con prueba desde esa fecha.
+  assert.equal(proxima(bogota("2026-12-15", "09:00"), A, [], true, "2026-12-20").fecha, "2026-12-21");
+  assert.equal(proxima(bogota("2026-12-15", "09:00"), A, [], true, null).fecha, "2026-12-16");
+});
+
+test("propuesta que no salió o no contestó (15-dic-2026)", async () => {
+  const { accionPropuesta } = await import("./agenda");
+  const ahora = bogota("2026-12-15", "10:00");
+  const hace = (h: number) => new Date(ahora.getTime() - h * 3_600_000).toISOString();
+  const base = { at: hace(24), envio: "enviado", otraFecha: false, enviadas: 1, intentos: 1, ultimoEntranteAt: hace(25) };
+  assert.equal(accionPropuesta(base, ahora), "segundo_aviso");
+  assert.equal(accionPropuesta({ ...base, enviadas: 2, intentos: 2 }, ahora), null);
+  assert.equal(accionPropuesta({ ...base, at: hace(5) }, ahora), null);
+  // Escribió después: lo atiende el asistente.
+  assert.equal(accionPropuesta({ ...base, ultimoEntranteAt: hace(2) }, ahora), null);
+  assert.equal(accionPropuesta({ ...base, otraFecha: true }, ahora), null);
+  assert.equal(accionPropuesta({ ...base, at: hace(2), envio: "fallido", enviadas: 0 }, ahora), "reintentar");
+  assert.equal(accionPropuesta({ ...base, at: hace(0.5), envio: "fallido", enviadas: 0 }, ahora), null);
+  assert.equal(accionPropuesta({ ...base, envio: "fallido", enviadas: 0, intentos: 3 }, ahora), null);
+  // Un borrador lo revisa una persona.
+  assert.equal(accionPropuesta({ ...base, envio: "borrador" }, ahora), null);
+});
+
+test("pide anular la cita: no viene ese día, y no se le dice «te esperamos hoy» (15-dic-2026)", async () => {
+  const { interpretarRespuestaCita: leer } = await import("./agenda");
+  assert.equal(leer("Por favor anular la cita no  pude salir del lugar por el transporte"), "pide_otra_fecha");
+  assert.equal(leer("Buenas noches, quiero cancelar mi cita de mañana porque se me enfermó el niño"), "pide_otra_fecha");
+  assert.equal(leer("cancelen la cita, ya no quiero seguir"), "no_interesa");
+  assert.equal(leer("por favor no me cancelen la cita"), null);
+  assert.equal(leer("¿Se puede cancelar la cita?"), null);
+  const hoy = { fecha: "2026-11-19", hora: "13:00" };
+  assert.equal(accionAgenda(cita({ ...hoy, estado: "programada" }), bogota("2026-11-19", "08:05"), A), "recordatorio");
+  assert.equal(accionAgenda(cita({ ...hoy, estado: "pide_otra_fecha" }), bogota("2026-11-19", "08:05"), A), null);
+});

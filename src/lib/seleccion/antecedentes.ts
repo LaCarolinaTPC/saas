@@ -170,8 +170,10 @@ export const PALABRAS_RNMC_SUGERIDAS: readonly string[] = PALABRAS_SUGERIDAS.rnm
  * Conductas del RNMC que se sugiere tolerar (27-nov-2026): las de la pandemia, que
  * la Policía registró como Art. 35 num. 2 (desacatar una orden de policía) y que
  * por eso traen «autoridades» o «impedir». Las siembra la migración 20261127232742.
+ * Los decretos son los del aislamiento obligatorio de 2020 (15-dic-2026: algunos relatos
+ * solo nombran el decreto; migración 20261215164134).
  */
-export const PALABRAS_RNMC_TOLERADAS_SUGERIDAS: readonly string[] = ["tapabocas", "tapaboca", "tapa bocas", "tapa boca", "mascarilla", "covid", "coronavirus", "cuarentena", "aislamiento preventivo", "aislamiento obligatorio", "toque de queda", "pico y cédula", "pico y cedula", "bioseguridad", "distanciamiento", "ley seca", "simulacro"];
+export const PALABRAS_RNMC_TOLERADAS_SUGERIDAS: readonly string[] = ["tapabocas", "tapaboca", "tapa bocas", "tapa boca", "mascarilla", "covid", "coronavirus", "cuarentena", "aislamiento preventivo", "aislamiento obligatorio", "toque de queda", "pico y cédula", "pico y cedula", "bioseguridad", "distanciamiento", "ley seca", "simulacro", "decreto 457", "decreto 531", "decreto 593", "decreto 636", "decreto 749", "decreto 990"];
 
 /**
  * Los campos de una medida del RNMC donde está la conducta (para las palabras). No el

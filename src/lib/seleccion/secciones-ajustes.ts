@@ -87,7 +87,7 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
       licencias: { etiqueta: "Categorías de licencia" },
       licencia_vigencia_minima_meses: {
         etiqueta: "Vigencia mínima de la licencia",
-        ayuda: "Meses que le deben quedar según el RUNT. 0 = basta con que no esté vencida.",
+        ayuda: "Meses que le deben quedar el día que se revisa en el RUNT; después no se vuelve a contar. 0 = basta con que no esté vencida.",
         sufijo: "meses",
       },
       simit_tope: { etiqueta: "Tope de multas en el SIMIT" },
@@ -371,6 +371,8 @@ export const EN_OTRA_PANTALLA = new Set([
   "contratar_exige_psicotecnica",
   // 10-dic-2026: las fuentes de Croma apagadas mientras fallan se manejan desde la barra de estado.
   "croma_fuentes_apagadas",
+  // Lista de una sola vez que consume el cron (recuperar-chats.ts).
+  "chats_por_retomar",
   // 25-nov-2026: las reglas de antecedentes tienen su pestaña (Selección › Antecedentes).
   ...SOLO_EN_ANTECEDENTES,
 ]);

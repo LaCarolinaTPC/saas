@@ -9,6 +9,8 @@
  *  - hora + tolerancia sin llegada: «No asistió» y el aviso como borrador (reversible);
  *  Lo mismo con las salidas de reconocimiento de ruta (21-nov-2026), con sus mensajes;
  *  - 7:30  recordatorio de escuela a quien siga en escuela (una vez por día);
+ *  - cita propuesta que no salió o no contestó: se le envía otra vez (15-dic-2026), y la que no se alcanzó
+ *    a proponer de noche sale al empezar el horario;
  *  - 18:00 (ajuste) recordatorio de la fase 2 de exámenes a los citados de mañana: va en ayunas (27-nov-2026).
  *
  * Nunca toca candidatos del chat de prueba. Si el profesor marcó que hoy no
@@ -21,10 +23,12 @@ import { enHorario, horaBogota } from "@/lib/comunicaciones/seguimiento";
 import { leerConfigSeguimiento } from "@/lib/comunicaciones/seguimiento-ejecutar";
 import { fechaBogota } from "@/lib/tesoreria/recobros";
 import { sumarDias } from "@/lib/tesoreria/calendario-pago";
-import { TIPOS_CON_SEGUIMIENTO, tocaRecordatorioExamenF2, accionAgenda, citasAfectadas, hhmm, horaDelDia, leerRespuestaCita, citaVigente, type Cita } from "./agenda";
+import { TIPOS_CON_SEGUIMIENTO, tocaRecordatorioExamenF2, accionAgenda, accionPropuesta, citasAfectadas, fechaEnTexto, horaEnTexto, hhmm, horaDelDia, leerRespuestaCita, citaVigente, type Cita } from "./agenda";
 import {
   CLAVE_RECORDATORIO,
   avisarProceso,
+  cancelarCita,
+  citarAutomaticamente,
   citasDeProceso,
   confirmarCita,
   conversacionDeProceso,
@@ -33,8 +37,11 @@ import {
   marcarNoAsistio,
   pedirOtraFecha,
   propuestaPendiente,
+  repetirPropuesta,
   responderPropuestaConCitacion,
 } from "./agenda-servidor";
+import { diceQueNoSigue } from "./a-quien-escribir";
+import { ultimosTextos } from "@/lib/comunicaciones/ultimos-textos";
 
 export interface ResultadoAgendaCron {
   recordatorios: number;
@@ -47,6 +54,10 @@ export interface ResultadoAgendaCron {
   porReprogramar: number;
   /** Citas propuestas que el aspirante no confirmó: el chat queda para llamarlo. */
   propuestasSinRespuesta?: number;
+  /** Propuestas enviadas de nuevo: no salieron la primera vez o no las contestó (15-dic-2026). */
+  propuestasRepetidas?: number;
+  /** Listos para citar a los que todavía no se les había propuesto fecha (quedaron listos de noche). */
+  propuestasNuevas?: number;
   omitida?: string;
 }
 
@@ -138,26 +149,48 @@ export async function ejecutarAgenda(ahora: Date = new Date(), opciones: { soloP
   r.propuestasSinRespuesta = 0;
   let consultaPropuestas = db
     .from("procesos_contratacion_eventos")
-    .select("proceso_id, procesos_contratacion!inner(id, nombre, celular, origen, estado)")
+    .select("proceso_id, detalle, created_at, procesos_contratacion!inner(id, nombre, celular, origen, estado)")
     .eq("tipo", "cita")
     .eq("detalle->>accion", "propuesta")
     .gte("created_at", new Date(ahora.getTime() - 15 * 86_400_000).toISOString())
-    .lte("created_at", new Date(ahora.getTime() - HORAS_PROPUESTA_SIN_RESPUESTA * 3_600_000).toISOString())
+    .lte("created_at", new Date(ahora.getTime() - 3_600_000).toISOString())
     .in("procesos_contratacion.estado", ["pendiente", "antecedentes"]);
   if (solo) consultaPropuestas = consultaPropuestas.in("proceso_id", solo.length ? solo : ["00000000-0000-0000-0000-000000000000"]);
   const { data: propuestas } = await consultaPropuestas;
   const vistos = new Set<string>();
-  for (const fila of (propuestas ?? []) as { proceso_id: string; procesos_contratacion: FilaCita["procesos_contratacion"] }[]) {
+  const intentos = new Map<string, { total: number; enviadas: number }>();
+  for (const f of (propuestas ?? []) as { proceso_id: string; detalle: { envio?: string | null } | null }[]) {
+    const n = intentos.get(f.proceso_id) ?? { total: 0, enviadas: 0 };
+    intentos.set(f.proceso_id, { total: n.total + 1, enviadas: n.enviadas + (f.detalle?.envio === "enviado" ? 1 : 0) });
+  }
+  for (const fila of (propuestas ?? []) as unknown as { proceso_id: string; procesos_contratacion: FilaCita["procesos_contratacion"] }[]) {
     const p = uno(fila.procesos_contratacion);
     if (!p || vistos.has(p.id) || (!solo && p.origen === "chat_prueba")) continue;
     vistos.add(p.id);
     const prop = await propuestaPendiente(p.id);
-    if (!prop || prop.avisada) continue;
+    if (!prop) continue;
     const conv = await conversacionDeProceso({ id: p.id, celular: p.celular, origen: p.origen, nombre: p.nombre });
+    // 15-dic-2026: la que no salió se reintenta y la que no contestó se le envía una vez más, en el horario permitido.
+    const n = intentos.get(p.id) ?? { total: 0, enviadas: 0 };
+    const accion = conv && enHora ? accionPropuesta({ ...prop, enviadas: n.enviadas, intentos: n.total, ultimoEntranteAt: conv.ultimoEntranteAt }, ahora) : null;
+    if (accion && conv && (await sePuedeInsistir(conv.id))) {
+      const rep = await repetirPropuesta(p.id, ahora).catch((e) => {
+        console.error("[agenda] repetir la propuesta:", e);
+        return null;
+      });
+      if (rep?.ok) {
+        r.propuestasRepetidas = (r.propuestasRepetidas ?? 0) + 1;
+        continue;
+      }
+    }
+    if (prop.avisada || ahora.getTime() - Date.parse(prop.at) < HORAS_PROPUESTA_SIN_RESPUESTA * 3_600_000) continue;
     if (conv) await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conv.id);
     await registrarEvento(p.id, { tipo: "cita", detalle: { accion: "propuesta_sin_respuesta", fecha: prop.fecha, hora: prop.hora } }, ACTOR_SISTEMA);
     r.propuestasSinRespuesta++;
   }
+
+  // Listos para citar sin propuesta (15-dic-2026): terminaron los antecedentes de noche y no era hora de escribirles.
+  if (enHora) r.propuestasNuevas = await proponerCitasPendientes(ahora, vistos, solo);
 
   // Fase 2 de exámenes: la víspera, desde la hora del ajuste (va en ayunas). Dentro del horario de WhatsApp.
   if (enHora && a.recordatorioExamenF2Activo && horaBogota(ahora) >= a.recordatorioExamenF2Hora) {
@@ -224,6 +257,65 @@ export async function ejecutarAgenda(ahora: Date = new Date(), opciones: { soloP
     }
   }
   return r;
+}
+
+/** ¿Se le puede volver a escribir? No si el chat lo lleva una persona, si está cerrado o si dijo que no sigue. */
+async function sePuedeInsistir(conversacionId: string): Promise<boolean> {
+  const { data } = await createAdminClient().from("wa_conversaciones").select("agente_pausado, estado, prefiltro").eq("id", conversacionId).maybeSingle();
+  if (!data || data.agente_pausado || data.estado === "cerrada") return false;
+  if ((data.prefiltro as { desiste?: boolean } | null)?.desiste) return false;
+  return !diceQueNoSigue((await ultimosTextos(conversacionId)).entrante);
+}
+
+/** Cuántas propuestas nuevas salen por vuelta (cada una son varias consultas a la base). */
+const MAX_PROPUESTAS_NUEVAS = 10;
+
+/**
+ * Propone la cita a quien quedó «Listo para citar» y todavía no tiene una
+ * propuesta: los que terminaron los antecedentes fuera del horario. Las mismas
+ * condiciones de la cita automática (citarAutomaticamente).
+ */
+async function proponerCitasPendientes(ahora: Date, conPropuesta: Set<string>, solo?: string[]): Promise<number> {
+  const db = createAdminClient();
+  let consulta = db
+    .from("procesos_contratacion_eventos")
+    .select("proceso_id, detalle, created_at, procesos_contratacion!inner(estado, origen)")
+    .eq("detalle->>listo_para_citar", "true")
+    .gte("created_at", new Date(ahora.getTime() - 7 * 86_400_000).toISOString())
+    .eq("procesos_contratacion.estado", "antecedentes")
+    .order("created_at", { ascending: false })
+    .limit(200);
+  consulta = solo ? consulta.in("proceso_id", solo.length ? solo : ["00000000-0000-0000-0000-000000000000"]) : consulta.eq("procesos_contratacion.origen", "whatsapp_agente");
+  const { data } = await consulta;
+  const revisados = new Set<string>();
+  let nuevas = 0;
+  for (const e of (data ?? []) as unknown as { proceso_id: string; detalle: { faltan?: unknown[] } | null }[]) {
+    if (nuevas >= MAX_PROPUESTAS_NUEVAS) break;
+    // Vale la marca más reciente. Si quedó listo con algo por revisar a mano, lo cita una persona.
+    if (revisados.has(e.proceso_id)) continue;
+    revisados.add(e.proceso_id);
+    if (conPropuesta.has(e.proceso_id) || e.detalle?.faltan?.length) continue;
+    if ((await citarAutomaticamente(e.proceso_id).catch(() => null))?.ok) nuevas++;
+  }
+  return nuevas;
+}
+
+/**
+ * Avisa a Gestión Humana que el aspirante no viene a una cita guardada
+ * (15-dic-2026: uno pidió anularla de madrugada, nadie se enteró y el profesor
+ * lo esperó). Una vez por cita.
+ */
+async function avisarQueNoViene(cita: Cita, procesoId: string, conversacionId: string, texto: string, cancelada: boolean): Promise<void> {
+  const { notificar, enlaceProceso } = await import("./notificaciones-servidor");
+  const { data: p } = await createAdminClient().from("procesos_contratacion").select("nombre, cedula").eq("id", procesoId).maybeSingle();
+  await notificar("chats", {
+    clave: `cita:${cita.id}:${cancelada ? "cancelada" : "otra_fecha"}`,
+    titulo: `${String(p?.nombre ?? "").trim() || "Un aspirante"} no viene a la cita del ${fechaEnTexto(cita.fecha)} a las ${horaEnTexto(cita.hora)}`,
+    detalle: `Escribió: «${texto.replace(/\s+/g, " ").trim().slice(0, 300)}». ${cancelada ? "La cita quedó cancelada; decida si se cierra el proceso." : "El asistente le ofrece otro día; si no lo acepta, muévale la cita en Citas y profesor."}`,
+    enlace: enlaceProceso(p?.cedula as string | null, procesoId),
+    procesoId,
+    conversacionId,
+  });
 }
 
 /** Lo que escribió y el último mensaje que le habíamos enviado antes (los que no salieron no cuentan). */
@@ -306,13 +398,21 @@ export async function procesarRespuestaCita(
   if (r === "confirma") {
     if (cita.estado !== "confirmada") await confirmarCita(cita.id, ACTOR_SISTEMA);
   } else if (r === "pide_otra_fecha") {
-    if (cita.estado !== "pide_otra_fecha") await pedirOtraFecha(cita.id, ACTOR_SISTEMA);
+    if (cita.estado !== "pide_otra_fecha") {
+      await pedirOtraFecha(cita.id, ACTOR_SISTEMA);
+      await avisarQueNoViene(cita, procesoId, conversacionId, m.texto, false);
+    }
     // El asistente le pregunta por qué, intenta que vaya y, si no, le ofrece el
     // siguiente día hábil. Solo si está pausado en este chat queda para una persona.
     // La del laboratorio (fase 2) la mueve siempre una persona.
     if (conv?.agente_pausado || cita.tipo === "examen_f2") await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conversacionId);
   } else if (r === "no_interesa") {
-    // El cierre por desistimiento lo decide una persona.
+    // La cita se libera y se avisa (15-dic-2026); el cierre por desistimiento lo decide una persona.
+    // La del laboratorio la tiene ya el laboratorio: esa la mueve una persona.
+    if (cita.tipo !== "examen_f2") {
+      await cancelarCita(cita.id, "El aspirante dijo que no sigue en el proceso.", ACTOR_SISTEMA);
+      await avisarQueNoViene(cita, procesoId, conversacionId, m.texto, true);
+    }
     await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conversacionId);
   }
   return { respuesta: r, atendida: false };

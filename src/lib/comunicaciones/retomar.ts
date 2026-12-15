@@ -36,6 +36,10 @@ export interface ChatParaRetomar {
   conductorActivo?: boolean;
   /** Por sus datos no cumple un requisito de la preselección (p. ej. la edad): el requisito; null si no se sabe. */
   noCumple?: string | null;
+  /** false si le falta algo más que la hoja de vida: el primer aviso («solo nos falta…») sería mentira (15-dic-2026). */
+  soloFaltaHoja?: boolean;
+  /** En «Antecedentes»: el resultado deja seguir (no hay nada por decidir). */
+  antecedentesPermiten?: boolean;
 }
 
 export type AccionRetomar =
@@ -82,7 +86,10 @@ export function decidirRetomar(c: ChatParaRetomar, ahora: Date): AccionRetomar {
   if (!esperaRespuesta && !c.ultimo.fallido && horas < HORAS_ENTRE_PLANTILLAS) {
     return nada("La IA queda activa. No le envía otro mensaje porque ya se le escribió en las últimas 24 horas: sigue en cuanto conteste.");
   }
-  if (c.proceso && c.proceso.estado !== "pendiente") {
+  // En «Antecedentes», sin nada por decidir y esperando solo la hoja de vida: se le pide (15-dic-2026),
+  // igual que en la reactivación automática. El mensaje dice justo eso.
+  const pideHoja = c.proceso?.estado === "antecedentes" && c.antecedentesPermiten === true && c.soloFaltaHoja === true && !c.hojaVidaRecibida;
+  if (c.proceso && c.proceso.estado !== "pendiente" && !pideHoja) {
     return nada(
       `La IA queda activa, pero no le escribe: la ventana de 24 h está cerrada y el mensaje de reactivación es para quien está en preselección (su proceso está en «${c.proceso.nombre}»). Use «Plantilla» para escribirle; cuando conteste, la IA sigue.`
     );
@@ -93,9 +100,11 @@ export function decidirRetomar(c: ChatParaRetomar, ahora: Date): AccionRetomar {
       `La IA queda activa, pero no le escribe: por sus datos no cumple el requisito de ${c.noCumple} y la ventana de 24 h está cerrada. Si quiere explicarle algo, use «Plantilla»; si escribe, la IA le responde.`
     );
   }
+  if (pideHoja) return { tipo: "plantilla", claves: ["reactivacion_1", "reactivacion_2"] };
   // El primer aviso dice «solo nos falta tu hoja de vida»: no sirve para quien ya la envió ni para
   // quien preguntó algo y quedó sin respuesta. El segundo invita a contar la duda.
   if (c.hojaVidaRecibida) return { tipo: "plantilla", claves: ["reactivacion_2"] };
+  if (c.soloFaltaHoja === false) return { tipo: "plantilla", claves: ["reactivacion_2"] };
   if (esperaRespuesta || c.paso >= 1) return { tipo: "plantilla", claves: ["reactivacion_2", "reactivacion_1"] };
   return { tipo: "plantilla", claves: ["reactivacion_1", "reactivacion_2"] };
 }

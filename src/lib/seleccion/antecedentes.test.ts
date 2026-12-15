@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  AJUSTE_DE_REGLA, PALABRAS_SUGERIDAS, REGLAS_POR_DEFECTO, REGLAS_TODO_A_REVISION, contienePalabra, evaluarAntecedentes, hallazgoDe, motivoIdentidadConfirmada, permiteSeguir, reglasDeAjustes,
+  AJUSTE_DE_REGLA, PALABRAS_RNMC_SUGERIDAS, PALABRAS_RNMC_TOLERADAS_SUGERIDAS, PALABRAS_SUGERIDAS, REGLAS_POR_DEFECTO, REGLAS_TODO_A_REVISION, accionDeHallazgo, contienePalabra, evaluarAntecedentes, hallazgoDe, motivoIdentidadConfirmada, permiteSeguir, reglasDeAjustes,
   type ReglasAntecedentes,
 } from "./antecedentes";
 
@@ -260,4 +260,14 @@ test("antecedentes: con la regla de cumplidos en «Pasa solo», la frase no mand
   assert.equal(reglasDeAjustes([{ clave: "ant_policia_cumplidos_accion", valor: "tolera" }]).policiaCumplidos, "tolera");
   assert.equal(reglasDeAjustes([]).policiaCumplidos, undefined);
   assert.equal(reglasDeAjustes([{ clave: "ant_policia_cumplidos_accion", valor: "otra" }]).policiaCumplidos, undefined);
+});
+
+test("RNMC: un relato que solo nombra el decreto de la cuarentena se tolera; otra medida de la lista, no", () => {
+  const medida = (numeral: string, relato: string) => ({ Estado: "Abierto", Numeral: numeral, "Relato Hechos": relato });
+  const desacato = medida("Num. 2 Incumplir, desacatar, desconocer e impedir la función o la orden de policía", "se encontraba en la esquina violando el decreto 531 del 13 de abril del 2020");
+  const reglas = { ...REGLAS_POR_DEFECTO, rnmcMaxToleradas: 2, rnmcExceso: "revision" as const, rnmcPalabras: [...PALABRAS_RNMC_SUGERIDAS], rnmcPalabrasToleradas: [...PALABRAS_RNMC_TOLERADAS_SUGERIDAS] };
+  const accion = (...m: object[]) => accionDeHallazgo("rnmc", { has_pending_measures: true, pending_measures: m }, reglas, HOY).accion;
+  assert.equal(accion(desacato, medida("Num. 11 Realizar necesidades fisiológicas en el espacio público", "orinando")), "tolera");
+  assert.equal(accion(desacato, medida("Num. 1 Reñir, incitar o incurrir en confrontaciones violentas", "riña")), "revision");
+  assert.equal(accion(medida("Num. 2 Incumplir, desacatar, desconocer e impedir la función o la orden de policía", "desacata una orden")), "revision");
 });
