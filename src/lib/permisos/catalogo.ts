@@ -253,7 +253,16 @@ export const MODULOS: ModuloDef[] = [
     rutas: ["/examenes-periodicos"],
     acciones: [VER, CREAR, EDITAR, { clave: "anular", etiqueta: "Anular", nivel: "editar" }, EXPORTAR],
   },
-  { clave: "configuracion", etiqueta: "Configuración", inicio: "/configuracion", rutas: ["/configuracion", "/integraciones"] },
+  {
+    clave: "configuracion",
+    etiqueta: "Configuración",
+    inicio: "/configuracion",
+    rutas: ["/configuracion", "/integraciones"],
+    funciones: [
+      // Solo existe con GESTIVO_ENTORNO=desarrollo; en producción la página no abre (2026-12-15).
+      { clave: "copia_desarrollo", vieja: "config_copia_desarrollo", etiqueta: "Copiar de producción a desarrollo (solo en la base de desarrollo)", rutas: ["/configuracion/copia-desarrollo"], inicio: "/configuracion/copia-desarrollo", soloSuper: true, acciones: [VER, EDITAR] },
+    ],
+  },
   // Solo datos: van al final para no quedar como primer módulo al redirigir.
   { clave: "contabilidad_mgx", etiqueta: "Contabilidad MGX (datos para agentes y API)", inicio: "/docs/mcp", rutas: [], soloDatos: true, acciones: [VER] },
   { clave: "nomina_mgx", etiqueta: "Nómina MGX (datos para agentes y API)", inicio: "/docs/mcp", rutas: [], soloDatos: true, acciones: [VER] },

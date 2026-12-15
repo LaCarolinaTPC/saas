@@ -6,6 +6,7 @@
  */
 
 import { NAV_TREE } from "@/lib/constants";
+import { enDesarrollo } from "@/lib/entorno-pruebas";
 import { destinoDeRuta, puede, rutaPermitida, type PermisosEfectivos } from "@/lib/permisos/motor";
 import { AJUSTES, EXCLUIR, EXTRAS } from "./ajustes";
 import generadas from "./pantallas.generated.json";
@@ -111,9 +112,15 @@ export function rutaVisible(ef: PermisosEfectivos, href: string, opciones: { sol
 
 const TODAS = construirPantallas(generadas);
 
+/** Pantallas que solo existen en la base de desarrollo. */
+const SOLO_DESARROLLO = new Set(
+  NAV_TREE.flatMap((e) => (e.kind === "group" ? e.items.filter((i) => i.soloDesarrollo).map((i) => i.href) : []))
+);
+
 /** Las pantallas que este usuario puede abrir, listas para buscar en el navegador. */
 export function pantallasVisibles(ef: PermisosEfectivos): PantallaBuscable[] {
-  const visibles = TODAS.filter((p) => rutaVisible(ef, p.href, p)).map((p) => ({
+  const desarrollo = enDesarrollo();
+  const visibles = TODAS.filter((p) => (desarrollo || !SOLO_DESARROLLO.has(p.href)) && rutaVisible(ef, p.href, p)).map((p) => ({
     href: p.href,
     titulo: p.titulo,
     grupo: p.grupo,

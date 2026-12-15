@@ -170,6 +170,11 @@
     "soloAdmin": true
   },
   {
+    "href": "/configuracion/copia-desarrollo",
+    "titulo": "Copiar de producción",
+    "soloAdmin": true
+  },
+  {
     "href": "/configuracion/pipeline",
     "titulo": "Pipeline",
     "soloAdmin": true

@@ -530,6 +530,7 @@
   :where(.dark) .bg-amber-700 { background-color: oklch(55.5% 0.163 48.998); }
   :where(.dark) .bg-slate-900 { background-color: oklch(20.8% 0.042 265.755); }
   :where(.dark) .bg-slate-800 { background-color: oklch(27.9% 0.041 260.031); }
+  :where(.dark) .bg-red-800 { background-color: oklch(44.4% 0.177 26.899); }
   :where(.dark) .bg-text-primary { background-color: oklch(38.0% 0.040 265.8); }
   :where(.dark) .text-primary { color: oklch(76.4% 0.180 277.0); }
   @media (hover: hover) { :where(.dark) .hover\:text-primary:hover { color: oklch(76.4% 0.180 277.0); } }

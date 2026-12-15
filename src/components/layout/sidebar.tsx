@@ -16,7 +16,7 @@ import {
   PanelLeftOpen,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { NAV_TREE, type NavEntry, type NavGroup, type NavLeaf } from "@/lib/constants";
+import { NAV_TREE, menuDelEntorno, type NavEntry, type NavGroup, type NavLeaf } from "@/lib/constants";
 import { menuVisible } from "@/lib/permisos/motor";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -97,8 +97,8 @@ export function Sidebar({
   // Menú filtrado con el mismo motor que el proxy y el servidor: una opción se
   // ve si su ruta se puede abrir, y un grupo sin opciones desaparece.
   const navTree = useMemo<NavEntry[]>(
-    () => menuVisible({ super: isAdmin, permisos: new Set(permisos) }, NAV_TREE),
-    [permisos, isAdmin]
+    () => menuVisible({ super: isAdmin, permisos: new Set(permisos) }, menuDelEntorno(NAV_TREE, entorno?.tipo === "desarrollo")),
+    [permisos, isAdmin, entorno?.tipo]
   );
 
   // Solo se resalta la coincidencia más específica de todo el árbol: un href

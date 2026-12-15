@@ -20,6 +20,8 @@ export type NavLeaf = {
    * seguidas. Sin sección = parte principal del grupo.
    */
   seccion?: string;
+  /** Solo existe en la base de desarrollo (GESTIVO_ENTORNO=desarrollo): fuera de ella no sale en el menú ni en el buscador. */
+  soloDesarrollo?: boolean;
 };
 export type NavLink = { kind: "link"; label: string; href: string; icon: LucideIcon };
 export type NavGroup = {
@@ -179,9 +181,16 @@ export const NAV_TREE: NavEntry[] = [
       { label: "Usuarios", href: "/configuracion/usuarios", icon: UsersRound },
       { label: "API", href: "/configuracion/api", icon: KeyRound },
       { label: "Integraciones", href: "/integraciones", icon: Webhook },
+      { label: "Copiar de producción", href: "/configuracion/copia-desarrollo", icon: DatabaseZap, soloDesarrollo: true },
     ],
   },
 ];
+
+/** El menú sin lo que solo existe en desarrollo, salvo que se esté en desarrollo. */
+export function menuDelEntorno(arbol: NavEntry[], desarrollo: boolean): NavEntry[] {
+  if (desarrollo) return arbol;
+  return arbol.map((e) => (e.kind === "group" ? { ...e, items: e.items.filter((i) => !i.soloDesarrollo) } : e));
+}
 
 export const VACANCY_STATUSES = [
   { value: "activa", label: "Activa", bg: "#ECFDF5", color: "#10B981" },

@@ -69,8 +69,19 @@ test("permisos: sin permisos no se ve nada, salvo las opciones personales", () =
   assert.deepEqual(fuentesPermitidas(nadie), []);
 });
 
-test("permisos: el super ve todas las pantallas y fuentes", () => {
-  assert.equal(pantallasVisibles(superUsuario).length, construirPantallas(generadas).length + 1);
+test("permisos: el super ve todas las pantallas y fuentes, y las de desarrollo solo en desarrollo", () => {
+  const antes = process.env.GESTIVO_ENTORNO;
+  const copia = () => pantallasVisibles(superUsuario).some((p) => p.href === "/configuracion/copia-desarrollo");
+  try {
+    process.env.GESTIVO_ENTORNO = "desarrollo";
+    assert.equal(pantallasVisibles(superUsuario).length, construirPantallas(generadas).length + 1);
+    assert.equal(copia(), true);
+    process.env.GESTIVO_ENTORNO = "produccion";
+    assert.equal(copia(), false);
+  } finally {
+    if (antes === undefined) delete process.env.GESTIVO_ENTORNO;
+    else process.env.GESTIVO_ENTORNO = antes;
+  }
   assert.equal(fuentesPermitidas(superUsuario).length, FUENTES.length);
 });
 

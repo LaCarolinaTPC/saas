@@ -163,6 +163,7 @@ export const MODULE_SUBS = {
   // sensibles: separan quién registra de quién aprueba (spec RQ-07) y nadie
   // las tiene hasta que se listan en el rol o se conceden al usuario.
   candidatos: ["padrino_consulta", "padrino_registro", "padrino_aprobacion", "padrino_pago", "padrino_politica", "seleccion_config"],
+  configuracion: ["config_copia_desarrollo"],
 } as const;
 
 export type SubmoduleKey<M extends keyof typeof MODULE_SUBS> =
@@ -207,6 +208,7 @@ export const SUBMODULE_LABELS: Record<string, string> = {
   padrino_pago: "Plan Padrino · pago (exportar hitos aprobados para nómina y marcarlos pagados; requiere también la consulta)",
   padrino_politica: "Plan Padrino · política (editar el borrador, publicar versiones y cargar el histórico de pagos; requiere también la consulta)",
   seleccion_config: "Selección · mensajes, tiempos y reglas de preselección",
+  config_copia_desarrollo: "Copiar de producción a desarrollo (solo en la base de desarrollo)",
 };
 
 /**
@@ -262,6 +264,8 @@ export const SUBS_SOLO_ADMIN = new Set<string>([
   // Umbrales de semáforo y reapertura de períodos cerrados de Financiera:
   // cambian lo que se reporta a Subgerencia (plan, sección 7 y 6.4).
   "fin_parametros",
+  // Vacía y vuelve a cargar tablas de la base de desarrollo (2026-12-15).
+  "config_copia_desarrollo",
 ]);
 
 /** Módulo al que pertenece cada sub-función, derivado de MODULE_SUBS. */
@@ -312,10 +316,12 @@ export const SUB_HOME: Record<string, string> = {
   padrino_pago: "/candidatos/plan-padrino/hitos",
   padrino_politica: "/candidatos/plan-padrino",
   seleccion_config: "/candidatos/seleccion",
+  config_copia_desarrollo: "/configuracion/copia-desarrollo",
 };
 
 /** Mapea una ruta del menú a su sub-función dentro del módulo (o null). */
 export function hrefToSubmodule(href: string): string | null {
+  if (href.startsWith("/configuracion/copia-desarrollo")) return "config_copia_desarrollo";
   if (href.startsWith("/candidatos/seleccion")) return "seleccion_config";
   // Registrar y aprobar se controlan en las acciones; entrar exige la consulta.
   if (href.startsWith("/candidatos/plan-padrino")) return "padrino_consulta";
