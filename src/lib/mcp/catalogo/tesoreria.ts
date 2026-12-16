@@ -57,7 +57,11 @@ export const RECURSOS_TESORERIA: DocRecurso[] = [
       ruta: { descripcion: "Ruta del viaje (reprogramada si la hubo)." },
       tipo: {
         descripcion: "Qué revisión define el recobro.",
-        valores: { camara: "La revisa Mantenimiento con el video.", cartulina: "La define la auxiliar de Tesorería en la Revisión cartulina («Recobro por cartulina»)." },
+        valores: {
+          camara: "La revisa Mantenimiento con el video.",
+          cartulina: "La define la auxiliar de Tesorería en la Revisión cartulina («Recobro por cartulina»).",
+          caja: "Timbradas que la cartulina física registra y la caja descontó al liquidar el viaje («Timbradas no cobradas en caja», desde el 2026-12-16). La auxiliar las cuenta, con tope en el descuento del viaje en GEMA; se cobran al conductor. Puede convivir con la solicitud de cámara del mismo viaje.",
+        },
       },
       origen: {
         descripcion: "Cómo nació la solicitud; de aquí sale el inicio del reloj de la revisión.",

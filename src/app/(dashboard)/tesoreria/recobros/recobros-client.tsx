@@ -6,7 +6,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { BotonesExportar } from "@/components/ui/botones-exportar";
 import { ActualizarGemaRecobros } from "@/components/tesoreria/actualizar-gema-recobros";
 import {
-  ESTADO_LABEL, ESTADOS_CAJERO, ESTADOS_FLUJO, INICIO_CONTROL_CAJA, ORIGEN_LABEL, ordenUrgencia, ranking, resumen, RESULTADO_REVISION_LABEL,
+  ESTADO_LABEL, ESTADOS_CAJERO, ESTADOS_FLUJO, INICIO_CONTROL_CAJA, ORIGEN_LABEL, ordenUrgencia, ranking, resumen, RESULTADO_REVISION_LABEL, sinCamara, TIPO_SOLICITUD_LABEL,
   type EstadoRecobro, type OrigenSolicitud, type PuestoRanking, type ResultadoCatalogo, type RolRecobros, type Semaforo,
 } from "@/lib/tesoreria/recobros";
 import { AccionesRecobro } from "./acciones-recobro";
@@ -42,7 +42,7 @@ const CHIP: Record<EstadoRecobro, string> = {
   liquidado: "bg-slate-100 text-slate-500",
   anulada: "bg-slate-100 text-slate-400",
 };
-const TIPO_LABEL = { camara: "Cámara", cartulina: "Cartulina" } as const;
+const TIPO_LABEL = TIPO_SOLICITUD_LABEL;
 
 /** Contraste de «No vino a trabajar» con el despacho de GEMA de ese día. */
 function textoViajesGema(n: number | undefined, esHoy: boolean): string | null {
@@ -73,7 +73,7 @@ function valorOrden(f: FilaBandeja, campo: OrdenCampo): string | number | null {
     case "buseta": return f.vehiculoCodigo;
     case "conductor": return f.conductorNombre;
     case "registradora": return f.registradora;
-    case "camara": return f.tipo === "cartulina" ? null : f.conteo;
+    case "camara": return sinCamara(f.tipo) ? null : f.conteo;
     case "diferencia": return f.diferencia;
     case "valor": return f.valorRecobro || null;
     case "estado": return POS_ESTADO.get(f.estado.estado) ?? 99;
@@ -231,6 +231,7 @@ export function RecobrosClient({
             <option value="todos">Cámara y cartulina</option>
             <option value="camara">Revisión de cámara</option>
             <option value="cartulina">Revisión de cartulina</option>
+            <option value="caja">No cobrado en caja</option>
           </select>
           <select value={origen} onChange={(e) => setOrigen(e.target.value as OrigenSolicitud | "todos")} aria-label="Origen del dato"
             className="rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5">
@@ -407,7 +408,7 @@ export function RecobrosClient({
                   <td className="max-w-[220px] truncate px-2 py-2" title={f.conductorNombre ?? ""}>{f.conductorNombre ?? "—"}</td>
                   <td className="px-2 py-2 text-right tabular-nums">{f.registradora ?? "—"}</td>
                   <td className="px-2 py-2 text-right tabular-nums">
-                    {f.tipo === "cartulina" ? "—" : f.conteo ?? <span className="text-xs text-gray-400">sin conteo</span>}
+                    {sinCamara(f.tipo) ? "—" : f.conteo ?? <span className="text-xs text-gray-400">sin conteo</span>}
                   </td>
                   <td className={`px-2 py-2 text-right tabular-nums ${(f.diferencia ?? 0) > 0 ? "font-semibold text-red-700" : ""}`}>{f.diferencia ?? "—"}</td>
                   <td className="px-2 py-2 text-right tabular-nums">{f.valorRecobro ? pesos(f.valorRecobro) : "—"}</td>
@@ -551,7 +552,7 @@ function lineaDeTiempo(f: FilaBandeja, eventos: EventoSolicitud[], nombreResulta
       : f.diferencia != null ? `Diferencia sin justificar ${f.diferencia}` : null;
     items.push({
       orden: s.resueltoAt, cuando: cuando(s.resueltoAt),
-      titulo: `Revisión: ${f.tipo === "cartulina" ? "Recobro por cartulina" : RESULTADO_REVISION_LABEL[f.resultado]}`,
+      titulo: `Revisión: ${f.tipo === "cartulina" ? "Recobro por cartulina" : f.tipo === "caja" ? "Timbradas no cobradas en caja" : RESULTADO_REVISION_LABEL[f.resultado]}`,
       quien: s.resueltoPor, detalle: [cifras, f.valorRecobro ? pesos(f.valorRecobro) : null, s.notaRevision].filter(Boolean).join(" · ") || null,
     });
   }
@@ -640,7 +641,7 @@ function Detalle({ f, todas, nombreResultado, onElegir, acciones, catalogo, reti
           <Dato t="Control de Caja" v={f.enControl ? "Sí" : f.gemaAbono != null ? "Abono GEMA" : "No"} />
           <Dato t="Placa" v={f.placa ?? "—"} />
           <Dato t="Registradora" v={f.registradora ?? "—"} />
-          <Dato t="Cámara" v={f.tipo === "cartulina" ? "—" : f.conteo ?? "sin conteo"} />
+          <Dato t="Cámara" v={sinCamara(f.tipo) ? "—" : f.conteo ?? "sin conteo"} />
           <Dato t="Diferencia" v={f.diferencia ?? "—"} rojo={(f.diferencia ?? 0) > 0} />
           <Dato t="Valor" v={f.valorRecobro ? pesos(f.valorRecobro) : "—"} />
           <Dato t="Recibido" v={pesos(f.recibido)} />

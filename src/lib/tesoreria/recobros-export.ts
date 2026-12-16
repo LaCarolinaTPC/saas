@@ -8,7 +8,7 @@
 // es el que Tesorería pidió exportar por conductor o por periodo.
 
 import type ExcelJS from "exceljs";
-import { ESTADO_LABEL, ORIGEN_LABEL, type Semaforo } from "./recobros";
+import { ESTADO_LABEL, ORIGEN_LABEL, TIPO_SOLICITUD_LABEL, type Semaforo } from "./recobros";
 import type { FilaBandeja } from "./recobros-vista";
 
 const argb = (hex: string) => `FF${hex.replace("#", "")}`;
@@ -22,7 +22,7 @@ const SEMAFORO: Record<Semaforo, { fondo: string; texto: string; label: string }
   gris: { fondo: argb("#F1F5F9"), texto: argb("#334155"), label: "Cerrado" },
 };
 const relleno = (color: string): ExcelJS.Fill => ({ type: "pattern", pattern: "solid", fgColor: { argb: color } });
-const TIPO = { camara: "Cámara", cartulina: "Cartulina" } as const;
+const TIPO = TIPO_SOLICITUD_LABEL;
 
 export async function exportarRecobrosExcel({
   filas, titulo, contexto, nombreArchivo, nombreResultado,

@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sumarDias } from "./calendario-pago";
+import { CLAVE_NOVEDAD_NO_COBRADO_CAJA } from "./recobros";
 import {
   EVENTO_ENTRADA, EVENTO_SALIDA, avisosPuntosVirtuales, procesarDia, RESULTADOS_REVISION,
   type EstadoTimbrada, type EventoGeocerca, type ResultadoDia,
@@ -280,6 +281,8 @@ export interface NovedadRevision {
   esSistema: boolean;
   /** Abre un recobro por cartulina (migración 20261029202014). */
   generaRecobro: boolean;
+  /** Abre un recobro por timbradas no cobradas en caja (migración 20261216200809). */
+  recobroCaja: boolean;
 }
 
 export const NOVEDAD_SELECT = "clave, nombre, activo, orden, envia_a_camaras, es_sistema";
@@ -293,6 +296,7 @@ export function mapNovedad(r: Record<string, unknown>): NovedadRevision {
     enviaACamaras: r.envia_a_camaras === true,
     esSistema: r.es_sistema === true,
     generaRecobro: r.genera_recobro === true,
+    recobroCaja: String(r.clave) === CLAVE_NOVEDAD_NO_COBRADO_CAJA,
   };
 }
 
@@ -314,7 +318,7 @@ export async function getNovedadesRevision(
     return { disponible: true, novedades: (data ?? []).map((x) => mapNovedad(x as Record<string, unknown>)) };
   } catch {
     const fija = (RESULTADOS_REVISION as readonly string[]).map((nombre, i) => ({
-      clave: `fija_${i}`, nombre, activo: true, orden: (i + 1) * 10, enviaACamaras: false, esSistema: true, generaRecobro: false,
+      clave: `fija_${i}`, nombre, activo: true, orden: (i + 1) * 10, enviaACamaras: false, esSistema: true, generaRecobro: false, recobroCaja: false,
     }));
     return { disponible: false, novedades: fija };
   }
@@ -335,8 +339,8 @@ export interface SolicitudCamaras {
   notaCamaras: string | null;
   resueltoPorEmail: string | null;
   resueltoAt: string | null;
-  /** cámara (revisión del video) o cartulina (recobro que define la auxiliar). */
-  tipo: "camara" | "cartulina";
+  /** cámara (revisión del video), cartulina (recobro que define la auxiliar) o caja (timbradas no cobradas en caja). */
+  tipo: "camara" | "cartulina" | "caja";
   diferencia: number | null;
   valorRecobro: number | null;
   anuladaAt: string | null;
@@ -359,7 +363,7 @@ export function mapSolicitud(r: Record<string, unknown>): SolicitudCamaras {
     notaCamaras: txt(r.nota_camaras),
     resueltoPorEmail: txt(r.resuelto_por_email),
     resueltoAt: txt(r.resuelto_at),
-    tipo: r.tipo === "cartulina" ? "cartulina" : "camara",
+    tipo: r.tipo === "cartulina" || r.tipo === "caja" ? r.tipo : "camara",
     diferencia: r.diferencia == null ? null : Number(r.diferencia),
     valorRecobro: r.valor_recobro == null ? null : Number(r.valor_recobro),
     anuladaAt: txt(r.anulada_at),

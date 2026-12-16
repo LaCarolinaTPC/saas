@@ -11,7 +11,9 @@ import { avanceDia, fotoDesdeResultado, type CierreDia } from "@/lib/tesoreria/r
 import { ESTADOS, type EstadoTimbrada } from "@/lib/tesoreria/revision-timbradas-reglas";
 import { claveDesdeNombre } from "@/lib/ausentismo/constants";
 import { refrescarRecobrosDelDia, type RefrescoRecobros } from "@/lib/gema/recobros-al-dia";
-import { decidirMarcaCartulina, validarRecobroCartulina, valorDeDiferencia } from "@/lib/tesoreria/recobros";
+import {
+  decidirMarcaCartulina, decidirRecobroCaja, validarRecobroCaja, validarRecobroCartulina, valorDeDiferencia, type SolicitudDelViaje,
+} from "@/lib/tesoreria/recobros";
 import { getDatosViajes } from "@/lib/tesoreria/recobros-solicitudes";
 import { getTarifas } from "@/lib/tesoreria/recobros-data";
 
@@ -29,6 +31,29 @@ async function assertRevisor() {
   return perms;
 }
 
+/** Los dos hilos que puede tener un viaje: revisión (cámara o cartulina) y caja. */
+async function solicitudesDelViaje(
+  db: ReturnType<typeof createAdminClient>, fecha: string, numero: number,
+): Promise<{ revision: SolicitudDelViaje | null; caja: SolicitudDelViaje | null }> {
+  const { data, error } = await db
+    .from("tesoreria_camaras_solicitudes")
+    .select("tipo, anulada_at")
+    .eq("fecha_viaje", fecha)
+    .eq("numero", numero);
+  if (error) throw new Error(error.message);
+  let revision: SolicitudDelViaje | null = null;
+  let caja: SolicitudDelViaje | null = null;
+  for (const r of data ?? []) {
+    const s: SolicitudDelViaje = {
+      tipo: r.tipo === "caja" ? "caja" : r.tipo === "cartulina" ? "cartulina" : "camara",
+      anuladaAt: (r.anulada_at as string | null) ?? null,
+    };
+    if (s.tipo === "caja") caja = s;
+    else revision = s;
+  }
+  return { revision, caja };
+}
+
 export interface MarcaInput {
   fecha: string;
   numero: number;
@@ -40,6 +65,8 @@ export interface MarcaInput {
   estadoCalculado: EstadoTimbrada;
   /** Diferencia sin justificar, si la novedad abre un recobro por cartulina. */
   diferenciaRecobro?: number | null;
+  /** Timbradas no cobradas en caja, si la novedad abre ese recobro. */
+  timbradasNoCobradas?: number | null;
   /** Snapshot para abrir la solicitud a cámaras si la novedad lo pide. */
   vehiculoCodigo?: string | null;
   conductorCedula?: string | null;
@@ -52,12 +79,17 @@ export interface MarcaInput {
  * reemplaza la marca anterior. Dos novedades hacen algo más:
  *  - «Enviar a revisión de cámaras» abre una solicitud a Cámaras;
  *  - «Recobro por cartulina» abre el recobro ya resuelto con la diferencia sin
- *    justificar que digita la auxiliar, para que caja lo gestione.
+ *    justificar que digita la auxiliar, para que caja lo gestione;
+ *  - «Timbradas no cobradas en caja» abre el recobro (tipo caja) con las
+ *    timbradas que la cartulina física registra y la caja descontó, con tope
+ *    en el descuento real del viaje en GEMA.
  * Un recobro ya creado no se deshace cambiando la marca: es una corrección.
  */
 export async function marcarViajeRevisado(
   input: MarcaInput,
-): Promise<{ success: boolean; error?: string; marca?: MarcaRevision; recobro?: { diferencia: number; valor: number } }> {
+): Promise<{
+  success: boolean; error?: string; marca?: MarcaRevision; recobro?: { diferencia: number; valor: number; tipo: "cartulina" | "caja" };
+}> {
   try {
     const perms = await assertRevisor();
     if (!FECHA_RE.test(input.fecha)) throw new Error("Fecha no válida.");
@@ -77,24 +109,27 @@ export async function marcarViajeRevisado(
     if (resultado === "Otro (ver nota)" && !nota) throw new Error("Con «Otro» escribe la nota.");
 
     const db = createAdminClient();
-    // ¿El viaje ya tiene solicitud (de cámara o recobro por cartulina)?
-    const { data: previa, error: errPrevia } = await db
-      .from("tesoreria_camaras_solicitudes")
-      .select("id, tipo, anulada_at")
-      .eq("fecha_viaje", input.fecha)
-      .eq("numero", numero)
-      .maybeSingle();
-    if (errPrevia) throw new Error(errPrevia.message);
-    const decision = decidirMarcaCartulina(
-      !!novedad?.generaRecobro,
-      previa ? { tipo: previa.tipo === "cartulina" ? "cartulina" : "camara", anuladaAt: previa.anulada_at } : null,
-    );
+    // ¿El viaje ya tiene solicitud? Un hilo de revisión (cámara o recobro por
+    // cartulina) y otro de timbradas no cobradas en caja.
+    const { revision: previa, caja: previaCaja } = await solicitudesDelViaje(db, input.fecha, numero);
+    const decision = decidirMarcaCartulina(!!novedad?.generaRecobro, previa);
     if ("error" in decision) throw new Error(decision.error);
-    let recobro: { diferencia: number; nota: string } | null = null;
+    const decisionCaja = decidirRecobroCaja(!!novedad?.recobroCaja, previaCaja, previa);
+    if ("error" in decisionCaja) throw new Error(decisionCaja.error);
+    let recobro: { tipo: "cartulina" | "caja"; diferencia: number; nota: string } | null = null;
     if (decision.accion === "crear") {
       const v = validarRecobroCartulina({ diferencia: input.diferenciaRecobro, nota });
       if (!v.ok) throw new Error(v.error);
-      recobro = { diferencia: v.diferencia, nota: v.nota };
+      recobro = { tipo: "cartulina", diferencia: v.diferencia, nota: v.nota };
+    }
+    if (decisionCaja.accion === "crear") {
+      // Tope: el descuento que la caja hizo al liquidar el viaje en GEMA.
+      const { data: vr, error: errVr } = await db.from("viajes_recaudados").select("descuento").eq("numero", numero).maybeSingle();
+      if (errVr) throw new Error(errVr.message);
+      const tope = vr?.descuento == null ? null : Number(vr.descuento);
+      const v = validarRecobroCaja({ timbradas: input.timbradasNoCobradas, nota, tope });
+      if (!v.ok) throw new Error(v.error);
+      recobro = { tipo: "caja", diferencia: v.timbradas, nota: v.nota };
     }
 
     const { data, error } = await db
@@ -118,9 +153,10 @@ export async function marcarViajeRevisado(
       .single();
     if (error) throw new Error(error.message);
 
-    // Recobro por cartulina: queda creado y resuelto en un paso, con la
-    // diferencia de la auxiliar y el pasaje del viaje en GEMA.
-    let creado: { diferencia: number; valor: number } | null = null;
+    // Recobro por cartulina o por timbradas no cobradas en caja: queda creado
+    // y resuelto en un paso, con las timbradas de la auxiliar y el pasaje del
+    // viaje en GEMA. Pasa directo a Caja y se cobra al conductor.
+    let creado: { diferencia: number; valor: number; tipo: "cartulina" | "caja" } | null = null;
     if (recobro) {
       const [viajes, tarifas] = await Promise.all([getDatosViajes([numero], db), getTarifas()]);
       const datos = viajes.get(numero);
@@ -137,9 +173,9 @@ export async function marcarViajeRevisado(
           conductor_cedula: datos?.conductorCedula ?? input.conductorCedula ?? null,
           conductor_nombre: datos?.conductorNombre ?? input.conductorNombre ?? null,
           ruta: input.ruta ?? null,
-          tipo: "cartulina",
+          tipo: recobro.tipo,
           origen: "cartulina",
-          motivo_solicitud: "Diferencia de timbradas sin justificar",
+          motivo_solicitud: recobro.tipo === "caja" ? "Timbradas no cobradas en caja" : "Diferencia de timbradas sin justificar",
           nota_solicitud: recobro.nota,
           solicitado_por_email: perms.userEmail,
           solicitado_at: ahora,
@@ -162,10 +198,10 @@ export async function marcarViajeRevisado(
       }
       const snap = { diferencia: recobro.diferencia, pasaje: val.pasaje, valor_recobro: val.valor, timbradas_registradora: datos?.timbradas ?? null };
       await db.from("tesoreria_camaras_solicitudes_eventos").insert([
-        { solicitud_id: sol.id, accion: "solicitud_creada", antes: null, despues: { origen: "cartulina", tipo: "cartulina" }, usuario_email: perms.userEmail },
+        { solicitud_id: sol.id, accion: "solicitud_creada", antes: null, despues: { origen: "cartulina", tipo: recobro.tipo }, usuario_email: perms.userEmail },
         { solicitud_id: sol.id, accion: "revision_resuelta", antes: null, despues: { resultado: "recobro", ...snap }, usuario_email: perms.userEmail },
       ]);
-      creado = { diferencia: recobro.diferencia, valor: val.valor };
+      creado = { diferencia: recobro.diferencia, valor: val.valor, tipo: recobro.tipo };
     }
 
     // Novedad especial: abre una solicitud a la revisión de cámaras con el viaje
@@ -191,7 +227,7 @@ export async function marcarViajeRevisado(
             nota_solicitud: nota,
             solicitado_por_email: perms.userEmail,
           },
-          { onConflict: "fecha_viaje,numero", ignoreDuplicates: true },
+          { onConflict: "fecha_viaje,numero,ranura", ignoreDuplicates: true },
         )
         .select("id");
       if (errSol) throw new Error(`No se pudo enviar a cámaras: ${errSol.message}`);
@@ -210,10 +246,11 @@ export async function marcarViajeRevisado(
       rol: perms.rol,
       valor: creado?.valor ?? null,
       valorNuevo: `${resultado ?? "Revisado"}${nota ? ` · ${nota}` : ""}${envioCamaras ? " · enviado a cámaras" : ""}`
-        + (creado ? ` · recobro de ${creado.diferencia} timbradas` : ""),
+        + (creado ? ` · recobro ${creado.tipo === "caja" ? "por no cobrado en caja" : "por cartulina"} de ${creado.diferencia} timbradas` : ""),
       detalle: {
         fecha: input.fecha, numero, placa: input.placa, viaje: input.viaje, estado: input.estadoCalculado,
-        enviado_camaras: envioCamaras, recobro_cartulina: creado,
+        enviado_camaras: envioCamaras,
+        ...(creado?.tipo === "caja" ? { recobro_no_cobrado_caja: creado } : { recobro_cartulina: creado }),
       },
     });
 
@@ -352,15 +389,12 @@ export async function quitarRevisionViaje(fecha: string, numero: number): Promis
     const perms = await assertRevisor();
     if (!FECHA_RE.test(fecha)) throw new Error("Fecha no válida.");
     const db = createAdminClient();
-    const { data: sol, error: errSol } = await db
-      .from("tesoreria_camaras_solicitudes")
-      .select("tipo, anulada_at")
-      .eq("fecha_viaje", fecha)
-      .eq("numero", numero)
-      .maybeSingle();
-    if (errSol) throw new Error(errSol.message);
-    if (sol?.tipo === "cartulina" && !sol.anulada_at) {
+    const { revision: sol, caja } = await solicitudesDelViaje(db, fecha, numero);
+    if (sol?.tipo === "cartulina" && !sol.anuladaAt) {
       throw new Error("Este viaje ya generó un recobro por cartulina. Para cambiarlo, pida una corrección; la revisión no se quita.");
+    }
+    if (caja && !caja.anuladaAt) {
+      throw new Error("Este viaje ya generó un recobro por timbradas no cobradas en caja. Para cambiarlo, pida una corrección; la revisión no se quita.");
     }
     const { data, error } = await db
       .from("tesoreria_revision_timbradas")

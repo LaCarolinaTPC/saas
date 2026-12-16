@@ -202,7 +202,7 @@ export async function sincronizarSolicitudesDesdeAbonos(desde: string, hasta: st
     const sel = "id, numero, origen, abono_id, abono_fecha, estado, tomado_at, anulada_at, alertas, resultado, subgerencia_decision, cobro_estado, valor_recobro";
     const [porViaje, porFecha] = await Promise.all([
       numeros.length
-        ? db.from("tesoreria_camaras_solicitudes").select(sel).in("numero", numeros)
+        ? db.from("tesoreria_camaras_solicitudes").select(sel).in("numero", numeros).neq("tipo", "caja")
         : Promise.resolve({ data: [], error: null }),
       db.from("tesoreria_camaras_solicitudes").select(sel).eq("origen", "abono_gema").gte("abono_fecha", ini).lte("abono_fecha", hasta),
     ]);
@@ -258,7 +258,7 @@ export async function sincronizarSolicitudesDesdeAbonos(desde: string, hasta: st
       if (nuevas.length) {
         const { data: ins, error: eIns } = await db
           .from("tesoreria_camaras_solicitudes")
-          .upsert(nuevas, { onConflict: "fecha_viaje,numero", ignoreDuplicates: true })
+          .upsert(nuevas, { onConflict: "fecha_viaje,numero,ranura", ignoreDuplicates: true })
           .select("id, abono_id");
         if (eIns) throw new Error(eIns.message);
         r.creadas = ins?.length ?? 0;

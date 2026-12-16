@@ -88,7 +88,9 @@ export function RevisionTimbradasClient({
   const [abierto, setAbierto] = useState<FilaRevision | null>(null);
   const [verSinOperar, setVerSinOperar] = useState(false);
   const [novedadesCat, setNovedadesCat] = useState(novedades);
-  const solicitudesPorNumero = useMemo(() => new Map(solicitudes.map((s) => [s.numero, s])), [solicitudes]);
+  // Dos hilos por viaje: revisión (cámara o cartulina) y timbradas no cobradas en caja.
+  const solicitudesPorNumero = useMemo(() => new Map(solicitudes.filter((s) => s.tipo !== "caja").map((s) => [s.numero, s])), [solicitudes]);
+  const recobrosCajaPorNumero = useMemo(() => new Map(solicitudes.filter((s) => s.tipo === "caja").map((s) => [s.numero, s])), [solicitudes]);
 
   const ir = (f: string) => startNav(() => router.push(`/tesoreria/revision-cartulina?fecha=${f}`, { scroll: false }));
 
@@ -449,6 +451,7 @@ th,td{border:1px solid #cbd5e1;padding:4px 6px;text-align:left;vertical-align:to
               politicaNueva={revision.politicaNueva}
               novedades={novedadesCat}
               solicitud={solicitudesPorNumero.get(abierto.numero)}
+              solicitudCaja={recobrosCajaPorNumero.get(abierto.numero)}
               onNovedadCreada={(n) => setNovedadesCat((prev) => [...prev, n].sort((a, b) => a.orden - b.orden))}
               onGuardado={(m) => setMarcas((prev) => new Map(prev).set(m.numero, m))}
               onQuitado={(n) => setMarcas((prev) => { const x = new Map(prev); x.delete(n); return x; })}
@@ -770,7 +773,7 @@ function Dato({ etiqueta, valor, gris }: { etiqueta: string; valor: React.ReactN
 }
 
 function DetalleViaje({
-  fila: f, fecha, marca, puedeRevisar, politicaNueva, novedades, solicitud, onNovedadCreada, onGuardado, onQuitado,
+  fila: f, fecha, marca, puedeRevisar, politicaNueva, novedades, solicitud, solicitudCaja, onNovedadCreada, onGuardado, onQuitado,
 }: {
   fila: FilaRevision;
   fecha: string;
@@ -779,6 +782,8 @@ function DetalleViaje({
   politicaNueva: boolean;
   novedades: NovedadRevision[];
   solicitud: SolicitudCamaras | undefined;
+  /** Recobro por timbradas no cobradas en caja del viaje, si existe. */
+  solicitudCaja: SolicitudCamaras | undefined;
   onNovedadCreada: (n: NovedadRevision) => void;
   onGuardado: (m: MarcaRevision) => void;
   onQuitado: (numero: number) => void;
@@ -800,6 +805,12 @@ function DetalleViaje({
   const recobroCartulina = solicitud?.tipo === "cartulina" && !solicitud.anuladaAt ? solicitud : null;
   const pideDiferencia = !!novSel?.generaRecobro && !recobroCartulina;
   const difNum = diferencia.trim() === "" ? null : Number(diferencia);
+  // Timbradas no cobradas en caja: tope en el descuento real del viaje.
+  const recobroCaja = solicitudCaja && !solicitudCaja.anuladaAt ? solicitudCaja : null;
+  const pideNoCobradas = !!novSel?.recobroCaja && !recobroCaja;
+  const topeCaja = dctoReal;
+  const [noCobradas, setNoCobradas] = useState(topeCaja != null && topeCaja > 0 ? String(topeCaja) : "");
+  const noCobNum = noCobradas.trim() === "" ? null : Number(noCobradas);
 
   function guardar() {
     startGuardar(async () => {
@@ -807,12 +818,13 @@ function DetalleViaje({
         fecha, numero: f.numero, placa: f.placa, viaje: f.viaje, resultado: resultado || null, nota, estadoCalculado: f.estado,
         vehiculoCodigo: f.vehiculo, conductorCedula: f.codConductor, conductorNombre: f.conductor, ruta: f.ruta,
         diferenciaRecobro: pideDiferencia ? difNum : null,
+        timbradasNoCobradas: pideNoCobradas ? noCobNum : null,
       });
       if (r.success && r.marca) {
         onGuardado(r.marca);
         toast.success(
           r.recobro
-            ? `Revisión guardada. Recobro de ${r.recobro.diferencia} timbradas por ${pesos(r.recobro.valor)} enviado a caja.`
+            ? `Revisión guardada. Recobro${r.recobro.tipo === "caja" ? " por timbradas no cobradas en caja" : ""} de ${r.recobro.diferencia} timbradas por ${pesos(r.recobro.valor)} enviado a caja.`
             : novSel?.enviaACamaras ? "Revisión guardada y enviada a cámaras." : "Revisión guardada.",
         );
         if (r.recobro) router.refresh();
@@ -931,6 +943,17 @@ function DetalleViaje({
               )}
             </p>
           )}
+          {recobroCaja && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <span className="font-semibold">
+                Timbradas no cobradas en caja · {recobroCaja.diferencia ?? "—"} timbradas
+                {recobroCaja.valorRecobro != null ? ` · ${pesos(recobroCaja.valorRecobro)}` : ""}
+              </span>
+              <span className="mt-0.5 block opacity-80">
+                {recobroCaja.resueltoPorEmail ?? "—"} · se cobra al conductor en caja. Para cambiarlo, pida una corrección.
+              </span>
+            </div>
+          )}
           {/* Resultado de la revisión de cámaras, si ya la resolvieron. */}
           {recobroCartulina ? (
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
@@ -984,6 +1007,35 @@ function DetalleViaje({
                       : ""}
                     Al guardar se crea el recobro y pasa a caja; la observación es obligatoria.
                   </p>
+                </div>
+              )}
+              {pideNoCobradas && (
+                <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+                  {topeCaja == null || topeCaja <= 0 ? (
+                    <p className="text-xs text-amber-800">
+                      {topeCaja == null
+                        ? "El viaje aún no tiene recaudo en GEMA: no hay descuento de caja que cobrar."
+                        : "La caja no descontó timbradas en este viaje: no hay nada no cobrado."}
+                    </p>
+                  ) : (
+                    <>
+                      <label className="flex items-center justify-between gap-2 text-xs font-medium text-amber-900">
+                        Timbradas no cobradas (cartulina física)
+                        <input
+                          type="number" inputMode="numeric" min={1} max={topeCaja} value={noCobradas}
+                          onChange={(e) => setNoCobradas(e.target.value)}
+                          className="w-24 rounded-lg border border-amber-300 bg-white px-2 py-1 text-right text-sm"
+                        />
+                      </label>
+                      <p className="text-xs text-amber-800">
+                        Máximo {topeCaja}: el descuento que hizo la caja en el viaje.{" "}
+                        {noCobNum != null && Number.isInteger(noCobNum) && noCobNum > 0 && noCobNum <= topeCaja
+                          ? `Valor aproximado ${pesos(noCobNum * tarifaDelDia(fecha))} (el definitivo sale con el pasaje del viaje en GEMA). `
+                          : ""}
+                        Al guardar se crea el recobro al conductor y pasa a caja; la observación es obligatoria.
+                      </p>
+                    </>
+                  )}
                 </div>
               )}
               {creandoNov ? (
