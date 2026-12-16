@@ -44,6 +44,8 @@ export interface EfectoExamen {
   proponeCierre: boolean;
   /** Desistió: se cierra el proceso con «Desistimiento» (27-nov-2026). */
   cerrarDesistimiento?: boolean;
+  /** El proceso ya terminó: solo se guarda el resultado que faltaba, sin mover la etapa ni escribirle a nadie (16-dic-2026). */
+  soloAnotar?: boolean;
 }
 
 /** Qué hacer al registrar un resultado, o el motivo por el que no se puede. */
@@ -51,12 +53,21 @@ export function efectoExamen(
   fase: FaseExamen,
   resultado: ResultadoExamen,
   estadoActual: string,
-  previos: readonly ExamenGuardado[]
+  previos: readonly ExamenGuardado[],
+  /** Una persona, desde la ficha, anota el resultado que le faltó a un proceso ya terminado. */
+  anotarTerminado = false
 ): EfectoExamen | { error: string } {
   if (fase !== 1 && fase !== 2) return { error: "Fase no válida." };
   if (resultado !== "apto" && resultado !== "no_apto" && resultado !== "aplazado" && resultado !== "desistio") return { error: "Elija apto, no apto, aplazado o desistió." };
-  if (estadoActual === "cierre" || estadoActual === "contratado") return { error: "El proceso ya está cerrado o contratado." };
+  const terminado = estadoActual === "cierre" || estadoActual === "contratado";
+  if (terminado && !anotarTerminado) return { error: "El proceso ya está cerrado o contratado." };
   if (fase === 2 && previos.find((e) => e.fase === 1)?.resultado !== "apto") return { error: "Primero registre la fase 1 como apta." };
+  if (terminado) {
+    // El resultado que nadie registró a tiempo se puede anotar para el reporte; lo ya decidido no se cambia.
+    const previo = previos.find((e) => e.fase === fase)?.resultado;
+    if (previo && previo !== "pendiente" && previo !== "aplazado") return { error: "El proceso ya está cerrado o contratado y esa fase ya tiene resultado." };
+    return { estado: null, citarFase2: false, proponeCierre: false, soloAnotar: true };
+  }
   if (resultado === "desistio") return { estado: null, citarFase2: false, proponeCierre: false, cerrarDesistimiento: true };
   if (resultado === "no_apto") return { estado: null, citarFase2: false, proponeCierre: true };
   // Aplazado: ni cierra ni avanza; queda en su etapa hasta el resultado definitivo.
@@ -64,6 +75,30 @@ export function efectoExamen(
   // Solo se avanza desde la etapa que corresponde: corregir un resultado viejo no mueve el proceso hacia atrás.
   if (fase === 1) return estadoActual === "en_examenes" ? { estado: "en_examenes_fase2", citarFase2: true, proponeCierre: false } : { estado: null, citarFase2: false, proponeCierre: false };
   return estadoActual === "en_examenes_fase2" ? { estado: "reconocimiento_ruta", citarFase2: false, proponeCierre: false } : { estado: null, citarFase2: false, proponeCierre: false };
+}
+
+/**
+ * El día en que se hizo el examen (16-dic-2026): el que dice la ficha (o la
+ * cita), no el día en que alguien marcó el resultado. Se registraban en
+ * diciembre exámenes de noviembre y el reporte los contaba en diciembre. Si la
+ * ficha dice un día posterior al resultado, no puede ser ese: vale el del resultado.
+ */
+export function fechaDelExamen(d: { programada: string | null | undefined; registrado: string | null | undefined; /** La que quedó con el resultado. */ guardada?: string | null }): string | null {
+  const programada = d.programada?.slice(0, 10) || null;
+  const registrado = d.registrado?.slice(0, 10) || null;
+  if (programada && (!registrado || programada <= registrado)) return programada;
+  return d.guardada?.slice(0, 10) || (registrado ?? programada);
+}
+
+/**
+ * ¿La fase 2 ya se hizo? Con su resultado, o con su fecha en la ficha y ya
+ * cumplida: al registrar la fase 1 con atraso no se le cita otra vez (a uno le
+ * llegó «preséntese a la segunda fase» dos semanas después de haberla hecho).
+ */
+export function fase2YaHecha(d: { fechaFase1: string; fechaFase2: string | null | undefined; hoy: string; previos: readonly ExamenGuardado[] }): boolean {
+  if (d.previos.some((e) => e.fase === 2 && (e.resultado === "apto" || e.resultado === "no_apto"))) return true;
+  const f2 = d.fechaFase2?.slice(0, 10);
+  return !!f2 && f2 >= d.fechaFase1 && f2 <= d.hoy;
 }
 
 /** ¿Las dos fases están aptas? */

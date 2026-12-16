@@ -5,7 +5,7 @@
  * agregar, corregir, quitar, marcar obligatorias y traer las nuevas de GEMA.
  */
 import { revalidatePath } from "next/cache";
-import { getCurrentPermissions, puedeEditarEn, tienePermiso } from "@/lib/permissions";
+import { getCurrentPermissions, mensajeSinPermiso, puedeEditarEn, tienePermiso } from "@/lib/permissions";
 import type { RutaReconocimiento } from "@/lib/seleccion/rutas";
 import {
   agregarRutasDeGema,
@@ -21,7 +21,7 @@ const fallo = (e: unknown): { ok: false; error: string } => ({ ok: false, error:
 
 async function exigirConfig() {
   const perms = await getCurrentPermissions();
-  if (!puedeEditarEn(perms, "candidatos.seleccion_config")) throw new Error("No tienes permiso para cambiar la configuración de la selección.");
+  if (!puedeEditarEn(perms, "candidatos.seleccion_config")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para cambiar la configuración de la selección."));
   return perms;
 }
 async function exigirVer() {

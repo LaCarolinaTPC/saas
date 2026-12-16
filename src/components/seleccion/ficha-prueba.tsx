@@ -11,6 +11,7 @@ import { estadoInfo, type ProcesoContratacion, type ResultadoPreseleccionGuardad
 import { edadEfectiva, type DatosPrefiltro } from "@/lib/seleccion/extraccion";
 import { requiereLentes } from "@/lib/seleccion/preseleccion";
 import type { ResumenRunt } from "@/lib/verificacion/proveedores";
+import { EnQueVaBanner } from "./en-que-va";
 import { PanelSeleccion } from "./panel-seleccion";
 import { usePermisos } from "@/components/permisos/permisos-provider";
 import { SemaforoDetalle } from "./semaforo";
@@ -208,7 +209,10 @@ export function FichaPrueba({
             // profesor, Croma, Documentos, Historial). Citar se hace en el recuadro de arriba.
             // Desde el 26-nov-2026 se puede editar aquí (p. ej. «Lo revisé a mano» si Croma no
             // responde), con el mismo permiso que en Candidatos, sin salir de la prueba.
+            <>
+            <EnQueVaBanner procesoId={proceso.id} estado={proceso.estado} version={proceso} onActualizar={onCambio} />
             <PanelSeleccion key={proceso.id} proceso={proceso} puedeEditar={puede("candidatos.editar")} onCerrado={() => undefined} modoCitas="prueba" version={version} onCambio={onCambio} />
+            </>
           ) : (
             v.preseleccion && <SemaforoDetalle resultado={v.preseleccion} />
           )}

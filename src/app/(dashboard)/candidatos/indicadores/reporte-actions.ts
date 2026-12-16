@@ -6,14 +6,14 @@
  * permiso que Selección › Tiempos y reglas.
  */
 import { revalidatePath } from "next/cache";
-import { getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
+import { getCurrentPermissions, mensajeSinPermiso, puedeEditarEn } from "@/lib/permissions";
 import { armarReporteDiario } from "@/lib/seleccion/reporte-diario";
 import { datosReporteDiario, enviarReporteDiario, leerConfigReporte, type ConfigReporte } from "@/lib/seleccion/reporte-diario-servidor";
 import { guardarAjuste } from "../seleccion/actions";
 
 async function exigirConfig() {
   const perms = await getCurrentPermissions();
-  if (!puedeEditarEn(perms, "candidatos.seleccion_config")) throw new Error("No tienes permiso para cambiar el reporte diario.");
+  if (!puedeEditarEn(perms, "candidatos.seleccion_config")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para cambiar el reporte diario."));
   return perms;
 }
 

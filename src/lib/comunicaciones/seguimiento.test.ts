@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  SEGUIMIENTO_POR_DEFECTO as CFG, debeRecordar, enHorario, mensajeDelRecordatorio, recordatoriosEnviados, textoRecordatorio, validarSeguimiento, ventanaAbierta,
+  SEGUIMIENTO_POR_DEFECTO, debeRecordar, enHorario, mensajeDelRecordatorio, recordatoriosEnviados, textoRecordatorio, validarSeguimiento, ventanaAbierta,
   type ConversacionSeguimiento,
 } from "./seguimiento";
+
+// Con varios recordatorios, para probar también esa configuración.
+const CFG = { ...SEGUIMIENTO_POR_DEFECTO, horasEspera: 2, maxRecordatorios: 3 };
 
 // 10:00 a. m. en Bogotá (UTC-5).
 const AHORA = new Date("2026-11-10T15:00:00Z");
@@ -43,6 +46,13 @@ test("debeRecordar: último nuestro, 2 h de silencio, ventana abierta", () => {
   assert.equal(debeRecordar(conv({ cerrada: true }), AHORA, CFG), false);
   assert.equal(debeRecordar(conv(), new Date("2026-11-10T02:00:00Z"), CFG), false, "de noche no");
   assert.equal(debeRecordar(conv(), AHORA, { ...CFG, activo: false }), false);
+});
+
+test("por defecto, uno solo a las 4 h de silencio (16-dic-2026)", () => {
+  const D = SEGUIMIENTO_POR_DEFECTO;
+  assert.equal(debeRecordar(conv(), AHORA, D), false, "van 2,5 h");
+  assert.equal(debeRecordar(conv({ ultimoMensajeAt: haceH(4), ultimoEntranteAt: haceH(4.5) }), AHORA, D), true);
+  assert.equal(debeRecordar(conv({ ultimoMensajeAt: haceH(5), ultimoEntranteAt: haceH(10), seguimientoEnviadoAt: haceH(5), seguimientoConteo: 1 }), AHORA, D), false);
 });
 
 test("textoRecordatorio: primer nombre o sin nombre", () => {
@@ -87,7 +97,6 @@ test("validarSeguimiento: veces de 1 a 10", () => {
   assert.equal(validarSeguimiento({ ...CFG, maxRecordatorios: 2.5 }).ok, false);
   const ok = validarSeguimiento({ ...CFG, maxRecordatorios: 5 });
   assert.ok(ok.ok && ok.config.maxRecordatorios === 5);
-  assert.equal(CFG.maxRecordatorios, 3);
 });
 
 test("cada recordatorio con su texto; si faltan, se repite el último", () => {

@@ -44,7 +44,7 @@ import {
   type ConsultaGuardada, type MotivoIdentidad, type EvaluacionAntecedentes, type FuenteAntecedentes, type ReglasAntecedentes, type VeredictoAntecedentes,
 } from "./antecedentes";
 import { PREFILTRO_VACIO, type DatosPrefiltro } from "./extraccion";
-import { faltasParaCitar, soloFaltaReingreso } from "./fases";
+import { faltasParaCitar, pendienteAMano, soloFaltaReingreso, type EstadoCroma } from "./fases";
 import { enviarTexto } from "@/lib/comunicaciones/whatsapp";
 import { registrarSaliente } from "@/lib/comunicaciones/registro";
 import { ventanaAbierta } from "@/lib/comunicaciones/seguimiento";
@@ -120,13 +120,27 @@ export interface Reevaluacion {
   consultarRunt: boolean;
 }
 
+/** ¿Una persona lo devolvió a «Pendiente» y nadie lo ha movido después? (fases.ts, pendienteAMano) */
+async function dejadoEnPendiente(procesoId: string): Promise<boolean> {
+  const { data } = await createAdminClient()
+    .from("procesos_contratacion_eventos")
+    .select("actor, estado_anterior, estado_nuevo, detalle")
+    .eq("proceso_id", procesoId)
+    .eq("tipo", "estado")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return pendienteAMano(data);
+}
+
 /**
  * Recalcula el semáforo del proceso y lo guarda. Si cambió el resultado global
  * deja el evento en el historial; con los 4 en verde y la autorización
- * aceptada pasa solo a antecedentes. Devuelve null si el proceso no existe o
- * la migración no está aplicada.
+ * aceptada pasa solo a antecedentes, salvo que una persona lo haya devuelto a
+ * «Pendiente» (16-dic-2026; con `retomar`, la inscripción a mano lo hace seguir).
+ * Devuelve null si el proceso no existe o la migración no está aplicada.
  */
-export async function reevaluarPreseleccion(procesoId: string): Promise<Reevaluacion | null> {
+export async function reevaluarPreseleccion(procesoId: string, opciones: { retomar?: boolean } = {}): Promise<Reevaluacion | null> {
   const admin = createAdminClient();
   const { data: p, error } = await admin
     .from("procesos_contratacion")
@@ -200,7 +214,11 @@ export async function reevaluarPreseleccion(procesoId: string): Promise<Reevalua
   const sinSimit = estado === "pendiente" && faltaSoloSimit(resultado) && !(await simitObligatorio()) && (await simitSinRespuesta(procesoId));
   // RUNT obligatorio (24-nov-2026): sin el RUNT ni una revisión a mano, la licencia que dice el aspirante no basta.
   const esperaRunt = estado === "pendiente" && !p.licencia_runt && !p.licencia_verificada_runt && (await runtObligatorio());
-  if (!esperaRunt && debeAvanzarAAntecedentes({ estado, autorizacion_datos: p.autorizacion_datos as string | null }, resultado, sinSimit)) {
+  if (
+    !esperaRunt &&
+    debeAvanzarAAntecedentes({ estado, autorizacion_datos: p.autorizacion_datos as string | null }, resultado, sinSimit) &&
+    (opciones.retomar || !(await dejadoEnPendiente(procesoId)))
+  ) {
     const r = await cambiarEstadoProceso(procesoId, "antecedentes", {
       actor: ACTOR_SISTEMA,
       detalle:
@@ -422,9 +440,7 @@ export async function motivoIdentidad(procesoId: string): Promise<MotivoIdentida
   const db = createAdminClient();
   const { data: p } = await db.from("procesos_contratacion").select("cedula, nombre, licencia_runt, licencia_verificada_runt").eq("id", procesoId).maybeSingle();
   if (!p) return null;
-  const cedula = String(p.cedula ?? "").replace(/\D/g, "");
-  const runt = (p.licencia_runt as ResumenRunt | null) ?? null;
-  const runtConfirmado = !!runt && runt.registrado !== false && !!runt.identidadVerificada && !runt.nombreNoCoincide && runtConsultadoPara(runt, cedula);
+  const { cedula, runtConfirmado } = identidadPorRunt(p);
   const { data: certificados } = runtConfirmado || !cedula
     ? { data: [] }
     : await db
@@ -434,12 +450,26 @@ export async function motivoIdentidad(procesoId: string): Promise<MotivoIdentida
         .eq("cedula", cedula)
         .eq("estado", "ok")
         .in("fuente", ["procuraduria", "policia"]);
+  return identidadDelProceso(p, (certificados ?? []) as { fuente: string; proveedor: string | null; resultado: unknown }[]);
+}
+
+type ProcesoIdentidad = { cedula?: unknown; nombre?: unknown; licencia_runt?: unknown; licencia_verificada_runt?: unknown };
+
+function identidadPorRunt(p: ProcesoIdentidad): { cedula: string; runt: ResumenRunt | null; runtConfirmado: boolean } {
+  const cedula = String(p.cedula ?? "").replace(/\D/g, "");
+  const runt = (p.licencia_runt as ResumenRunt | null) ?? null;
+  return { cedula, runt, runtConfirmado: !!runt && runt.registrado !== false && !!runt.identidadVerificada && !runt.nombreNoCoincide && runtConsultadoPara(runt, cedula) };
+}
+
+/** Lo mismo con lo ya leído. `certificados`: los de Procuraduría y Policía que respondieron para su cédula. */
+export function identidadDelProceso(p: ProcesoIdentidad, certificados: { fuente: string; proveedor: string | null; resultado: unknown }[]): MotivoIdentidad | null {
+  const { runt, runtConfirmado } = identidadPorRunt(p);
   return motivoIdentidadConfirmada({
     nombre: (p.nombre as string | null) ?? null,
     runtConfirmado,
     runt,
     licenciaVerificada: p.licencia_verificada_runt === true,
-    certificados: (certificados ?? []) as { fuente: string; proveedor: string | null; resultado: unknown }[],
+    certificados: runtConfirmado ? [] : certificados,
   });
 }
 
@@ -523,8 +553,12 @@ async function hallazgosDespuesDelAval(procesoId: string, hallazgos: string[]): 
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (!data) return [];
-  const det = (data.detalle ?? {}) as { hallazgos?: string[]; fuentes?: string[] };
+  return data ? hallazgosNuevos(data.detalle, hallazgos) : [];
+}
+
+/** `detalle`: el de la última decisión «aprobado». */
+export function hallazgosNuevos(detalle: unknown, hallazgos: string[]): string[] {
+  const det = (detalle ?? {}) as { hallazgos?: string[]; fuentes?: string[] };
   const conocidas = new Set(Array.isArray(det.hallazgos) ? det.hallazgos : Array.isArray(det.fuentes) ? det.fuentes : []);
   return hallazgos.filter((f) => !conocidas.has(f));
 }
@@ -552,7 +586,10 @@ async function sincronizarAntecedentes(procesoId: string, ev: EvaluacionAntecede
  * y `rnmc_obligatorio` en «no»). Sin el ajuste, la fuente es obligatoria.
  */
 export async function fuentesOpcionales(): Promise<FuenteAntecedentes[]> {
-  const ajustes = await leerAjustes().catch(() => []);
+  return opcionalesDeAjustes(await leerAjustes().catch(() => []));
+}
+
+export function opcionalesDeAjustes(ajustes: AjusteSeleccion[]): FuenteAntecedentes[] {
   // Desde el 25-nov-2026 manda «si no responde» de Selección › Antecedentes; sin él, el sí/no de antes.
   const reglas = reglasDeAjustes(ajustes);
   return FUENTES_ANTECEDENTES.filter((f) => {
@@ -611,11 +648,11 @@ export async function faltaParaCitar(
   return (await revisarParaCitar(procesoId, datos, opciones)).faltan;
 }
 
-async function revisarParaCitar(
+export async function revisarParaCitar(
   procesoId: string,
   datos?: DatosPrefiltro | null,
   opciones: { citadoSinCita?: boolean } = {}
-): Promise<{ faltan: string[]; ev: EvaluacionProceso | null; pausado: boolean; conv: { id: string } | null; p: Record<string, unknown> | null }> {
+): Promise<{ faltan: string[]; ev: EvaluacionProceso | null; croma: EstadoCroma; pausado: boolean; conv: { id: string } | null; p: Record<string, unknown> | null }> {
   const db = createAdminClient();
   const { data: p } = await db
     .from("procesos_contratacion")
@@ -624,7 +661,7 @@ async function revisarParaCitar(
     )
     .eq("id", procesoId)
     .maybeSingle();
-  if (!p) return { faltan: ["El proceso no existe."], ev: null, pausado: false, conv: null, p: null };
+  if (!p) return { faltan: ["El proceso no existe."], ev: null, croma: "sin_configurar", pausado: false, conv: null, p: null };
   const { data: conv } = await db
     .from("wa_conversaciones")
     .select("id, prefiltro")
@@ -632,29 +669,48 @@ async function revisarParaCitar(
     .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
     .limit(1)
     .maybeSingle();
+  const croma = await estadoCroma();
+  const estado = opciones.citadoSinCita && p.estado === "citado" ? "antecedentes" : (p.estado as string);
+  const ev = croma === "activo" && estado === "antecedentes" ? await evaluarAntecedentesProceso(procesoId) : null;
+  const faltan = faltasDelProceso(p, {
+    estado,
+    delChat: (datos ?? (conv?.prefiltro as Partial<DatosPrefiltro> | null)) ?? null,
+    pendienteAMano: estado === "pendiente" && (await dejadoEnPendiente(procesoId)),
+    reingresoAprobado: !p.reingreso || (await reingresoAprobado(procesoId)),
+    croma,
+    ev,
+  });
+  return { faltan, ev, croma, pausado: croma === "pausado", conv: conv ? { id: conv.id as string } : null, p };
+}
+
+export async function estadoCroma(): Promise<EstadoCroma> {
+  if (await siCromaActivo(proveedorAntecedentes())) return "activo";
+  return (await cromaPausado()) ? "pausado" : "sin_configurar";
+}
+
+/** Lo que falta para citarlo, con lo ya leído (la ficha lee uno; el resumen de Candidatos, muchos a la vez). */
+export function faltasDelProceso(
+  p: Record<string, unknown>,
+  x: { estado: string; delChat: Partial<DatosPrefiltro> | null; pendienteAMano: boolean; reingresoAprobado: boolean; croma: EstadoCroma; ev: Pick<EvaluacionProceso, "permite" | "veredicto" | "decision"> | null }
+): string[] {
   // Sin los datos del chat ni el prefiltro de una conversación (p. ej. después de «Lo revisé a
   // mano» en un candidato del chat de prueba, 26-nov-2026, o inscrito a mano), lo que ya guarda el proceso.
-  const delChat = (datos ?? (conv?.prefiltro as Partial<DatosPrefiltro> | null)) ?? null;
   const delProceso = prefiltroDelProceso(p);
   // Lo que falte en el chat lo puede tener el proceso (lo escribió Gestión Humana en la ficha).
-  const prefiltro: Partial<DatosPrefiltro> = delChat ? { ...delProceso, ...Object.fromEntries(Object.entries(delChat).filter(([k, v]) => v != null && !(k === "hoja_vida" && v === false))) } : delProceso;
+  const prefiltro: Partial<DatosPrefiltro> = x.delChat ? { ...delProceso, ...Object.fromEntries(Object.entries(x.delChat).filter(([k, v]) => v != null && !(k === "hoja_vida" && v === false))) } : delProceso;
   // La licencia verificada en el RUNT cuenta aunque no la haya escrito: con ella el
   // asistente ya no se la pregunta (18-nov-2026), y sin esto nunca quedaría listo.
   const licenciaRunt = p.licencia_verificada_runt && p.licencia_categoria ? (p.licencia_categoria as string) : null;
-  const activo = Boolean(await siCromaActivo(proveedorAntecedentes()));
-  const pausado = !activo && (await cromaPausado());
-  const estado = opciones.citadoSinCita && p.estado === "citado" ? "antecedentes" : (p.estado as string);
-  const ev = activo && estado === "antecedentes" ? await evaluarAntecedentesProceso(procesoId) : null;
-  const faltan = faltasParaCitar({
-    estado,
+  return faltasParaCitar({
+    estado: x.estado,
+    pendienteAMano: x.pendienteAMano,
     autorizacion: (p.autorizacion_datos as string | null) ?? null,
-    reingreso: Boolean(p.reingreso) && !(await reingresoAprobado(procesoId)),
+    reingreso: Boolean(p.reingreso) && !x.reingresoAprobado,
     preseleccion: (p.preseleccion as ResultadoPreseleccionGuardado | null) ?? null,
     prefiltro: { ...PREFILTRO_VACIO, ...prefiltro, licencia: prefiltro.licencia ?? licenciaRunt },
-    croma: activo ? "activo" : pausado ? "pausado" : "sin_configurar",
-    antecedentes: ev ? { permite: ev.permite, veredicto: ev.veredicto, decision: ev.decision } : null,
+    croma: x.croma,
+    antecedentes: x.ev ? { permite: x.ev.permite, veredicto: x.ev.veredicto, decision: x.ev.decision } : null,
   });
-  return { faltan, ev, pausado, conv: conv ? { id: conv.id as string } : null, p };
 }
 
 /** ¿Una persona ya aprobó el reingreso en este proceso? Queda en el historial (7-dic-2026). */

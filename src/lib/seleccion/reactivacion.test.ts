@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TIEMPOS_REACTIVACION_POR_DEFECTO as T, accionReactivacion, desdeReactivable, tiemposDesdeAjustes, type ConversacionReactivacion } from "./reactivacion";
+import { TIEMPOS_REACTIVACION_POR_DEFECTO, accionReactivacion, desdeReactivable, tiemposDesdeAjustes, type ConversacionReactivacion } from "./reactivacion";
+
+const T = { ...TIEMPOS_REACTIVACION_POR_DEFECTO, aviso1Horas: 24, aviso2Horas: 72 };
 
 // 10:00 a. m. en Bogotá (UTC-5).
 const AHORA = new Date("2026-11-13T15:00:00Z");
@@ -60,6 +62,14 @@ test("secuencia: segundo aviso a las 72 h, llamada 24 h después e incomunicado 
   // A quien se le volvió a escribir después de semanas le quedan dos días para la llamada (15-dic-2026).
   assert.equal(accionReactivacion(conv({ paso: 3, ultimoPasoAt: haceH(1), ultimoEntranteAt: haceH(20 * 24) }), AHORA, T), null);
   assert.equal(accionReactivacion(conv({ paso: 4, ultimoPasoAt: haceH(1) }), AHORA, T), null);
+});
+
+test("por defecto, a las 48 h y cuatro días después (16-dic-2026)", () => {
+  const D = TIEMPOS_REACTIVACION_POR_DEFECTO;
+  assert.equal(accionReactivacion(conv({ ultimoMensajeAt: haceH(47), ultimoEntranteAt: haceH(50) }), AHORA, D), null);
+  assert.equal(accionReactivacion(conv({ ultimoMensajeAt: haceH(48), ultimoEntranteAt: haceH(50) }), AHORA, D), "aviso1");
+  assert.equal(accionReactivacion(conv({ paso: 1, ultimoPasoAt: haceH(95), ultimoEntranteAt: haceH(150) }), AHORA, D), null);
+  assert.equal(accionReactivacion(conv({ paso: 1, ultimoPasoAt: haceH(96), ultimoEntranteAt: haceH(150) }), AHORA, D), "aviso2");
 });
 
 test("si responde después de un aviso, la secuencia vuelve a empezar", () => {

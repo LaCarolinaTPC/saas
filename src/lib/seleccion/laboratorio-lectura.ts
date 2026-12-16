@@ -18,7 +18,7 @@ import { guardarAdjuntoSeleccion, ADJUNTO_MIMES } from "./carpeta-servidor";
 import { registrarExamen } from "./examenes-servidor";
 import { esConversacionDeLaboratorio } from "./laboratorio-servidor";
 import {
-  asociarProceso, decidirResultado, faseDeEstado, frasesConDefecto, interpretarLecturaLaboratorio, lecturaSinModelo, resultadoPorFrase, sistemaLaboratorio,
+  asociarProceso, asociarTerminado, decidirResultado, faseDeEstado, frasesConDefecto, interpretarLecturaLaboratorio, lecturaSinModelo, resultadoPorFrase, sistemaLaboratorio,
   type FrasesLaboratorio, type LecturaLaboratorio, type ProcesoEnExamenes, type ResultadoLaboratorio,
 } from "./laboratorio";
 
@@ -93,6 +93,22 @@ async function procesosParaAvisos(): Promise<{ todos: ProcesoEnExamenes[]; exame
     .filter((p) => faseDeEstado(p.estado) != null || p.origen !== "chat_prueba")
     .map(({ id, nombre, cedula, estado }) => ({ id, nombre, cedula, estado }));
   return { todos, examenes: todos.filter((p) => faseDeEstado(p.estado) != null) };
+}
+
+/** Días hacia atrás en que un proceso terminado todavía puede recibir un aviso del laboratorio. */
+const DIAS_TERMINADOS = 60;
+
+/** Cerrados o contratados con exámenes recientes, del más nuevo al más viejo: una persona les puede anotar lo que respondió el laboratorio (16-dic-2026). */
+async function procesosTerminados(): Promise<ProcesoEnExamenes[]> {
+  const desde = new Date(Date.now() - DIAS_TERMINADOS * 86_400_000).toISOString().slice(0, 10);
+  const { data } = await createAdminClient()
+    .from("procesos_contratacion")
+    .select("id, nombre, cedula, estado, origen")
+    .in("estado", ["cierre", "contratado"])
+    .or(`fecha_examenes.gte.${desde},fecha_examenes_fase2.gte.${desde}`)
+    .order("created_at", { ascending: false })
+    .limit(500);
+  return ((data ?? []) as (ProcesoEnExamenes & { origen: string | null })[]).filter((p) => p.origen !== "chat_prueba").map(({ id, nombre, cedula, estado }) => ({ id, nombre: nombre ?? "", cedula: cedula ?? "", estado }));
 }
 
 /** Primero entre los que esperan resultado; si no, entre las demás etapas abiertas. */
@@ -284,17 +300,27 @@ export async function leerYGuardarAvisos(
     if (r.ok) confirmados.push({ procesoId: p.id, fase, resultado: l.resultado, texto: r.texto });
     else console.warn("[seleccion] aviso por frase sin registrar:", r.error);
   }
-  // Lo que no se confirmó solo queda para una persona: se avisa (27-nov-2026). Lo simulado no.
-  if (!e.simulado) {
+  // 24-nov-2026: el archivo que manda el laboratorio con el resultado (Rescate suele mandar la
+  // radiografía en otro mensaje) queda en la carpeta del aspirante. Subirlo no es obligatorio:
+  // lo obligatorio es saber si es apto o no.
+  if (!error) {
+    await guardarArchivoDelMensaje({ ids, conFrase, asociados, mediaPath: m.media_path as string | null, laboratorioId: e.laboratorioId ?? null, confirmados }).catch((err) =>
+      console.error("[seleccion] archivo del laboratorio:", err)
+    );
+  }
+  // Lo que no se confirmó solo queda para una persona: se avisa (27-nov-2026). Lo simulado no. Después de guardar
+  // el archivo: si ya quedó en la carpeta no hay nada que confirmar (16-dic-2026: se avisaba también por la radiografía).
+  if (!e.simulado && ids.length) {
     const { notificar, enlaceProceso, urlApp } = await import("./notificaciones-servidor");
-    const yaConfirmados = new Set(confirmados.map((c) => c.procesoId));
+    const { data: pendientes } = await db.from("seleccion_avisos_laboratorio").select("id").in("id", ids).eq("estado", "pendiente");
+    const porResolver = new Set((pendientes ?? []).map((x) => x.id as string));
     const asociadosIds = asociados.filter(Boolean).map((p) => p!.id);
     const { data: origenes } = asociadosIds.length ? await db.from("procesos_contratacion").select("id, origen").in("id", asociadosIds) : { data: [] };
     const deprueba = new Set((origenes ?? []).filter((o) => o.origen === "chat_prueba").map((o) => o.id as string));
     for (const [i, { l }] of conFrase.entries()) {
       const id = ids[i];
       const p = asociados[i];
-      if (!id || (p && yaConfirmados.has(p.id))) continue;
+      if (!id || !porResolver.has(id)) continue;
       const quien = p?.nombre?.trim() || l.nombre || (l.cedula ? `CC ${l.cedula}` : "un aspirante sin reconocer");
       await notificar("laboratorio", {
         clave: id,
@@ -305,14 +331,6 @@ export async function leerYGuardarAvisos(
         enlace: p ? enlaceProceso(p.cedula, p.id) : `${urlApp()}/candidatos`,
       });
     }
-  }
-  // 24-nov-2026: el archivo que manda el laboratorio con el resultado (Rescate suele mandar la
-  // radiografía en otro mensaje) queda en la carpeta del aspirante. Subirlo no es obligatorio:
-  // lo obligatorio es saber si es apto o no.
-  if (!error) {
-    await guardarArchivoDelMensaje({ ids, conFrase, asociados, mediaPath: m.media_path as string | null, laboratorioId: e.laboratorioId ?? null, confirmados }).catch((err) =>
-      console.error("[seleccion] archivo del laboratorio:", err)
-    );
   }
   return { avisos: error ? 0 : filas.length, lecturas, ids, confirmados };
 }
@@ -434,6 +452,8 @@ export interface AvisoLaboratorio {
   prueba: boolean;
   /** El aspirante no quedó guardado en el aviso: se sugiere por la cédula o el nombre leídos (4-dic-2026). */
   sugerido?: boolean;
+  /** Ese aspirante ya tiene el resultado de esa fase (lo registró una persona): el aviso sobra. */
+  yaRegistrado?: ResultadoLaboratorio | "desistio" | null;
 }
 
 /** Avisos sin resolver, del más nuevo al más viejo. null si falta la migración. */
@@ -452,13 +472,22 @@ export async function avisosPendientes(): Promise<{ avisos: AvisoLaboratorio[]; 
     const { data: firmadas } = await db.storage.from("whatsapp").createSignedUrls(rutas, 3600);
     for (const f of firmadas ?? []) if (f.path && f.signedUrl) urls.set(f.path, f.signedUrl);
   }
-  const etapas = await procesosParaAvisos();
+  const [etapas, terminados] = await Promise.all([procesosParaAvisos(), filas.length ? procesosTerminados() : Promise.resolve([])]);
+  // Sin aspirante (llegó cuando el suyo no estaba en exámenes): se sugiere por la cédula o el nombre leídos.
+  const sugeridos = filas.map((a) => {
+    if (a.proceso_id) return null;
+    const leido = { nombre: (a.nombre_leido as string | null) ?? null, cedula: (a.cedula_leida as string | null) ?? null };
+    return asociarConEtapas(leido, etapas) ?? asociarTerminado(leido, terminados);
+  });
+  const idsProceso = [...new Set(filas.map((a, i) => (a.proceso_id as string | null) ?? sugeridos[i]?.id).filter((x): x is string => !!x))];
+  const { data: hechos } = idsProceso.length ? await db.from("seleccion_examenes").select("proceso_id, fase, resultado").in("proceso_id", idsProceso).in("resultado", ["apto", "no_apto", "desistio"]) : { data: [] };
+  const registrado = new Map((hechos ?? []).map((e) => [`${e.proceso_id}|${e.fase}`, e.resultado as ResultadoLaboratorio | "desistio"]));
   return {
-    procesos: etapas.todos,
-    avisos: filas.map((a) => {
+    procesos: [...etapas.todos, ...terminados],
+    avisos: filas.map((a, i) => {
       const p = (Array.isArray(a.procesos_contratacion) ? a.procesos_contratacion[0] : a.procesos_contratacion) as { nombre?: string; candidate_id?: string | null; origen?: string | null } | null;
-      // Sin aspirante (llegó cuando el suyo no estaba en exámenes): se sugiere por la cédula o el nombre leídos.
-      const sugerido = a.proceso_id ? null : asociarConEtapas({ nombre: (a.nombre_leido as string | null) ?? null, cedula: (a.cedula_leida as string | null) ?? null }, etapas);
+      const sugerido = sugeridos[i];
+      const procesoId = (a.proceso_id as string | null) ?? sugerido?.id ?? null;
       return {
         id: a.id as string,
         createdAt: a.created_at as string,
@@ -467,7 +496,8 @@ export async function avisosPendientes(): Promise<{ avisos: AvisoLaboratorio[]; 
         cedulaLeida: (a.cedula_leida as string | null) ?? null,
         fase: (a.fase as 1 | 2 | null) ?? null,
         resultado: (a.resultado_propuesto as ResultadoLaboratorio | null) ?? null,
-        procesoId: (a.proceso_id as string | null) ?? sugerido?.id ?? null,
+        procesoId,
+        yaRegistrado: registrado.get(`${procesoId}|${(a.fase as number | null) ?? 1}`) ?? null,
         procesoNombre: p?.nombre ?? sugerido?.nombre ?? null,
         sugerido: !!sugerido,
         candidateId: p?.candidate_id ?? null,
@@ -503,7 +533,7 @@ export async function confirmarAviso(
   }
   // Lo que escribió el laboratorio queda como observación del examen.
   const observacion = String(a.texto ?? "").slice(0, 1000) || "Según el aviso del laboratorio";
-  const r = await registrarExamen(d.procesoId, { fase: d.fase, resultado: d.resultado, observacion }, actor);
+  const r = await registrarExamen(d.procesoId, { fase: d.fase, resultado: d.resultado, observacion, anotarTerminado: actor.tipo === "usuario" }, actor);
   if (!r.ok) return r;
   await db.from("seleccion_examenes").update({ propuesto_por_laboratorio: true }).eq("proceso_id", d.procesoId).eq("fase", d.fase);
   if (a.media_path) {
@@ -525,6 +555,20 @@ export async function confirmarAviso(
     .eq("id", avisoId);
   // El mensaje de la fase 2 (si lo hubo), para que el chat de prueba lo muestre.
   return { ok: true, texto: r.texto, envio: r.envio };
+}
+
+/** Solo el archivo (la radiografía, sin veredicto): pasa a la carpeta del aspirante y el aviso queda resuelto (16-dic-2026). */
+export async function guardarArchivoDelAviso(avisoId: string, d: { procesoId: string; fase: 1 | 2 }, actor: ActorProceso): Promise<{ ok: boolean; error?: string }> {
+  const db = createAdminClient();
+  const { data: a } = await db.from("seleccion_avisos_laboratorio").select("estado, media_path").eq("id", avisoId).maybeSingle();
+  if (!a || a.estado !== "pendiente") return { ok: false, error: "El aviso ya no está pendiente." };
+  if (!a.media_path) return { ok: false, error: "Este aviso no trae archivo." };
+  if (!(await guardarArchivoEnCarpeta(a.media_path as string, d.procesoId, d.fase, actor))) return { ok: false, error: "No se pudo guardar el archivo en la carpeta. Intente de nuevo o súbalo desde la ficha." };
+  const { error } = await db
+    .from("seleccion_avisos_laboratorio")
+    .update({ estado: "confirmado", proceso_id: d.procesoId, fase: d.fase, resuelto_por: actor.userEmail, resuelto_at: new Date().toISOString() })
+    .eq("id", avisoId);
+  return error ? { ok: false, error: error.message } : { ok: true };
 }
 
 export async function descartarAviso(avisoId: string, actor: ActorProceso): Promise<{ ok: boolean; error?: string }> {
@@ -558,11 +602,17 @@ export async function citasDeExamenes(desde: string, hasta: string): Promise<Cit
     .in("tipo", ["examen_f1", "examen_f2"])
     .gte("fecha", desde)
     .lte("fecha", hasta)
-    .not("estado", "in", "(reprogramada,cancelada)")
+    // «asistio»: ya tiene el resultado.
+    .not("estado", "in", "(reprogramada,cancelada,asistio)")
     .order("fecha")
     .order("hora");
   if (error) return [];
+  // La fase que ya tiene resultado no sale, aunque la cita siga en pie (16-dic-2026: salían las dos fases el mismo día).
+  const ids = [...new Set((data ?? []).map((c) => c.proceso_id as string))];
+  const { data: hechos } = ids.length ? await createAdminClient().from("seleccion_examenes").select("proceso_id, fase").in("proceso_id", ids).in("resultado", ["apto", "no_apto"]) : { data: [] };
+  const hecha = new Set((hechos ?? []).map((e) => `${e.proceso_id}|examen_f${e.fase}`));
   return (data ?? [])
+    .filter((c) => !hecha.has(`${c.proceso_id}|${c.tipo}`))
     .map((c) => {
       const p = (Array.isArray(c.procesos_contratacion) ? c.procesos_contratacion[0] : c.procesos_contratacion) as { nombre: string; estado: string; origen: string | null; candidate_id: string | null };
       return { c, p };

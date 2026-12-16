@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AJUSTES_CERTIFICADO_POR_DEFECTO as A, accionCertificado, ajustesCertificado, type SituacionCertificado } from "./certificado-banco";
+import { AJUSTES_CERTIFICADO_POR_DEFECTO, accionCertificado, ajustesCertificado, type SituacionCertificado } from "./certificado-banco";
 
 const base: SituacionCertificado = {
   estado: "en_examenes",
@@ -12,6 +12,8 @@ const base: SituacionCertificado = {
   ultimoAt: null,
   escalado: false,
 };
+// Los tiempos por defecto son más espaciados desde el 16-dic-2026 (72 h, dos veces).
+const A = { ...AJUSTES_CERTIFICADO_POR_DEFECTO, horas: 48, recordatorios: 3 };
 const h = (iso: string, horas: number) => new Date(new Date(iso).getTime() + horas * 3_600_000);
 
 test("certificado bancario: cuándo recordarlo (24-nov-2026)", () => {
@@ -41,7 +43,7 @@ test("certificado bancario: cuándo no se recuerda", () => {
 });
 
 test("certificado bancario: ajustes", () => {
-  assert.deepEqual(ajustesCertificado(() => undefined), A);
+  assert.deepEqual(ajustesCertificado(() => undefined), AJUSTES_CERTIFICADO_POR_DEFECTO);
   const a = ajustesCertificado((k) => ({ certificado_banco_activo: false, certificado_banco_horas: "24", certificado_banco_recordatorios: 99 })[k as never]);
   assert.equal(a.activo, false);
   assert.equal(a.horas, 24);

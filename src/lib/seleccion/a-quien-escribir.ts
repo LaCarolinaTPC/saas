@@ -86,6 +86,16 @@ export function leDijimosQueNoSigue(texto: string | null | undefined): boolean {
 }
 
 /**
+ * ¿Quedamos en que él escribe cuando pueda? («Cuando regreses a Barranquilla,
+ * escríbenos por aquí»). A esa persona no se le propone otra fecha sola (16-dic-2026).
+ */
+export function quedoEnEscribir(texto: string | null | undefined): boolean {
+  return /\b(cuando|si mas adelante|apenas|en cuanto) [^.?!]{0,90}\b(escribenos|escribeme|escribirnos|escribirme|nos escribes|me escribes|avisanos|avisame)\b/.test(sinTildes(texto));
+}
+/** normalizarTexto quita los signos; aquí hace falta saber dónde termina la frase. */
+const sinTildes = (t: string | null | undefined) => (t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ");
+
+/**
  * Motivo por el que no se le escribe, o null. `ultimoEntrante` y
  * `ultimoNuestro`: los textos de los últimos mensajes que no son automáticos.
  */

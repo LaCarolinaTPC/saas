@@ -92,7 +92,7 @@ test("correo: mensaje del recordatorio, ajustes y vigencia del enlace", () => {
   assert.equal(mensajeRecordatorio("enviado"), "recordatorio_validar_correo");
   assert.equal(mensajeRecordatorio("pedido"), "recordatorio_correo");
   assert.equal(mensajeRecordatorio("por_confirmar"), "recordatorio_correo");
-  assert.deepEqual(ajustesCorreo(() => undefined), { activo: true, horas: 24, recordatorios: 3 });
+  assert.deepEqual(ajustesCorreo(() => undefined), { activo: true, horas: 48, recordatorios: 2 });
   const vals: Record<string, unknown> = { correo_psico_activo: false, correo_psico_horas: 6, correo_psico_recordatorios: 99 };
   assert.deepEqual(ajustesCorreo((k) => vals[k]), { activo: false, horas: 6, recordatorios: 10 });
   assert.equal(enlaceVencido(hace(-1), ahora), false);

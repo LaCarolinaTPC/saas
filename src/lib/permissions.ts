@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ALL_MODULES, type ModuleKey } from "@/lib/permissions-shared";
@@ -26,6 +27,11 @@ export interface Permissions {
   modules: ModuleKey[];
   /** Tiene un rol super (administrador): todos los permisos. */
   isAdmin: boolean;
+  /**
+   * No se pudo preguntar por la sesión o por los permisos (la base no contestó).
+   * Igual se niega todo, pero el mensaje debe decir la verdad: mensajeSinPermiso.
+   */
+  sinConexion?: boolean;
 }
 
 /** Sin permisos: el default cuando falta identidad o perfil. */
@@ -51,8 +57,14 @@ const NONE: Permissions = {
  */
 export const getCurrentPermissions = cache(async function getCurrentPermissions(): Promise<Permissions> {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { ...NONE };
+  const { data: { user }, error: errorSesion } = await supabase.auth.getUser();
+  if (!user) {
+    // 16-dic-2026: Vercel no lograba conectarse con la base y a quien sí tenía el
+    // permiso le salía «No tienes permiso para ver los candidatos».
+    if (!isAuthRetryableFetchError(errorSesion)) return { ...NONE };
+    console.warn("[permissions] no se pudo comprobar la sesión:", errorSesion.message);
+    return { ...NONE, sinConexion: true };
+  }
 
   // Tras un despliegue con permisos nuevos, la tabla `permisos` se pone al día sola.
   mantenerCatalogoAlDia();
@@ -62,7 +74,7 @@ export const getCurrentPermissions = cache(async function getCurrentPermissions(
     fuente = await permisosDeUsuario(createAdminClient(), user.id);
   } catch (e) {
     console.warn(`[permissions] no se pudieron leer los permisos de ${user.id}:`, e instanceof Error ? e.message : e);
-    return { ...NONE, userId: user.id, userEmail: user.email ?? null };
+    return { ...NONE, userId: user.id, userEmail: user.email ?? null, sinConexion: true };
   }
   if (!fuente.perfil) {
     console.warn(`[permissions] usuario ${user.id} sin perfil: acceso denegado`);
@@ -82,6 +94,10 @@ export const getCurrentPermissions = cache(async function getCurrentPermissions(
 });
 
 export const MENSAJE_SIN_PERMISO = "No tienes permiso para esta acción.";
+export const MENSAJE_SIN_CONEXION = "Gestivo no pudo conectarse con la base de datos. No es un problema de permisos: espere un momento y recargue la página.";
+
+/** El motivo de un acceso negado: el texto de siempre o, si no se pudieron leer los permisos, que falló la conexión. */
+export const mensajeSinPermiso = (perms: Pick<Permissions, "sinConexion">, texto: string = MENSAJE_SIN_PERMISO): string => (perms.sinConexion ? MENSAJE_SIN_CONEXION : texto);
 
 const algunoDe = (perms: Permissions, claves: string[]) => claves.some((c) => puede(perms.efectivos, c));
 
@@ -91,14 +107,14 @@ const algunoDe = (perms: Permissions, claves: string[]) => claves.some((c) => pu
  */
 export async function exigirPermiso(...claves: string[]): Promise<Permissions> {
   const perms = await getCurrentPermissions();
-  if (!algunoDe(perms, claves)) throw new Error(MENSAJE_SIN_PERMISO);
+  if (!algunoDe(perms, claves)) throw new Error(mensajeSinPermiso(perms));
   return perms;
 }
 
 /** Para las que devuelven `{ success: false, error }`: el mensaje, o null si puede. */
 export async function faltaPermiso(...claves: string[]): Promise<string | null> {
   const perms = await getCurrentPermissions();
-  return algunoDe(perms, claves) ? null : MENSAJE_SIN_PERMISO;
+  return algunoDe(perms, claves) ? null : mensajeSinPermiso(perms);
 }
 
 /**

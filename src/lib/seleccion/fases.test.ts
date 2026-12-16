@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { faltasParaCitar, pasoTrasCitar, PASOS_INSCRIPCION, soloFaltaReingreso, type DatosParaCitar } from "./fases";
+import { FALTA_PENDIENTE_A_MANO, faltasParaCitar, pasoTrasCitar, pendienteAMano, PASOS_INSCRIPCION, soloFaltaReingreso, type DatosParaCitar } from "./fases";
 import type { ResultadoPreseleccionGuardado } from "@/lib/contratacion/constants";
 
 const verde = (motivo = "OK") => ({ color: "verde" as const, motivo, origen: null });
@@ -90,4 +90,16 @@ test("queFaltaEnElPaso: dice qué falta en el paso en el que va", async () => {
   assert.match(req[0], /SIMIT/);
   assert.deepEqual(queFaltaEnElPaso({ ...base, paso: "antecedentes", faltanParaCitar: ["El RNMC"] }), ["El RNMC"]);
   assert.match(queFaltaEnElPaso({ ...base, paso: "prueba", pendienteExamenes: "prueba" })[0], /Listo para exámenes/);
+});
+
+test("«Pendiente» puesto a mano se respeta (16-dic-2026)", () => {
+  const e = (x: Partial<NonNullable<Parameters<typeof pendienteAMano>[0]>>) => pendienteAMano({ actor: "usuario", estado_anterior: "antecedentes", estado_nuevo: "pendiente", ...x });
+  assert.equal(e({}), true);
+  assert.equal(e({ actor: "sistema" }), false);
+  assert.equal(e({ estado_anterior: "cierre" }), false); // reabierto: sigue solo
+  assert.equal(e({ estado_anterior: "pendiente", estado_nuevo: "antecedentes" }), false); // ya lo movieron
+  assert.equal(e({ detalle: { sigue_solo: true } }), false); // reinicio del chat de prueba
+  assert.equal(pendienteAMano(null), false);
+  assert.deepEqual(faltasParaCitar({ ...completo, estado: "pendiente", pendienteAMano: true }), [FALTA_PENDIENTE_A_MANO]);
+  assert.match(faltasParaCitar({ ...completo, estado: "pendiente" })[0], /todavía no pasa/);
 });

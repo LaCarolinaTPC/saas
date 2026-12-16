@@ -9,7 +9,7 @@
  */
 import { siCromaActivo } from "@/lib/verificacion/pausa";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getCurrentPermissions, puedeEditarEn, tienePermiso } from "@/lib/permissions";
+import { getCurrentPermissions, mensajeSinPermiso, puedeEditarEn, tienePermiso } from "@/lib/permissions";
 import { getAgenteConClaves } from "@/lib/comunicaciones/agente/config";
 import { configDesdeFormulario, type AgenteFormulario } from "@/lib/comunicaciones/agente/formulario";
 import { actorUsuario, cambiarEstadoProceso, procesoAbiertoPorCedula, registrarEvento } from "@/lib/contratacion/servidor";
@@ -90,7 +90,7 @@ async function exigirPrueba() {
   const perms = await getCurrentPermissions();
   const puede =
     perms.isAdmin || tienePermiso(perms, "candidatos.seleccion_config.ver") || puedeEditarEn(perms, "candidatos.seleccion_config");
-  if (!puede) throw new Error("No tienes permiso para usar el chat de prueba de la selección.");
+  if (!puede) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para usar el chat de prueba de la selección."));
   return perms;
 }
 
@@ -510,7 +510,7 @@ async function reiniciarProcesoPrueba(procesoId: string, actor: ReturnType<typeo
   const { data: p } = await db.from("procesos_contratacion").select("estado, origen").eq("id", procesoId).maybeSingle();
   if (!p || p.origen !== "chat_prueba" || p.estado === "contratado") return;
   if (p.estado !== "pendiente") {
-    await cambiarEstadoProceso(procesoId, "pendiente", { actor, detalle: { motivo: "Reiniciado desde el chat de prueba." } });
+    await cambiarEstadoProceso(procesoId, "pendiente", { actor, detalle: { motivo: "Reiniciado desde el chat de prueba.", sigue_solo: true } });
   }
   await db.from("verificaciones_externas").update({ estado: "reiniciada" }).eq("proceso_id", procesoId).neq("estado", "reiniciada");
   // Las citas y lo que registró el profesor en pruebas anteriores son datos de
@@ -759,7 +759,7 @@ export async function leerCedulaPrueba(imagen: ImagenEntrada, op: { formulario?:
  */
 export async function guardarFotoPrueba(procesoId: string, base64: string, lectura: string | null): Promise<{ ok: boolean; error?: string; ruta?: string }> {
   const perms = await exigirPrueba();
-  if (!perms.isAdmin && !puedeEditarEn(perms, "candidatos.seleccion_config")) return { ok: false, error: "Sin permiso para guardar." };
+  if (!perms.isAdmin && !puedeEditarEn(perms, "candidatos.seleccion_config")) return { ok: false, error: mensajeSinPermiso(perms, "Sin permiso para guardar.") };
   if (typeof base64 !== "string" || base64.length < 100 || base64.length > 1_000_000) return { ok: false, error: "Foto no válida." };
   const db = createAdminClient();
   const { data: p } = await db.from("procesos_contratacion").select("origen").eq("id", procesoId).maybeSingle();
@@ -781,7 +781,7 @@ export async function guardarFotoPrueba(procesoId: string, base64: string, lectu
  */
 export async function descartarFotoPrueba(procesoId: string, ruta: string): Promise<{ ok: boolean; error?: string }> {
   const perms = await exigirPrueba();
-  if (!perms.isAdmin && !puedeEditarEn(perms, "candidatos.seleccion_config")) return { ok: false, error: "Sin permiso." };
+  if (!perms.isAdmin && !puedeEditarEn(perms, "candidatos.seleccion_config")) return { ok: false, error: mensajeSinPermiso(perms, "Sin permiso.") };
   if (typeof ruta !== "string" || !/^procesos\/[0-9a-f-]+\/\d+-foto\.jpg$/.test(ruta) || !ruta.startsWith(`procesos/${procesoId}/`)) {
     return { ok: false, error: "Ruta no válida." };
   }

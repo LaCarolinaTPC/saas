@@ -7,7 +7,7 @@
  * y la excepción, sus permisos especiales.
  */
 import { revalidatePath } from "next/cache";
-import { canAccess, getCurrentPermissions, puedeEditarEn, tienePermiso } from "@/lib/permissions";
+import { canAccess, getCurrentPermissions, mensajeSinPermiso, puedeEditarEn, tienePermiso } from "@/lib/permissions";
 import { actorUsuario, cambiarEstadoProceso } from "@/lib/contratacion/servidor";
 import { rutasParaReconocimiento, registrarReconocimiento, type ResultadoRuta } from "@/lib/seleccion/profesor-servidor";
 import { cerrarPorExamenes, decidirNoApto, examenesDeProceso, registrarExamen, type ExamenVista } from "@/lib/seleccion/examenes-servidor";
@@ -18,7 +18,7 @@ import { aprobarContratacion, condicionesDeProceso, type CondicionesProceso } fr
 import { fechaContratoSugerida } from "@/lib/seleccion/contratado-en-gema-servidor";
 import { gastoDelMes, type GastoDelMes } from "@/lib/seleccion/consumos-servidor";
 import { marcarTipoContacto, tipoDeContacto, type TipoContacto } from "@/lib/seleccion/laboratorio-servidor";
-import { avisosPendientes, citasDeExamenes, confirmarAviso, descartarAviso, type CitaExamen } from "@/lib/seleccion/laboratorio-lectura";
+import { avisosPendientes, citasDeExamenes, confirmarAviso, descartarAviso, guardarArchivoDelAviso, type CitaExamen } from "@/lib/seleccion/laboratorio-lectura";
 import { validarFechaContrato, type EstadoCarpeta } from "@/lib/seleccion/contratacion";
 import type { FaseExamen, ResultadoExamen } from "@/lib/seleccion/examenes";
 
@@ -27,13 +27,13 @@ const fallo = (e: unknown): Resultado => ({ ok: false, error: e instanceof Error
 
 async function exigirLectura() {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("No tienes permiso para ver los candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para ver los candidatos."));
   return perms;
 }
 
 async function exigirEdicion() {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos") || !puedeEditarEn(perms, "candidatos")) throw new Error("No tienes permiso para editar este proceso.");
+  if (!canAccess(perms, "candidatos") || !puedeEditarEn(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para editar este proceso."));
   return perms;
 }
 
@@ -84,10 +84,10 @@ export async function datosEntrega3(procesoId: string): Promise<DatosEntrega3> {
   };
 }
 
-export async function registrarExamenFicha(procesoId: string, fase: FaseExamen, resultado: ResultadoExamen, observacion: string, causa?: string | null): Promise<Resultado & { proponeCierre?: boolean }> {
+export async function registrarExamenFicha(procesoId: string, fase: FaseExamen, resultado: ResultadoExamen, observacion: string, causa?: string | null): Promise<Resultado & { proponeCierre?: boolean; fase2YaHecha?: boolean }> {
   try {
     const perms = await exigirEdicion();
-    const r = await registrarExamen(procesoId, { fase: Number(fase) as FaseExamen, resultado, observacion, causa }, actorUsuario(perms));
+    const r = await registrarExamen(procesoId, { fase: Number(fase) as FaseExamen, resultado, observacion, causa, anotarTerminado: true }, actorUsuario(perms));
     refrescar();
     return r;
   } catch (e) {
@@ -191,7 +191,7 @@ export async function aprobarContratacionFicha(procesoId: string, aprobar: boole
   try {
     const perms = await getCurrentPermissions();
     if (!canAccess(perms, "candidatos") || !tienePermiso(perms, "candidatos.aprobar_contratacion")) {
-      return { ok: false, error: "No tienes permiso para dar el visto bueno de contratación." };
+      return { ok: false, error: mensajeSinPermiso(perms, "No tienes permiso para dar el visto bueno de contratación.") };
     }
     const r = await aprobarContratacion(procesoId, aprobar, actorUsuario(perms));
     refrescar();
@@ -211,7 +211,7 @@ export async function contratarFicha(procesoId: string, justificacion?: string, 
     const perms = await exigirEdicion();
     const j = String(justificacion ?? "").trim();
     if (j) {
-      if (!tienePermiso(perms, "candidatos.contratar_con_excepcion")) return { ok: false, error: "No tienes permiso para contratar con excepción." };
+      if (!tienePermiso(perms, "candidatos.contratar_con_excepcion")) return { ok: false, error: mensajeSinPermiso(perms, "No tienes permiso para contratar con excepción.") };
       if (j.length < 15) return { ok: false, error: "Escriba la justificación de la excepción (al menos una frase)." };
     }
     const fecha = String(fechaContrato ?? "").trim();
@@ -258,6 +258,20 @@ export async function confirmarAvisoLaboratorio(avisoId: string, procesoId: stri
   }
 }
 
+/** Solo el archivo del aviso a la carpeta del aspirante, sin registrar un resultado. */
+export async function guardarArchivoAvisoLaboratorio(avisoId: string, procesoId: string, fase: 1 | 2): Promise<Resultado> {
+  try {
+    const perms = await exigirEdicion();
+    if (fase !== 1 && fase !== 2) return { ok: false, error: "Elija la fase." };
+    if (!procesoId) return { ok: false, error: "Elija el aspirante." };
+    const r = await guardarArchivoDelAviso(String(avisoId), { procesoId: String(procesoId), fase }, actorUsuario(perms));
+    refrescar();
+    return r;
+  } catch (e) {
+    return fallo(e);
+  }
+}
+
 export async function descartarAvisoLaboratorio(avisoId: string): Promise<Resultado> {
   try {
     const perms = await exigirEdicion();
@@ -281,7 +295,7 @@ export async function citasExamenesProximas(desde: string, hasta: string): Promi
 
 export async function tipoContactoBandeja(telefono: string): Promise<TipoContacto> {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "comunicaciones")) throw new Error("No tienes permiso para la bandeja.");
+  if (!canAccess(perms, "comunicaciones")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para la bandeja."));
   return tipoDeContacto(String(telefono));
 }
 
@@ -289,7 +303,7 @@ export async function tipoContactoBandeja(telefono: string): Promise<TipoContact
 export async function marcarContactoBandeja(telefono: string, tipo: TipoContacto): Promise<Resultado> {
   try {
     const perms = await getCurrentPermissions();
-    if (!canAccess(perms, "comunicaciones") || !puedeEditarEn(perms, "comunicaciones")) return { ok: false, error: "No tienes permiso para cambiar el contacto." };
+    if (!canAccess(perms, "comunicaciones") || !puedeEditarEn(perms, "comunicaciones")) return { ok: false, error: mensajeSinPermiso(perms, "No tienes permiso para cambiar el contacto.") };
     const r = await marcarTipoContacto(String(telefono), tipo);
     revalidatePath("/comunicaciones");
     return r;

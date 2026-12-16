@@ -25,7 +25,7 @@ export interface ResultadoDocumentos {
 export async function ejecutarDocumentosPendientes(ahora: Date = new Date(), opciones: { soloProcesos?: string[] } = {}): Promise<ResultadoDocumentos> {
   const r: ResultadoDocumentos = { recordados: 0 };
   if (await topeAlcanzado()) return { ...r, omitida: "tope mensual del gasto alcanzado" };
-  const dias = Math.max(1, Number(valorAjuste<unknown>(await leerAjustes(), "documentos_pendientes_dias", 2)) || 2);
+  const dias = Math.max(1, Number(valorAjuste<unknown>(await leerAjustes(), "documentos_pendientes_dias", 3)) || 3);
   const limite = new Date(ahora.getTime() - dias * 86_400_000).toISOString();
   const db = createAdminClient();
   let consulta = db

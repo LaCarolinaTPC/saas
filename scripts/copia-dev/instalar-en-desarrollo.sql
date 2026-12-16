@@ -98,6 +98,7 @@ DECLARE
   v_cols  text[];
   v_sql   text;
   v_lista text;
+  v_valores text;
   v_set   text;
   v_filas jsonb := p_filas;
   f       jsonb;
@@ -126,6 +127,13 @@ BEGIN
   IF v_cols IS NULL THEN RAISE EXCEPTION 'La tabla % no tiene columnas en común con producción', p_tabla; END IF;
 
   SELECT string_agg(format('%I', c), ', ') INTO v_lista FROM unnest(v_cols) c;
+  -- Un «null» de JSON en un campo obligatorio llega como vacío: se devuelve a «null» de JSON.
+  SELECT string_agg(CASE WHEN a.attnotnull AND a.atttypid IN ('jsonb'::regtype, 'json'::regtype)
+                         THEN format('COALESCE(%1$I, ''null''::%2$s)', c, a.atttypid::regtype)
+                         ELSE format('%I', c) END, ', ' ORDER BY n)
+    INTO v_valores
+    FROM unnest(v_cols) WITH ORDINALITY u(c, n)
+    JOIN pg_attribute a ON a.attrelid = format('public.%I', p_tabla)::regclass AND a.attname = u.c;
   SELECT string_agg(format('%1$I = EXCLUDED.%1$I', c), ', ') INTO v_set
     FROM unnest(v_cols) c
    WHERE c <> ALL (v_llave)
@@ -136,8 +144,8 @@ BEGIN
                         AND a.attname = c AND a.attidentity = 'a');
 
   v_sql := format(
-    'INSERT INTO public.%1$I (%2$s) OVERRIDING SYSTEM VALUE SELECT %2$s FROM jsonb_populate_recordset(NULL::public.%1$I, $1)',
-    p_tabla, v_lista);
+    'INSERT INTO public.%1$I (%2$s) OVERRIDING SYSTEM VALUE SELECT %3$s FROM jsonb_populate_recordset(NULL::public.%1$I, $1)',
+    p_tabla, v_lista, v_valores);
   IF cardinality(v_llave) > 0 THEN
     v_sql := v_sql || ' ON CONFLICT (' || (SELECT string_agg(format('%I', c), ', ') FROM unnest(v_llave) c) || ') '
       || CASE WHEN v_set IS NULL THEN 'DO NOTHING' ELSE 'DO UPDATE SET ' || v_set END;

@@ -101,3 +101,14 @@ test("laboratorio: en la fase 1, apto con la frase, una variante o si la IA enti
   assert.equal(interpretarLecturaLaboratorio('[{"nombre":"JUAN PEREZ","cedula":"1096229643","fase":1,"resultado":"apto","frase":true}]')![0].frase, true);
   assert.equal(interpretarLecturaLaboratorio('[{"nombre":"JUAN PEREZ","resultado":"apto","frase":false}]')![0].frase, undefined);
 });
+
+test("aviso de alguien ya cerrado o contratado: el proceso más reciente de esa persona (16-dic-2026)", async () => {
+  const { asociarTerminado } = await import("./laboratorio");
+  const p = (id: string, cedula: string, nombre: string) => ({ id, cedula, nombre, estado: "cierre" });
+  // Creado dos veces, con el nombre escrito distinto; del más reciente al más viejo.
+  const lista = [p("nuevo", "77.091.097", "DEIBYS ANTONIO TAPIA AMADOR"), p("viejo", "77091097", "DEYBIS TAPIA AMADOR"), p("otro", "5", "MARIO TAPIA RUIZ")];
+  assert.equal(asociarTerminado({ cedula: "77091097", nombre: null }, lista)?.id, "nuevo");
+  assert.equal(asociarTerminado({ cedula: null, nombre: "DEYBIS TAPIAS" }, lista)?.id, "nuevo");
+  assert.equal(asociarTerminado({ cedula: null, nombre: "TAPIA" }, lista), null, "una sola palabra no basta");
+  assert.equal(asociarTerminado({ cedula: null, nombre: "JUAN PEREZ" }, [p("a", "1", "JUAN PEREZ DIAZ"), p("b", "2", "JUAN PEREZ SOTO")]), null, "dos personas: lo elige alguien");
+});

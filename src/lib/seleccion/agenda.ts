@@ -338,13 +338,16 @@ export function noCitarAntesDe(p: { viveFuera: boolean; ciudad: string | null | 
     const f = enMes(MESES.indexOf(conDia[2]) + 1, Number(conDia[1]));
     if (f) return f;
   }
-  const enDias = /\ben (\d{1,2}|una|dos|tres|quince|ocho) (dia|dias|semana|semanas)\b/.exec(t);
+  const enDias = /\ben (?:unos |unas |como )?(\d{1,2}|una|dos|tres|quince|ocho) (dia|dias|semana|semanas)\b/.exec(t);
   if (enDias) {
     const n = { una: 1, dos: 2, tres: 3, ocho: 8, quince: 15 }[enDias[1] as "una"] ?? Number(enDias[1]);
     const f = dentro(sumarDias(hoy, enDias[2].startsWith("semana") ? n * 7 : n));
     if (f) return f;
   }
   if (/\b(proxima|otra|siguiente) semana\b|\bsemana (que viene|entrante|siguiente)\b/.test(t)) return sumarDias(hoy, 8 - diaIso(hoy));
+  // «El viernes»: el que sigue (16-dic-2026).
+  const dia = DIAS.findIndex((x) => new RegExp(`\\b${normalizar(x)}\\b`).test(t));
+  if (dia >= 0) return sumarDias(hoy, (dia - (diaIso(hoy) % 7) + 7) % 7 || 7);
   const mes = MESES.findIndex((m) => new RegExp(`\\b${m}\\b`).test(t));
   if (mes >= 0 && mes + 1 !== mesHoy) {
     const f = enMes(mes + 1, 1);
@@ -352,29 +355,6 @@ export function noCitarAntesDe(p: { viveFuera: boolean; ciudad: string | null | 
   }
   if (CERCA.some((c) => ciudad.includes(c))) return null;
   return sumarDias(hoy, DIAS_DESDE_LEJOS);
-}
-
-export type AccionPropuesta = "reintentar" | "segundo_aviso" | null;
-
-/**
- * Qué hacer con una cita propuesta que no se ha confirmado (15-dic-2026; antes
- * se quedaba quieta para siempre):
- * - no salió (WhatsApp la rechazó o no había por dónde): se reintenta, hasta 3 veces;
- * - no contestó: un segundo y último mensaje a las `HORAS_SEGUNDO_AVISO`.
- * Si escribió después de la propuesta o pidió otra fecha, lo atiende el asistente.
- */
-export const HORAS_SEGUNDO_AVISO = 20;
-export const MAX_INTENTOS_PROPUESTA = 3;
-export function accionPropuesta(
-  p: { at: string; envio: string | null; otraFecha: boolean; enviadas: number; intentos: number; ultimoEntranteAt: string | null },
-  ahora: Date
-): AccionPropuesta {
-  const horas = (ahora.getTime() - Date.parse(p.at)) / 3_600_000;
-  if (p.otraFecha) return null;
-  if (p.envio === "fallido" || p.envio === "sin_plantilla" || p.envio === "falta_dato") return p.intentos < MAX_INTENTOS_PROPUESTA && horas >= 1 ? "reintentar" : null;
-  if (p.envio !== "enviado" || p.enviadas >= 2 || horas < HORAS_SEGUNDO_AVISO) return null;
-  if (p.ultimoEntranteAt && Date.parse(p.ultimoEntranteAt) > Date.parse(p.at)) return null;
-  return "segundo_aviso";
 }
 
 const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
@@ -471,7 +451,28 @@ export function interpretarRespuestaCita(texto: string): RespuestaCita {
   if (/^(si|sii+|claro|listo|ok|okay|dale|confirmo|confirmado|de acuerdo|ahi estare|alla estare|si voy|si señor|si señora|si claro|si confirmo|si asisto|si asistire|voy|asistire|alli estare)\b/.test(t)) {
     return "confirma";
   }
+  if (diceNosVemos(t)) return "confirma";
   return null;
+}
+
+/** Lo que puede acompañar a «nos vemos» sin cambiarle el sentido: saludos, el día y la hora. */
+const JUNTO_A_NOS_VEMOS = new Set(
+  ("si claro listo ok okay dale bueno bien vale perfecto entonces pues gracias muchas senor senora senorita manana hoy alla ahi alli el la las a al de del dia una p m am pm tarde dios mediante quiere primero favor").split(" ")
+);
+
+/**
+ * «Mañana nos vemos», «Listo, nos vemos el miércoles»: viene (16-dic-2026: se quedó sin
+ * cita uno que escribió «Mañana nos vems»). Cualquier otra palabra («nos vemos en enero»,
+ * «nos vemos luego») lo deja sin leer: lo atiende el asistente.
+ */
+function diceNosVemos(t: string): boolean {
+  if (!/\bnos (vemos|vems|vemo|vemoss|bemos)\b/.test(t)) return false;
+  const dias = DIAS.map(normalizar);
+  return t
+    .replace(/\bnos (vemos|vems|vemo|vemoss|bemos)\b/, " ")
+    .split(" ")
+    .filter(Boolean)
+    .every((w) => JUNTO_A_NOS_VEMOS.has(w) || dias.includes(w) || MESES.includes(w) || /^\d{1,2}$/.test(w));
 }
 
 /** Pide anular la cita. No cuenta una pregunta ni «no me cancelen la cita». */
@@ -480,14 +481,36 @@ function pideAnularCita(t: string): boolean {
   return /\b(anul|cancel)\w*\b.{0,20}\b(cita|prueba|citacion)\b/.test(t);
 }
 
-/** Días y meses nombrados en un texto ya normalizado que no son los de `fecha`. */
-function nombraOtroDia(t: string, fecha: string): boolean {
+/** Días y meses que también son nombres o apellidos, cuando no los acompaña nada que los haga fecha: «Hola, Julio». */
+const TAMBIEN_NOMBRE = /(?<!\b(?:en|de|a|para|hasta|desde|este|proximo|mes|el|del|y|o) )\b(?:julio|abril|mayo|domingo)\b(?! \d)/g;
+
+/**
+ * Días y meses nombrados en un texto ya normalizado que no son los de `fecha`.
+ * `nuestro`: el mensaje es de la empresa y puede llamarlo por su nombre (16-dic-2026: a
+ * «Hola, Julio. ¿Puedes venir el jueves 10 de diciembre?» el «sí» quedaba en duda por «julio»).
+ */
+function nombraOtroDia(texto: string, fecha: string, nuestro = false): boolean {
+  const t = nuestro ? texto.replace(TAMBIEN_NOMBRE, " ") : texto;
   const [, mes, dia] = fecha.split("-").map(Number);
   const suyo = DIAS[diaIso(fecha) % 7];
   if (DIAS.some((d) => d !== suyo && new RegExp(`\\b${normalizar(d)}\\b`).test(t))) return true;
   if (MESES.some((m, i) => i + 1 !== mes && new RegExp(`\\b${m}\\b`).test(t))) return true;
   return [...t.matchAll(/\b(\d{1,2}) de ([a-z]+)\b/g)].some((x) => MESES.includes(x[2]) && Number(x[1]) !== dia)
     || [...t.matchAll(/\bel (\d{1,2})\b/g)].some((x) => Number(x[1]) !== dia);
+}
+
+/**
+ * El día que nombra con «hoy» o «mañana», o el día de la semana de la cita: true si es el de
+ * `fecha`, false si es otro, null si no nombra ninguno. «Mañana en la mañana» es mañana;
+ * «en la mañana» sola es la hora.
+ */
+function nombraSuDia(t: string, fecha: string, hoy: string): boolean | null {
+  const manana = new Date(Date.parse(`${hoy}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const sinHora = t.replace(/\b(en|por|de) la manana\b/g, " ");
+  if (/\bpasado manana\b/.test(sinHora)) return false;
+  if (/\bmanana\b/.test(sinHora)) return fecha === manana;
+  if (/\bhoy\b/.test(sinHora)) return fecha === hoy;
+  return new RegExp(`\\b${normalizar(DIAS[diaIso(fecha) % 7])}\\b`).test(sinHora) ? true : null;
 }
 
 /**
@@ -502,7 +525,7 @@ export type ReferenciaRespuesta = "persona" | "otra_fecha" | "cita" | "otro";
 export function referenciaDeMensaje(anterior: string, fecha: string): ReferenciaRespuesta {
   const t = normalizar(anterior);
   if (/\b(una persona|gestion humana|un asesor|una asesora|alguien|un companero|una companera)\b.{0,60}\b(te|le|se) (escrib|contact|llam|comunic)\w*/.test(t)) return "persona";
-  if (nombraOtroDia(t, fecha)) return "otra_fecha";
+  if (nombraOtroDia(t, fecha, true)) return "otra_fecha";
   const [, mes, dia] = fecha.split("-").map(Number);
   return new RegExp(`\\b${dia} de ${MESES[mes - 1]}\\b|\\b${normalizar(DIAS[diaIso(fecha) % 7])}\\b`).test(t) ? "cita" : "otro";
 }
@@ -527,11 +550,14 @@ function preguntaSiViene(anterior: string): boolean | null {
  * día ofreció, o una persona si el asistente está pausado. Un «no» suelto solo
  * cuenta si le preguntamos si podía venir ese día.
  *
- * `estado`: el de la cita guardada, o «propuesta» si todavía no se guarda.
+ * Si él mismo nombra el día de la cita («mañana nos vemos», 16-dic-2026), vale aunque el
+ * mensaje anterior fuera un saludo; si nombra otro («mañana» y la cita no es mañana), en duda.
+ *
+ * `estado`: el de la cita guardada, o «propuesta» si todavía no se guarda. `hoy`: AAAA-MM-DD en Bogotá.
  */
 export function leerRespuestaCita(
   texto: string,
-  p: { fecha: string; anterior: string | null; estado: EstadoCita | "propuesta" }
+  p: { fecha: string; anterior: string | null; estado: EstadoCita | "propuesta"; hoy?: string }
 ): { respuesta: RespuestaCita; enDuda: boolean } {
   const r = interpretarRespuestaCita(texto);
   const anterior = p.anterior?.trim();
@@ -543,9 +569,11 @@ export function leerRespuestaCita(
   if (r === "confirma") {
     const duda = { respuesta: null, enDuda: true };
     // «Sí, pero el lunes», «listo, en enero»: acepta otro día, no este.
-    if (nombraOtroDia(t, p.fecha)) return duda;
+    const suDia = nombraSuDia(t, p.fecha, p.hoy ?? fechaBogota(new Date().toISOString()));
+    if (nombraOtroDia(t, p.fecha) || suDia === false) return duda;
     if (!ref) return si(r);
     if (ref === "otra_fecha") return duda;
+    if (ref === "otro" && suDia) return si(r);
     if (ref === "cita" && preguntaSiViene(anterior!) !== false) return si(r);
     if (p.estado === "propuesta") return duda;
     // Con la cita guardada, el recordatorio («te esperamos hoy») no nombra el día: sigue valiendo.

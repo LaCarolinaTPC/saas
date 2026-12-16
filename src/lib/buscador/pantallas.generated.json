@@ -125,6 +125,11 @@
     "soloAdmin": false
   },
   {
+    "href": "/candidatos/resumen",
+    "titulo": "Resumen",
+    "soloAdmin": false
+  },
+  {
     "href": "/candidatos/seleccion",
     "titulo": "Seleccion",
     "soloAdmin": false

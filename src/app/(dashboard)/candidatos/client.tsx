@@ -3,8 +3,9 @@
 import { usePermisos } from "@/components/permisos/permisos-provider";
 import { confirmar } from "@/components/ui/confirmar";
 import { leerFicha } from "@/lib/lectura-ficha";
+import { mesesParaElegir } from "@/lib/seleccion/resumen-mes";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { BarChart3, Brain, CalendarClock, ClipboardList, LayoutGrid, List, Users, Trash2, MoreHorizontal, Eye, Briefcase, X, Route, Stethoscope, FlaskConical, UserPlus } from "lucide-react";
+import { BarChart3, Brain, CalendarClock, ClipboardList, LayoutGrid, List, ListChecks, Users, Trash2, MoreHorizontal, Eye, Briefcase, X, Route, Stethoscope, FlaskConical, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { KanbanProcesos } from "@/components/candidatos/kanban-procesos";
 import { AgendaDia } from "@/components/seleccion/agenda-dia";
@@ -49,6 +50,7 @@ function getInitials(name: string): string {
 }
 
 export function CandidatosClient({ vacancies, tablero, procesos }: CandidatosClientProps) {
+  const puede = usePermisos();
   const [view, setView] = useState<View>("procesos");
   const [vacancyFilter, setVacancyFilter] = useState("all");
 
@@ -77,7 +79,7 @@ export function CandidatosClient({ vacancies, tablero, procesos }: CandidatosCli
       ? (pipeline ?? [])
       : (pipeline ?? []).filter((r) => r.vacancy_id === vacancyFilter);
   // Tablero por mes (27-nov-2026): llega el mes actual; otro mes (o «todos») se pide al elegirlo.
-  const meses = useMemo(() => mesesDelTablero(), []);
+  const meses = useMemo(() => mesesParaElegir(), []);
   const [mesTablero, setMesTablero] = useState(meses[0].valor);
   const [otroMes, setOtroMes] = useState<{ mes: string; filas: ProcesoContratacion[] } | null>(null);
   const [cargandoMes, setCargandoMes] = useState(false);
@@ -124,6 +126,15 @@ export function CandidatosClient({ vacancies, tablero, procesos }: CandidatosCli
       <Button variant={view === "tabla" ? "default" : "ghost"} size="sm" onClick={() => setView("tabla")} className={view === "tabla" ? "bg-[#4F46E5] text-white hover:bg-[#4338CA]" : "text-gray-500"}>
         <List className="h-4 w-4" /> Tabla
       </Button>
+      {/* 16-dic-2026: en qué va cada persona del mes, con Excel y PDF. */}
+      {puede("candidatos.resumen") && (
+        <Link
+          href="/candidatos/resumen"
+          className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-[#4F46E5] hover:bg-[#EEF2FF]"
+        >
+          <ListChecks className="h-4 w-4" /> Resumen
+        </Link>
+      )}
       {/* 4-dic-2026: inscribir a mano con el mismo camino del asistente (RUNT, SIMIT, antecedentes, cita). */}
       <Link
         href="/candidatos/inscribir"
@@ -448,18 +459,4 @@ function CandidateActions({ id, name, hasVacancy, vacancies, onCambio }: { id: s
       )}
     </>
   );
-}
-
-/** Los meses del filtro del tablero: el actual y los 11 anteriores, más «todos» (en curso de cualquier mes). */
-function mesesDelTablero(): { valor: string; texto: string }[] {
-  const ahora = new Date(Date.now() - 5 * 3_600_000);
-  const lista: { valor: string; texto: string }[] = [];
-  for (let i = 0; i < 12; i++) {
-    const d = new Date(Date.UTC(ahora.getUTCFullYear(), ahora.getUTCMonth() - i, 1));
-    const valor = d.toISOString().slice(0, 7);
-    const texto = d.toLocaleDateString("es-CO", { month: "long", year: "numeric", timeZone: "UTC" });
-    lista.push({ valor, texto: `${i === 0 ? "Este mes · " : ""}${texto.charAt(0).toUpperCase()}${texto.slice(1)}` });
-  }
-  lista.push({ valor: "todos", texto: "En curso (todos los meses)" });
-  return lista;
 }

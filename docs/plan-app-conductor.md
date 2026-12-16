@@ -1,9 +1,10 @@
-# Gestivo Ruta: app de tableta para el conductor
+# Gestivo Ruta: tableta para aprender las rutas
 
 Plan vivo del proyecto. «Gestivo Ruta» es un nombre de trabajo.
 
 - **Documento para gerencia:** [app-conductor-propuesta-gerencia.pdf](app-conductor-propuesta-gerencia.pdf), generado desde [app-conductor-propuesta-gerencia.html](app-conductor-propuesta-gerencia.html).
-- **Estado (14-dic-2026):** propuesta sin presentar, 14 páginas (12 + anexo de Android con costos); revisada el 14-dic (ver «Revisión del 14-dic»). No hay código de la app.
+- **Estado (15-dic-2026):** propuesta sin presentar, 12 páginas. No hay código de la app.
+- **Cambio de idea del 15-dic:** antes era una tableta fija en 3 buses, con datos móviles, novedades en línea y despacho. Ese plan se quitó; está en git (commit 6031513).
 
 Para regenerar el PDF después de editar el HTML (desde la raíz del repositorio, Git Bash):
 
@@ -14,194 +15,280 @@ Para regenerar el PDF después de editar el HTML (desde la raíz del repositorio
   "file:///$(pwd -W | sed 's/ /%20/g')/docs/app-conductor-propuesta-gerencia.html"
 ```
 
-Si se cambia algo aquí que gerencia deba ver (etapas, avisos, compras, decisiones), hay que cambiarlo también en el HTML.
+Si se cambia algo aquí que gerencia deba ver (etapas, precios, decisiones), hay que cambiarlo también en el HTML.
 
 ## Qué es
 
-Una tableta fija en el bus, al estilo Waze, que:
+Una tableta económica, solo wifi, con la que un conductor aprende una ruta. **Funciona como Waze, pero sigue la ruta de la empresa y no necesita internet:** anuncia los giros, el límite de velocidad y los puntos donde se marca la cartulina, y si el bus se sale le muestra cómo volver. Casi todo sale solo; a mano se escriben solo algunos avisos.
 
-- muestra la ruta y la posición del bus, y da indicaciones del próximo giro con voz;
-- trae de Gestivo la ruta del día, las novedades de la operación y la configuración;
-- avisa al conductor: velocidad, novedades, desvío y sentido, paraderos y regularidad.
-
-## Decisiones tomadas (14-dic-2026)
+## Decisiones tomadas (15-dic-2026)
 
 | Tema | Decisión |
 |---|---|
-| Tecnología | App web dentro de Gestivo. App Android nativa solo después, si el piloto lo pide. |
-| Alcance inicial | Piloto en una ruta con 3 buses. Se compran 4 tabletas económicas: 3 para los buses y 1 para desarrollo (decisión del 14-dic: lo más barato posible para probar, sin tabletas resistentes). |
-| Documento para gerencia | Etapas en orden, sin fechas; lista lo que hay que aprobar y comprar. Los precios van solo en el anexo de costos. |
-| Avisos de la versión inicial | Velocidad, novedades de la operación, desvío y sentido, paraderos y regularidad. |
+| Para quién | Aspirantes en reconocimiento de ruta y conductores ya contratados que cambian de ruta |
+| Modos | En la calle, guiado por GPS; y estudio, sin salir |
+| Avisos | Casi todos automáticos. A mano, solo ciertas advertencias para partes de la ruta |
+| Fuera de la ruta | Muestra el camino de regreso, giro a giro, calculado en la tableta |
+| Conexión | Sin datos móviles. Wifi en la oficina para bajar rutas y subir resúmenes |
+| Registro | Se sube un resumen de cada práctica. Si la aprendió lo decide el coordinador, como hoy |
+| Compra | Gerencia ve tres opciones: una (recomendada para probar), dos o tres tabletas |
+| Tecnología | App Android |
 
-## Cómo se configuran el bus y la ruta
+## Estado de los datos
 
-1. **La ruta, una vez, en Gestivo.** Operativo sube el trazado (KML de Google My Maps) con sus paraderos en Operativo › Rutas y marca las zonas de cuidado con su límite. Una versión nueva del trazado llega sola a las tabletas.
-2. **La tableta se une a su bus, una vez.** Muestra un código de 6 dígitos que vence a los 10 minutos; Operativo lo escribe en Gestivo (Operativo › Tabletas, pantalla nueva) y elige el bus. Mismo mecanismo de las pantallas informativas. Cambiar de bus exige volver a unirla.
-3. **El viaje del día llega solo (por construir).** Antes de salir muestra el viaje programado (`programacion`) y lo confirma con el despacho (`viajeActual`). Hoy `historico_despacho` se trae una vez al día (cron 03:00) y solo se refresca cuando alguien abre Marcaciones (`despacho-al-dia.ts`, cada 15 min): la API de la tableta debe disparar ese refresco, uno compartido para todas, no uno por tableta.
-4. **Excepción: sin despacho o cambio de ruta.** La tableta deja elegir la ruta de la lista de GEMA solo con el bus detenido, u Operativo la asigna desde Gestivo. Se guarda quién la eligió.
+Consultado el 15-dic-2026 en desarrollo, con la copia de producción de ese día:
 
-## Estados de la pantalla del conductor
-
-| Caso | Franja | Velocidad | Voz |
+| Ruta (nombre exacto en GEMA) | Trazado | Viajes del 9 al 15 dic | Puntos de marcación, con los minutos desde la salida |
 |---|---|---|---|
-| En ruta, normal | Ninguna | Negra | Solo giros y paraderos |
-| Exceso de velocidad | Roja: «Baje la velocidad · Límite N» | Roja | Sí; se quita sola al bajar |
-| Zona de cuidado | Amarilla: «Zona escolar a 100 m · Límite N» | Según el límite de la zona | Sí, antes de entrar |
-| Fuera de la ruta o sentido contrario | Roja: «Se salió de la ruta · Regrese» | Normal | Sí; la tarjeta del giro muestra hacia dónde queda la ruta y a qué distancia |
-| Novedad en el camino | Amarilla con la novedad y la distancia | Normal | Sí, al acercarse |
-| Sin señal | Ninguna; etiqueta «Sin señal · ruta guardada» | Normal | Sigue guiando |
+| A - 16 MIRAMAR | 54,5 km | 490 | K8-C38B 26 · Calancala 46 · Alameda 96 · Autónoma 121 · Troja 136 · Terminal 191 |
+| A - 16 MIRAMAR - GAVIOTAS | 53,5 km | 364 | Los mismos seis, con los mismos minutos |
+| A -- 16 MIRAMAR | 33,9 km | 427 | K8-C38B 26 · Calancala 46 · Hotel del Prado 61 · Troja 71 · Terminal 126 |
+| D - 6 ECOLOGICA - CALLE 30 | 70,2 km | 623 | Las Mallas 26 · Portal Prado 63 · Villa Carolina 87 · Alameda 103 · Villa Carolina (vuelta) 138 · Antiguo Rex 161 · Terminal 199 |
+| D - 7 ECOLOGICA - CALLE 17 | 71,3 km | 602 | Las Mallas 26 · Calle 30 con 38 63 · Villa Carolina 93 · Alameda 108 · Villa Carolina (vuelta) 140 · Antiguo Rex 166 · Terminal 204 |
+| B-17 MALLORQUIN | **Falta** | 1 | Los mismos siete de la D - 7 |
 
-## De dónde salen la ruta, los límites y las zonas (página 8 del documento)
+Son las seis rutas que GEMA usó en los últimos 45 días. Los minutos son el valor más común del 14-dic y **cambian según la hora**: en la A - 16, Alameda va de 63 a 97. La app debe llevar la tabla por hora de salida, no un solo número. Mallorquín solo tiene un viaje registrado, el 14-dic: dibujar su trazado no es urgente.
 
-Regla: **Gestivo propone, Operativo confirma**; nada llega a la tableta sin revisión de una persona. Manda siempre la señal de la vía.
+### No hay paraderos: hay puntos de marcación
 
-| Dato | Fuente | Estado |
+En la ciudad estas rutas no tienen paraderos definidos; lo que el conductor debe aprender es **dónde marca la cartulina** (aclarado por el usuario el 15-dic). Gestivo ya recibe esos puntos de GEMA:
+
+- **Cuáles, en qué orden y a qué hora:** tabla `cumplimientos` (`ruta`, `punto_control`, `abreviatura`, `hora_despacho`, `hora_cumplimiento`). En los 2.507 viajes del 9 al 15 de diciembre, cada ruta tuvo siempre la misma secuencia. La llave del punto es la `abreviatura`: Villa Carolina sale dos veces (VLL-S y VLL-B).
+- **Dónde quedan:** `cumplimientos` no trae coordenada. `puntos_virtuales` tiene una geocerca con el mismo nombre para los 12 puntos (`cod_pv`). Con la posición de los buses a la hora real de paso del 14-dic, los de las cinco rutas con trazado cayeron a 15 m o menos de su ruta.
+- **Cuidado al ubicarlos en el avance:** si la ida y la vuelta van por la misma calle, la posición sola no basta. En la A -- 16, K8-C38B se proyectó en el km 27,7 (la vuelta) cuando es el primer punto. Hay que obligar a que los puntos queden en el orden de la planilla.
+- **Supuesto por confirmar con Operativo:** que los puntos de control de GEMA son los mismos sitios donde se marca la cartulina, incluida la terminal.
+
+## Qué sale solo y qué se escribe a mano
+
+Pedido el 15-dic: que no haya que cargar todo manualmente. Medido ese día sobre las cinco rutas con trazado, con el historial de Gestivo y OpenStreetMap (zona metropolitana):
+
+| Aviso | Fuente | Qué se encontró |
 |---|---|---|
-| Trazado | KML que Operativo sube (`operativo_rutas_kml`). Alternativa: grabarlo con la tableta haciendo la ruta una vez | Carga: ya está. Grabación: por construir. Gestivo **no** guarda el recorrido histórico del GPS (solo `gps_ultimas_posiciones`) |
-| Paraderos | Mismo KML; comparables con las celdas del mapa de calor de pasajeros (`get_mapa_calor`, migraciones 056/060) | Dato: ya está. Comparación: por construir |
-| Límite general | Ley 2251 de 2022 (art. 106 del Código de Tránsito): 50 km/h en vías urbanas; la autoridad puede fijar menores con señal | **Por decidir**: `getParametrosVelocidad` cuenta el exceso desde 60 km/h |
-| Límite por calle | Etiqueta `maxspeed` de OpenStreetMap (gratis, mismo origen del mapa PMTiles) | Cobertura en Barranquilla **sin medir** (la consulta a Overpass no respondió el 14-dic). Lo que falte lo pone Operativo |
-| Colegios, hospitales, clínicas | OpenStreetMap (`amenity=school|hospital|clinic`) cruzado con el trazado | Por construir |
-| Sitios de exceso | Tabla `velocidades` (latitud/longitud por evento) | Dato: ya está. Falta agruparlo y proponerlo como zona |
-| Frenadas y giros bruscos | `gps_eventos` (latitud/longitud) | Igual |
-| Sitios de accidentes | Accidentabilidad: solo `direccion` en texto | Por construir: geocodificar o marcar a mano |
-| Novedades | `operativo_novedades` + verificación en la web | Falta la coordenada |
-| Congestión en vivo y límites de pago | Google Roads «Speed Limits» (solo clientes de Asset Tracking, ~US$ 20 por 1.000, por confirmar), HERE, TomTom | Después del piloto; por cotizar |
+| Giros con nombre de calle | Trazado + OSM | 100 % del recorrido cae sobre vías de OSM y en el sentido correcto; 97 % con nombre |
+| Límite de velocidad | OSM (`maxspeed`) y, donde falta, la ley | Entre 44 % y 56 % del recorrido lo trae |
+| Zonas donde los buses corren | `velocidades` | Ver la tabla de abajo |
+| Colegios (a 70 m o menos) | OSM | De 6 a 22 por ruta |
+| Cámaras (a 15 m o menos) | OSM | De 3 a 10 por ruta |
+| Puntos de marcación | GEMA | De 5 a 7 por ruta |
 
-No confirmado: el 30 km/h de zonas escolares y residenciales (los resultados de búsqueda no mostraron la cifra); en las maquetas el 30 es un ejemplo de zona que marca Operativo.
+**A mano:** carril que conviene, curva donde hay que abrirse, hueco, calle por donde el bus no debe pasar. La guía funciona sin ninguno.
 
-## Novedades y demás avisos en la pantalla (página 4 del documento)
+### La velocidad de Gestivo dice dónde se corre, no cuál es el límite
 
-Solo llegan las novedades de la ruta del bus y del día; siempre en amarillo; se quitan cuando Operativo las cierra. Las categorías de flota, personal y fallas no van al conductor (propuesta mía, sin confirmar con Operativo).
+- `velocidades` (desde 50 km/h, unas 1.700 filas al día) sirve para señalar zonas de riesgo. **No sirve para deducir el límite:** el bus que se excede también queda registrado.
+- `puntos_virtuales` trae la velocidad en unas 126.000 posiciones al día, pero se toman sobre todo cuando alguien sube o baja. En movimiento, solo entre el 30 % y el 61 % de los tramos de 200 m juntó 20 lecturas en cuatro días. No alcanza para decir la velocidad normal de cada tramo.
+- `gps_eventos` (frenadas, aceleradas y giros bruscos) está más repartido; se usa como apoyo, no para crear avisos por sí solo.
 
-| Pantalla | Qué muestra |
+Zonas con 8 o más registros de 60 km/h o más en cuatro días (9, 10, 11 y 14 de diciembre), juntando tramos vecinos de 200 m:
+
+| Ruta | Zonas | Registros que reúnen |
+|---|---|---|
+| D - 6 ECOLOGICA - CALLE 30 | 14 | 85 % de 809 (la mayor, km 29,8 a 31,8) |
+| D - 7 ECOLOGICA - CALLE 17 | 13 | 76 % de 889 (la mayor, km 33,2 a 34,8) |
+| A - 16 MIRAMAR | 7 | 63 % de 276 |
+| A - 16 MIRAMAR - GAVIOTAS | 4 | 51 % de 148 |
+| A -- 16 MIRAMAR | 1 | 39 % de 41 |
+
+Son registros del GPS, no incidencias agrupadas ni sanciones. En producción conviene usar 30 días.
+
+**Regla del límite:** el menor entre OSM y la ley, hasta que Operativo lo corrija. OSM trae tramos de 60, 80 y 90 km/h; la Ley 2251 de 2022 fija un tope de 50 en vías urbanas y 30 en zonas escolares y residenciales, con excepciones por estudio técnico. En la calle manda la señal.
+
+## Cómo volver a la ruta
+
+Simulado en el computador: 400 salidas al azar por ruta (2.000), tomando mal un cruce y avanzando unos 120 m.
+
+| Medida | Resultado |
 |---|---|
-| Antes de salir | Con el bus detenido, lista de novedades del día (categoría · lugar, detalle de Operativo); la voz las lee una vez; se quita al arrancar |
-| Cierre de vía | Tramo cerrado en rojo sobre el trazado, franja «Cierre de vías a 300 m», tarjeta con la indicación de Operativo |
-| Congestión | Tramo en naranja, franja, atraso a la vista sin pedir recuperarlo |
-| Novedad de toda la ruta | Sin punto en el mapa (lluvia, restricción): franja y voz |
-| Adelantado o atrasado | Franja índigo una sola vez y pastilla en el panel |
-| Sentido contrario | Tarjeta y franja rojas; solo tras un trecho al revés (`actualizarRachas`) |
+| Encontró regreso | 97 % (de 96,8 % a 97,5 % según la ruta) |
+| Distancia de regreso | Mediana de 215 a 242 m; 9 de cada 10, menos de 570 m; la peor, 3,3 km |
+| Tiempo de cálculo | 4 ms como máximo, en este computador |
+| Red de calles de la zona | 61.684 nodos; 0,5 MB comprimida |
 
-Pintar un tramo (cierre, congestión) exige que la novedad guarde un tramo y no solo un punto: por construir.
+- **Cómo:** búsqueda del camino más corto sobre las calles de OSM, en TypeScript y dentro de la tableta. Respeta el sentido de las vías, no propone vueltas en U y penaliza las calles residenciales.
+- **A dónde vuelve:** desde 300 m antes hasta 1,5 km después de donde se salió. Si quedó atrás un punto de marcación, lo dice.
+- **Si sigue por otro lado,** recalcula. Si no hay camino, muestra dirección y distancia en línea recta.
+- **Cuándo se activa:** con varias lecturas seguidas fuera de la ruta, no con una (`actualizarRachas` ya lo hace así).
+- **Falta incluir** las prohibiciones de giro (OSM tiene 610 en la zona) y las calles donde no cabe un bus. El 97 % puede bajar un poco. No se ha probado en la calle.
 
-## Versión Android (anexo del documento)
+## Cómo funciona
 
-- **Qué es:** la misma app web dentro de una aplicación Android (envoltura nativa), no una app rehecha. Agrega: arranque al encender, bloqueo de la tableta en la app (equipo dedicado, sin consola de pago), ubicación con la pantalla apagada, voz del sistema sin internet y actualización que la app descarga de Gestivo.
-- **Distribución:** interna, sin tienda. Instalador firmado con llave de la empresa, instalado por cable o QR al alistar la tableta. Alternativa: app privada en Google Play administrado, cuyo registro no se cobra cuando se publica desde la consola de administración (documentación de Google, consultada el 14-dic-2026).
-- **Por confirmar:** las reglas nuevas de Google para instalar apps por fuera de la tienda (verificación del desarrollador) y cómo aplican en Colombia.
-- **Costos de referencia (Colombia, 14-dic-2026):**
+1. **En la oficina, con wifi.** La tableta baja rutas, mensajes y la lista de aspirantes. Muestra de qué fecha es lo que lleva.
+2. **Se entrega con la persona y la ruta escogidas.** Lo hace el coordinador en Gestivo (ver «Manejo de varias tabletas»); si no hay wifi en ese momento, se escogen en la tableta. El aspirante se elige de la lista del reconocimiento. El conductor contratado escribe su cédula, que se valida al sincronizar. No se descarga la lista de toda la planta.
+3. **En la calle o en modo estudio.** Los mismos giros, puntos de marcación y mensajes. En la calle manda el GPS; en estudio el recorrido avanza solo (1×, 2×, 4×, pausa, devolver).
+4. **De vuelta, con wifi.** Sube el resumen y borra de la tableta los datos de la persona.
 
-| Concepto | Referencia |
+### Estados de la pantalla
+
+| Caso | Franja | Voz |
+|---|---|---|
+| Normal | Ninguna | Giros y puntos de marcación |
+| Punto de marcación | Negra: «Aquí se marca la cartulina», con el nombre, cuál es (2 de 6) y el minuto | Sí, antes de llegar |
+| Peligro | Roja | Sí; va primero si coincide con otro |
+| Advertencia | Amarilla | Sí, antes de llegar |
+| Recomendación | Índigo | Sí |
+| Fuera de la ruta | Roja: «Vuelva por aquí», con el regreso dibujado y el próximo giro | Sí, giro a giro; pide seguir con calma, sin reversa. El sitio queda en el resumen |
+| Sin ubicación todavía | Aviso «Buscando su ubicación» | No |
+
+## Manejo de varias tabletas
+
+Pedido el 15-dic. Es una propuesta: falta que la revise el coordinador de rutas. Con una sola funciona igual.
+
+- **Todas son iguales.** No hay tableta de una persona ni de una ruta: cada una baja el mismo paquete. Se distinguen por un número pegado atrás y con el mismo nombre en Gestivo.
+- **Se prestan por práctica.** El coordinador hace **Entregar** (tableta, persona, ruta; queda la hora) y **Recibir** (hora y estado del equipo). Una tableta solo puede tener un préstamo abierto.
+- **Al entregarla, la tableta abre con esa persona y esa ruta,** si tiene wifi. Varias pueden salir al tiempo, con la misma ruta o con distintas.
+- **Las prácticas son de la persona, no de la tableta.** Se puede practicar hoy en la 1 y mañana en la 2.
+
+| Estado en Gestivo | Qué significa |
 |---|---|
-| Tableta económica con datos móviles | $550.000 a $800.000: Lenovo Tab One LTE 8,7" $549.070 (Alkosto); Lenovo Tab M9 LTE $580.000 a $795.900 y Xiaomi Redmi Pad SE 4G $599.900 (Mercado Libre); Samsung Galaxy Tab A9 LTE $562.503 a $933.092 (Mercado Libre, C&H Technology) |
-| Descartadas | Galaxy Tab A9+ 5G ($850.000 a $1.100.000) y resistente Galaxy Tab Active5 ($2.700.000 a $3.400.000), por precio; genéricas importadas (~$311.000), por falta de garantía local; Honor Pad X8a, porque no parece tener versión con SIM |
-| Plan de datos por tableta | $27.000 a $54.000 al mes (planes pospago corrientes; no se halló uno solo de datos) |
-| Soporte con seguro y cargador | Por cotizar |
-| Consola de administración remota | Opcional, por cotizar |
-| Piloto: 4 tabletas (3 buses + 1 desarrollo) | $2,2 a $3,2 millones, más $81.000 a $162.000 al mes de datos de las 3 de los buses |
-| Piloto: solo 3 tabletas | $1,65 a $2,4 millones |
+| Disponible | En la oficina, sin préstamo abierto |
+| Prestada | Tiene un préstamo abierto: persona, ruta y hora de salida |
+| Sin devolver | Sigue prestada al final del día; se avisa al coordinador |
+| Con Sistemas | De pruebas, o en arreglo |
+| Desautorizada | Perdida o retirada: ya no puede bajar ni subir nada |
 
-Fuentes: alkosto.com, listado.mercadolibre.com.co, lenovo.com/co, tienda.cyh-technology.com.co, megacomputer.com.co, lasus.com.co, tixore.com, compuservices.com.co, saturnotek.com, falabella.com.co, tecnoprocesoscolombia.com, selectra.com.co, support.google.com/googleplay/work/answer/9146439.
+Aparte del estado se muestra la última conexión, la versión de la app y si lleva las rutas y los mensajes al día.
 
-## Lo que Gestivo ya tiene y se reutiliza
+| Quién | Qué hace |
+|---|---|
+| Coordinador de rutas | Entrega, recibe, carga y decide el turno |
+| Quien practica | La cuida y la devuelve el mismo día |
+| Sistemas | Instala, actualiza, autoriza y desautoriza |
+
+Casos por resolver bien en el código:
+
+- **En la calle no se ve dónde está.** Sin internet, Gestivo solo sabe quién la tiene y desde cuándo. No prometer rastreo.
+- **Desautorizar no borra a distancia** una tableta sin conexión. Por eso lleva datos mínimos, los borra al subir el resumen y va con bloqueo de pantalla.
+- **Se daña antes de subir:** se pierde solo esa práctica. El coordinador puede registrarla a mano, como hoy.
+- **Se devuelve sin subir el resumen:** «Recibir» avisa que falta. El resumen conserva su préstamo aunque llegue después de entregarla a otra persona.
+- **Llega una versión vieja del paquete:** el resumen guarda con qué versión de la ruta se practicó.
+- **Versiones de la app:** primero en la de pruebas y luego por cable, una por una. Si llegan a ser más de diez, evaluar una herramienta para administrarlas a distancia.
+
+**Cuántas hacen falta.** Una vuelta dura de 126 a 204 minutos según la ruta, así que con la carga calculamos dos o tres prácticas al día por tableta. Falta medir la batería (etapa 2) y saber cuántas personas practican a la vez. Si no alcanzan: primero quien sale a la calle ese día; el estudio, en los ratos libres.
+
+## Avisos propios
+
+Solo para lo que no sale solo. Se crean en Operativo › Rutas tocando el mapa sobre el trazado. La tableta los baja la próxima vez que tenga wifi.
+
+| Qué se configura | Opciones |
+|---|---|
+| Dónde | Punto o tramo |
+| Sentido | Ida, vuelta o ambos |
+| Tipo | Peligro, advertencia o recomendación, con ícono (colegio, curva, accidente, giro difícil, carril, otro) |
+| Texto en pantalla | Corto; unas 35 letras caben en la franja |
+| Voz | El mismo texto, otro o ninguna |
+| Aviso | Metros antes; por defecto 150 |
+| Límite de velocidad | Opcional |
+| Horario | Opcional: días y horas, con el reloj de la tableta |
+| Rutas | Una o varias |
+| Estado | Borrador, publicado o apagado |
+
+Reglas:
+
+- **Sentido.** El trazado es una sola línea que va y vuelve, a veces por la misma calle. Un mensaje se ancla a un avance en metros sobre la línea, no solo a una coordenada. «Ambos» son dos anclas. Falta definir dónde termina la ida: se marca por ruta en el editor.
+- **Prioridad.** Peligro, advertencia, recomendación. La voz no se encima y cada mensaje suena una vez por pasada.
+- **Trazado nuevo.** Se vuelve a calcular el ancla desde la coordenada guardada. Los que queden lejos de la línea nueva se marcan para revisar y no se publican solos.
+- **Los automáticos** salen en el mismo mapa y se pueden apagar o corregir uno por uno. La ruta completa se publica después de que una persona la recorre en la vista previa. Así se revisa una vez, sin aceptar aviso por aviso.
+- **Vista previa.** El mismo modo estudio, dentro de Gestivo.
+
+## Diseño técnico
+
+**App Android con Capacitor** sobre una app pequeña en TypeScript. No Kotlin desde cero: así se reutiliza el cálculo de Gestivo y se desarrolla en el navegador y en cualquier celular Android.
+
+Por qué no web: depende de que el navegador conserve lo guardado y de su voz, no se puede bloquear y pierde la ubicación con la pantalla apagada.
+
+- **Código:** carpeta propia en el repositorio. Hay que excluirla en `tsconfig.json`, que hoy incluye todos los `.ts`, y del lint y el despliegue de Vercel.
+- **Herramientas:** Capacitor 8 pide Android Studio 2025.2.1 o superior y Node 22. En este equipo no está instalado Android Studio (15-dic).
+- **Mapa:** MapLibre GL, que sí gira con el rumbo, con un archivo PMTiles del área metropolitana dentro de la tableta. Lleva la atribución de OpenStreetMap.
+- **Instalación:** por cable, firmada con llave de la empresa. Vinculación con código, como los televisores.
+- **API en Gestivo:** descargar paquete (rutas, mensajes, aspirantes) y subir resúmenes. Se sube con un identificador creado en la tableta, para que un reintento no duplique.
+
+### Lo que se reutiliza
 
 | Qué | Dónde |
 |---|---|
-| Trazado y paraderos por ruta, con versiones (KML) | Tabla `operativo_rutas_kml` (`linea`, `paradas`, `tolerancia_m`); `src/lib/operativo/rutas-kml.ts` (`getGeometriasVigentes`) |
-| Cálculo de en ruta, desviado, sentido contrario y avance | `src/lib/operativo/rutas-gps-reglas.ts` (`indexarLinea`, `proyectar`, `estadoBus`, `actualizarRachas`). Lógica pura: corre igual en la tableta |
-| Viaje actual del bus según el despacho de GEMA | `viajeActual` (mismo archivo) y `historico_despacho` (`src/lib/gema/despacho-al-dia.ts`) |
-| Novedades de la operación, con ruta, lugar y ciudad | `src/lib/operativo/novedades.ts`, `novedades-reglas.ts` |
-| Umbral de velocidad (60 km/h) y excesos por conductor | `getParametrosVelocidad` en `src/lib/operativo/velocidad.ts` |
-| Vincular un dispositivo sin usuario (código, clave con hash, límite de intentos) | `src/lib/pantalla/dispositivos.ts`, `vinculacion-reglas.ts` |
-| Funcionar sin internet | `public/display-sw.js` y `src/lib/pantalla/copia-local.ts` (IndexedDB) |
+| Puntos de marcación, orden y tiempos | Tabla `cumplimientos`; ubicación con las geocercas de `puntos_virtuales` |
+| Trazado, con versiones | `operativo_rutas_kml`; `getGeometriasVigentes` en `src/lib/operativo/rutas-kml.ts` |
+| Lectura del KML | `src/lib/operativo/rutas-kml-reglas.ts` |
+| Avance, distancia a la ruta y sentido | `indexarLinea`, `proyectar`, `difAngular` en `src/lib/operativo/rutas-gps-reglas.ts`. Lógica pura; ya separa ida y vuelta por el rumbo |
+| Vincular un equipo con código | Patrón de `src/lib/pantalla/dispositivos.ts` y `vinculacion-reglas.ts` |
+| Aspirantes, rutas obligatorias y avance | `src/lib/seleccion/reconocimiento-servidor.ts`, `rutas-servidor.ts` |
+| Pantalla del coordinador | `src/app/(dashboard)/reconocimiento/client.tsx`, donde se muestra el resumen junto a «Registrar rutas» |
 
-**Ojo:** el 14-dic-2026 la base de desarrollo no tenía ningún trazado vigente en `operativo_rutas_kml`. Hay que confirmar en producción cuáles rutas lo tienen antes de elegir la del piloto.
+### Lo que falta construir
 
-## Lo que falta construir
+- **Giros:** salen de cruzar el trazado con las calles de OSM (cambio de calle o de rumbo en un cruce), con una lista por ruta que se puede corregir. El trazado se dibuja a mano y una curva suave puede parecer un giro.
+- **Preparación del mapa:** un proceso que baja OSM de la zona, calcula límites, colegios y cámaras de cada ruta y arma la red de calles para el regreso. Se repite cuando cambie un trazado y cada cierto tiempo.
+- **Tabla de mensajes** y otra que los une a las rutas por nombre, que es la llave de `operativo_rutas_kml`. Con autor y fecha de cada cambio.
+- **Tabla de prácticas:** persona (proceso o cédula), ruta y versión, calle o estudio, inicio, duración, porcentaje recorrido, puntos de marcación por los que pasó y sitios donde se salió.
+- **Puntos de marcación por ruta:** proponerlos desde GEMA, ubicarlos sobre el trazado y dejar que Operativo los confirme o los mueva.
+- **Tabla de tabletas** vinculadas: número, uso (aprender o pruebas), última conexión, versión de la app, versión del paquete y revocación.
+- **Tabla de préstamos:** tableta, persona, ruta, quién entregó y a qué hora, quién recibió y a qué hora, y estado del equipo.
+- **Pantalla de tabletas** para entregar y recibir, junto al reconocimiento de ruta.
+- **Editor de mensajes** en Operativo › Rutas.
+- **Permisos propios** en el catálogo para editar mensajes, prestar tabletas y autorizarlas o desautorizarlas.
 
-- **Pantalla de la tableta** en `/ruta`, fuera del dashboard, como `/display`. El mapa debe girar con el rumbo y Leaflet no rota: usar MapLibre GL con un mapa vectorial propio en un archivo PMTiles del área metropolitana (datos de OpenStreetMap, sin costo por uso y disponible sin internet).
-- **GPS de la tableta.** El de GEMA llega cada minuto y no sirve para indicaciones. Pantalla siempre encendida con Wake Lock.
-- **Indicaciones.** Giros calculados del propio trazado (cambio de rumbo entre tramos) con la distancia al giro. Voz con la síntesis del navegador, en español. No es navegación libre: el bus sigue una ruta fija.
-- **Zonas de aviso** por ruta, configurables en Operativo: límite menor, colegio, curva, punto de accidentes. Tabla nueva y editor sobre el mapa de Operativo › Rutas.
-- **Novedades con punto en el mapa.** Hoy solo tienen la dirección en texto: agregar una coordenada opcional al registrarlas.
-- **Regularidad.** Horas de paso por paradero o, de entrada, adelantado y atrasado contra la duración histórica de la vuelta (`src/lib/operativo/movilidad.ts`).
-- **API de la tableta** en `/api/ruta/*`, autenticada con la clave del dispositivo: configuración, viaje actual y novedades; y envío de la posición y de los avisos dados, con cola local si no hay señal.
-- **Administración en Operativo:** tabletas vinculadas (bus asignado, última conexión), zonas y textos de los avisos. Con permiso propio en el catálogo.
+Reglas del repositorio: migraciones con `npm run migracion:nueva -- "..."`, idempotentes y con `GRANT` a `service_role`; leer `node_modules/next/dist/docs/` antes de escribir código de Next.
 
-Reglas del repositorio que aplican: migraciones con `npm run migracion:nueva -- "..."`, idempotentes y con `GRANT` a `service_role`; leer la guía de `node_modules/next/dist/docs/` antes de escribir código de Next.
+## Riesgos técnicos: se prueban en la etapa 2
+
+| Riesgo | Cómo se prueba |
+|---|---|
+| Sin internet, la primera ubicación tarda más | Encenderla en la calle sin wifi y medir |
+| La voz en español puede necesitar descarga | Modo avión. Si falla, Gestivo genera los audios y van en el paquete |
+| Mapa desde un archivo local dentro de Capacitor | Abrirlo en modo avión |
+| Pantalla ilegible al sol, o voz tapada por el motor | En un bus, al mediodía |
+| Tolerancia de desvío | Los 10 m actuales son para el GPS de GEMA; calibrar con el de la tableta |
+| Batería | Recorrer 70 km con la pantalla encendida |
+| Regreso a la ruta | Salirse a propósito en varios cruces, con un vehículo, y ver por dónde manda |
+
+**Por confirmar:** Google exige desde el 30-sep-2026, en Brasil, Indonesia, Singapur y Tailandia, que el desarrollador esté verificado para instalar por fuera de la tienda; el resto del mundo entra en 2027, con fechas distintas según la fuente. Una fuente dice que la instalación por cable sigue permitida.
+
+## Tabletas y costos
+
+Precios de Alkosto vistos el 15-dic-2026, en promoción. Versiones solo wifi.
+
+| Tableta | Precio | GPS | Otros |
+|---|---|---|---|
+| **Samsung Tab A11 8,7"** (recomendada) | $599.930 (antes $899.900) | Sí, ficha de Samsung del modelo wifi | Brújula, 8 GB de RAM, Android 16, 5.100 mAh |
+| Lenovo Tab One 8,7" | $599.070 (antes $1.099.000) | Sí, ficha de Lenovo para modelos WLAN | 4 GB de RAM, 480 nits; no lista brújula |
+| TCL Tab 10L Gen4 10,1" | $399.900 (antes $899.900) | **Sin confirmar** | 4 GB de RAM, Android 15, 6.000 mAh |
+
+La TCL: GSMchoice y Comparetab dicen que tiene GPS, TurboVS dice que no, y la página de TCL no lo menciona. Antes de comprarla, probar en la tienda una app de GPS en el modelo wifi.
+
+| Opción | Compra | Valor |
+|---|---|---|
+| Prueba mínima (recomendada) | 1 Samsung; se desarrolla en un celular Android que ya haya | $599.930 |
+| Dos | 1 para aprender y 1 de pruebas | $1.199.860 |
+| Tres | 2 para aprender y 1 de pruebas | $1.799.790 |
+
+Por cotizar: soporte fijo, cargador para el bus (puede pedir convertidor de 24 V) y funda. No hay plan de datos ni licencias.
+
+El tiempo de desarrollo no está estimado. Se da al terminar la etapa 2; los «2 a 3 meses» del documento anterior eran a ojo y para otro alcance.
 
 ## Etapas (sin fechas)
 
 | # | Etapa | Qué se hace | Termina cuando |
 |---|---|---|---|
-| 1 | Preparación | Elegir la ruta del piloto, revisar su trazado y paraderos, aprobar y comprar tabletas y soportes | La ruta está completa en Gestivo y hay una tableta de prueba |
-| 2 | La tableta conoce su bus y su ruta | Vinculación, mapa, posición propia, viaje actual, funcionamiento sin internet | Una tableta muestra su ruta y su posición durante todo un recorrido |
-| 3 | Indicaciones y velocidad | Próximo giro con voz, velocidad, aviso de exceso y de zonas | Los avisos suenan en el sitio correcto en un recorrido de prueba |
-| 4 | Novedades y desvíos | Las novedades de Operativo llegan a la tableta; aviso al salirse del trazado o ir en sentido contrario | Una novedad creada en Gestivo aparece en la tableta en ruta |
-| 5 | Paraderos y regularidad | Próximo paradero; adelantado o atrasado | Coincide con el despacho en un recorrido |
-| 6 | Piloto | 3 buses en operación real. Se comparan excesos de velocidad y desvíos de esos buses contra su historial, y se recoge la opinión de los conductores | Gerencia decide extender, ajustar o detener |
+| 1 | Completar una ruta | Elegirla, confirmar sus puntos de marcación y revisar el trazado haciendo el recorrido | La ruta está completa en Gestivo |
+| 2 | Prueba técnica | Ubicación, mapa, voz y regreso a la ruta, en la calle y sin internet | Muestra la posición correcta durante toda la ruta |
+| 3 | Guía con voz y avisos | Giros, puntos de marcación, límites, avisos automáticos y editor de los propios | Cada aviso suena en su sitio y, si el bus se sale, lo devuelve a la ruta |
+| 4 | Modo estudio | Recorrido en pantalla | Una persona repasa la ruta completa sin ayuda |
+| 5 | Resumen en Gestivo | Práctica visible en el reconocimiento, y préstamo de las tabletas | Aparece sola al volver al wifi |
+| 6 | Uso real | Aspirantes la usan; se comparan las salidas que necesitan con las de antes | Gerencia decide si compra más y completa las demás rutas |
 
-Después del piloto: toda la flota (unos 150 buses con GPS), app Android nativa si hizo falta (GPS con la pantalla apagada, modo quiosco), reportar novedades desde el bus y mensajes de Operativo al conductor.
+La comparación de la etapa 6 sale de `seleccion_reconocimientos_ruta`, que el 15-dic tenía 24 registros: es poca historia, así que la opinión de aspirantes y coordinador pesa más que la cifra.
 
-## Revisión del 14-dic: lo que se corrigió y lo que queda por diseñar
+## Seguridad y datos
 
-Corregido en el documento (eran promesas que el código no cumple hoy):
-
-- **Despacho durante el día:** ver el paso 3 de la configuración. Quedó como «por construir».
-- **Desvío autorizado:** un cierre de vía obliga a salir del trazado y dispararía «se salió de la ruta». La novedad debe poder llevar un desvío permitido (tramo dibujado por Operativo) que silencie esa alarma.
-- **Vigencia de la novedad:** `operativo_novedades` solo tiene fecha, detalles con hora y anulación. Faltan hora de fin o estado «cerrada», el punto y el tramo. Supuesto sin validar: que Operativo registra las novedades en el momento y no después, como reporte.
-- **Tolerancia de desvío:** el valor por defecto es 10 m con 2 lecturas (`TOLERANCIA_DEFECTO_M`, `LECTURAS_CONFIRMAR_DESVIO`), pensado para el GPS de GEMA. Con el GPS de la tableta hay que calibrar una tolerancia propia en los recorridos de prueba.
-- **Límite:** la página de avisos decía que el 50 salía de Gestivo, que usa 60. Ahora es la decisión 5.
-
-Agregado al documento: página «Las reglas del piloto» con los riesgos ampliados (p. 11), seis decisiones en vez de cuatro (p. 12), costo a escala de flota y estimación de desarrollo (p. 14).
-
-- Flota: 150 × $550.000–$800.000 = $82–$120 millones; datos 150 × $27.000–$54.000 = $4–$8 millones al mes. Sin soportes.
-- Desarrollo: 2 a 3 meses de Sistemas antes del piloto. **Es una estimación mía, a ojo, de una persona**; se afina al terminar la etapa 2.
-- Piloto: ocho semanas, estimado; el umbral de éxito lo fija gerencia.
-- Custodia: que Operativo reciba la tableta con acta y la revise cada día es una **recomendación**, no una regla acordada.
-- Decisión del 14-dic: en el documento, todo tiempo se presenta como estimado.
-
-Pendientes de diseño (no están en el documento):
-
-- **Estados fuera del viaje:** salida del patio al inicio de la ruta, espera en terminal, fin del viaje, relevo de conductor. Hoy sonarían como «fuera de la ruta» (`estadoBus` solo conoce `fuera_de_viaje`).
-- **Regularidad:** el despacho solo trae hora de salida y de llegada; no hay horas por paradero. Hay que calcular la referencia del historial. Decir «atrasado» puede empujar a correr: en el piloto, mostrar solo «adelantado» o no pedir recuperar.
-- **Reglas de los avisos:** margen sobre el límite, segundos sostenidos, repetición, prioridad cuando coinciden dos.
-- **Modo nocturno y volumen:** mapa oscuro de noche; probar si la voz se oye con el motor; parlante si no.
-- **Giros:** el trazado se dibuja a mano; una curva suave puede sonar como giro. Operativo debe poder revisar la lista de giros por ruta.
-- **Velocidad:** la de la tableta solo avisa; el reporte oficial sigue siendo el de GEMA.
-- **Carga de la base:** atiende pocas consultas a la vez (ver rendimiento de Indicadores). Para 150 tabletas: una respuesta en caché por ruta, consulta cada 30–60 s, posiciones en lotes.
-- **Bloqueo en el piloto:** «fijar pantalla» de Android, sin esperar la app Android.
-- **Electricidad y calor:** buses de 24 V (convertidor); tableta cargando todo el día en un bus al sol.
-- **Atribución al conductor:** si los avisos van al historial, hay que saber quién conducía tras un relevo.
-
-Lo que gerencia puede preguntar y no está resuelto:
-
-- Beneficio en dinero (accidentes, comparendos, combustible).
-- Alternativas: si el equipo GPS de GEMA puede pitar en cabina por exceso de velocidad.
-- Normas: pantallas en la cabina; aviso a los conductores sobre sus datos (Ley 1581); si encaja en el Plan Estratégico de Seguridad Vial. Nada de esto está verificado.
+- Si quien aprende conduce, la tableta va en soporte fijo. Nada que tocar en movimiento.
+- No reemplaza a quien acompaña al aspirante.
+- El minuto de cada punto es una referencia para aprender. La app no dice «va atrasado», para no empujar a correr.
+- Por confirmar antes del uso real: norma sobre pantallas en la cabina y aviso de tratamiento de datos (Ley 1581).
+- Límite general: ver «Regla del límite». Gestivo cuenta el exceso desde 60. Por confirmar con Operativo; manda la señal de la vía.
 
 ## Decisiones pendientes de gerencia
 
-1. Ruta del piloto.
-2. Cuántas tabletas se compran (más soportes, cargadores y plan de datos).
-3. Si los avisos dados quedan en el historial del conductor o solo informan durante el piloto.
-4. Quién administra en Operativo las zonas y las novedades.
-5. Límite general de la tableta: 50 (norma) o 60 (umbral actual de Gestivo).
-6. Duración del piloto y umbral de éxito.
-
-## Riesgos
-
-| Riesgo | Respuesta |
-|---|---|
-| Distracción del conductor | Nada que tocar con el bus en movimiento; todo por voz y a un vistazo |
-| Sin señal de datos | La ruta, las zonas y el mapa quedan guardados en la tableta |
-| Trazado desactualizado | Operativo carga la versión nueva y la tableta la toma sola |
-| Calor, robo o descarga de la tableta | Soporte con seguro y cargador fijo; Gestivo muestra qué tableta dejó de reportar |
-| Norma de tránsito sobre pantallas en la cabina | Por confirmar antes del piloto |
-| Cobertura de datos en la ruta | Por comprobar en el recorrido de prueba |
-
-## Pendientes de este plan
-
-- Presentar el documento a gerencia.
-- Posible versión con duración por etapa (no se pidió). Los costos de equipos ya están en el anexo; falta cotizar soportes y estimar el desarrollo.
+1. Con cuántas tabletas se empieza.
+2. Con qué ruta se empieza.
+3. Quién cuida las tabletas: las entrega, las recibe y las carga.
+4. Quién revisa los avisos y escribe los propios.

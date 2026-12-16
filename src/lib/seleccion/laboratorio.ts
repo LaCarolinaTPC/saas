@@ -87,15 +87,30 @@ export function asociarProceso(l: LecturaLaboratorio, procesos: readonly Proceso
     const porCedula = procesos.filter((p) => p.cedula.replace(/\D/g, "") === l.cedula);
     if (porCedula.length === 1) return porCedula[0];
   }
-  if (!l.nombre) return null;
-  const leidas = normalizarTexto(l.nombre).split(" ").filter((p) => p.length > 1);
-  if (leidas.length < 2) return null;
-  const coincide = (p: ProcesoEnExamenes) => {
-    const palabras = normalizarTexto(p.nombre).split(" ");
-    return leidas.every((w) => palabras.some((x) => x === w || (w.length > 4 && distancia(w, x) <= 1)));
-  };
-  const porNombre = procesos.filter(coincide);
+  const porNombre = procesos.filter((p) => nombreCoincide(l.nombre, p.nombre));
   return porNombre.length === 1 ? porNombre[0] : null;
+}
+
+/** Todas las palabras del nombre leído (mínimo dos) están en el del proceso, o casi iguales. */
+function nombreCoincide(leido: string | null, nombre: string): boolean {
+  const leidas = normalizarTexto(leido ?? "").split(" ").filter((p) => p.length > 1);
+  if (leidas.length < 2) return false;
+  const palabras = normalizarTexto(nombre).split(" ");
+  return leidas.every((w) => palabras.some((x) => x === w || (w.length > 4 && distancia(w, x) <= 1)));
+}
+
+/**
+ * Lo mismo entre procesos ya cerrados o contratados (16-dic-2026): el aviso se
+ * quedaba sin dueño si la persona lo creó o lo cerró sin confirmarlo. `procesos`
+ * viene del más reciente al más viejo: si la persona tiene varios, es el primero.
+ */
+export function asociarTerminado(l: Pick<LecturaLaboratorio, "nombre" | "cedula">, procesos: readonly ProcesoEnExamenes[]): ProcesoEnExamenes | null {
+  const ced = (p: ProcesoEnExamenes) => p.cedula.replace(/\D/g, "");
+  const porCedula = l.cedula ? procesos.find((p) => ced(p) === l.cedula) : undefined;
+  if (porCedula) return porCedula;
+  const porNombre = procesos.filter((p) => nombreCoincide(l.nombre, p.nombre));
+  if (new Set(porNombre.map(ced)).size !== 1) return null;
+  return procesos.find((p) => ced(p) === ced(porNombre[0])) ?? null;
 }
 
 /** Fase que corresponde al estado del aspirante cuando el laboratorio no la dice. */

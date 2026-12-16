@@ -38,6 +38,7 @@ import { toast } from "sonner";
 import { confirmar } from "@/components/ui/confirmar";
 import { SinPermiso } from "@/components/permisos/sin-permiso";
 import { usePermisos } from "@/components/permisos/permisos-provider";
+import { EnQueVaBanner } from "@/components/seleccion/en-que-va";
 import { PanelSeleccion, type Pestana } from "@/components/seleccion/panel-seleccion";
 import { ModalContratar } from "@/components/seleccion/modal-contratar";
 import { contratarFicha } from "@/app/(dashboard)/candidatos/entrega3-actions";
@@ -731,6 +732,7 @@ export function ProcesoFormDialog({
   estadoAlAbrir,
   enPagina = false,
   onDescartar,
+  onActualizar,
 }: {
   proceso: ProcesoContratacion | null;
   vacancies: VacanteOption[];
@@ -743,6 +745,8 @@ export function ProcesoFormDialog({
    */
   enPagina?: boolean;
   onDescartar?: () => void;
+  /** En la página: traer el proceso otra vez (botón «Actualizar» del resumen). */
+  onActualizar?: () => void;
   inicial?: Partial<ProcesoInput>;
   onCreado?: (id: string) => void;
   titulo?: string;
@@ -837,6 +841,20 @@ export function ProcesoFormDialog({
   useEffect(() => {
     cambiadoRef.current = cambiado;
   }, [cambiado]);
+  // «En qué va» (16-dic-2026): se relee si algo cambia en el panel o llega el proceso recargado. Su botón
+  // relee también el panel y, en la página sin cambios por guardar, el formulario.
+  const [cambiosPanel, setCambiosPanel] = useState(0);
+  const [lecturasPanel, setLecturasPanel] = useState(0);
+  const alCambiarPanel = useCallback(() => setCambiosPanel((n) => n + 1), []);
+  const [procesoVisto, setProcesoVisto] = useState(proceso);
+  if (proceso !== procesoVisto) {
+    setProcesoVisto(proceso);
+    setCambiosPanel((n) => n + 1);
+  }
+  function actualizarFicha() {
+    setLecturasPanel((n) => n + 1);
+    if (!cambiado) onActualizar?.();
+  }
   const preguntando = useRef(false);
   const pedirCerrar = useCallback(async () => {
     if (!cambiadoRef.current) return onClose();
@@ -931,11 +949,6 @@ export function ProcesoFormDialog({
             </h3>
             {proceso && (
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
-                {estadoInfo(proceso.estado) && (
-                  <span className="rounded-full px-2 py-0.5 font-medium" style={colores({ backgroundColor: estadoInfo(proceso.estado)!.bg, color: estadoInfo(proceso.estado)!.color })}>
-                    {estadoInfo(proceso.estado)!.label}
-                  </span>
-                )}
                 <span>CC {proceso.cedula}</span>
                 {proceso.celular && (
                   <a href={`tel:${proceso.celular}`} className="inline-flex items-center gap-1 hover:text-[#4F46E5]" title="Llamar">
@@ -979,13 +992,16 @@ export function ProcesoFormDialog({
           <SinPermiso className="mx-5 mt-3" paraQue="cambiar esta ficha (datos, etapa, citas, carpeta, contratación). Puede verla completa" permiso="candidatos.editar" />
         )}
 
-        {proceso && (proceso.estado === "cierre" || proceso.estado === "contratado") && (
-          <p className="mx-5 mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-gray-600">
-            {proceso.estado === "cierre"
-              ? `Proceso cerrado${proceso.causa_no_contrato ? `: ${proceso.causa_no_contrato}` : ""}. Por eso las acciones de selección (citar, exámenes, carpeta…) no aparecen.`
-              : "Ya está contratado: la selección terminó y el alta sigue en Recursos Humanos."}
-            {proceso.estado === "cierre" && puedeEditar && " Si fue un error, reábralo: cambie «Estado del proceso» a la etapa en la que iba y guarde."}
-          </p>
+        {/* 16-dic-2026 (GH): en qué va y de quién depende, apenas se abre. Incluye lo de cerrado y contratado. */}
+        {proceso && (
+          <EnQueVaBanner
+            className="mx-5 my-3"
+            procesoId={proceso.id}
+            estado={proceso.estado}
+            version={cambiosPanel}
+            onActualizar={actualizarFicha}
+            avisoEtapa={enPagina ? (cambiado ? "Guarde o descarte sus cambios para verla." : undefined) : "Ciérrela y ábrala de nuevo para ver lo demás al día."}
+          />
         )}
 
         <div className={proceso ? "grid min-h-0 flex-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]" : ""}>
@@ -1384,7 +1400,7 @@ export function ProcesoFormDialog({
 
         {proceso && (
           <div className="min-h-0 border-t border-[#F1F5F9] p-5 lg:overflow-y-auto lg:border-t-0">
-            <PanelSeleccion proceso={proceso} puedeEditar={puedeEditar} onCerrado={onClose} destino={destino} lateral irA={irA} />
+            <PanelSeleccion proceso={proceso} puedeEditar={puedeEditar} onCerrado={onClose} destino={destino} lateral irA={irA} version={lecturasPanel} onCambio={alCambiarPanel} />
           </div>
         )}
         </div>

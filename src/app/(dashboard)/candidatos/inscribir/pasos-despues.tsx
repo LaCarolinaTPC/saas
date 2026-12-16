@@ -506,7 +506,7 @@ export function PasoExamen({ vista, ocupado, correr, fase }: Props & { fase: 1 |
             onChange={(e) => setObs(e.target.value)}
             placeholder={resultado === "no_apto" || resultado === "aplazado" ? "Qué dice el laboratorio (obligatorio)" : "Observación (opcional)"}
           />
-          {resultado === "apto" && fase === 1 && <p className="text-xs text-gray-500">Apto: se le cita a la fase 2 en el mismo laboratorio y le sale el mensaje.</p>}
+          {resultado === "apto" && fase === 1 && <p className="text-xs text-gray-500">Apto: se le cita a la fase 2 en el mismo laboratorio y le sale el mensaje. Si la ficha ya tiene la fecha de la fase 2 y ese día pasó, no se le cita otra vez.</p>}
           {resultado === "apto" && fase === 2 && <p className="text-xs text-gray-500">Apto: pasa a reconocimiento de ruta.</p>}
           {resultado === "no_apto" && <p className="text-xs text-gray-500">No apto: no se cierra solo; queda para la revisión manual (sigue o no sigue).</p>}
           {resultado === "desistio" && <p className="text-xs text-gray-500">Desistió: se cierra el proceso con «Desistimiento».</p>}

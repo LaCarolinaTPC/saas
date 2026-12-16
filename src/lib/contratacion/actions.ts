@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { soloLoCambiado } from "./solo-lo-cambiado";
 import { firmarMedios } from "@/lib/comunicaciones/medios";
-import { getCurrentPermissions, canAccess, puedeEditarEn, tienePermiso } from "@/lib/permissions";
+import { getCurrentPermissions, mensajeSinPermiso, canAccess, puedeEditarEn, tienePermiso } from "@/lib/permissions";
 import { CAUSA_ANTECEDENTES, ESTADOS_REVISION_REINGRESO, FILTRO_ANTECEDENTES, FILTRO_APADRINADOS, FILTRO_REINGRESOS, campoFecha, type ProcesoContratacion } from "@/lib/contratacion/constants";
 import { idsApadrinadosSinPadrino } from "@/lib/padrino/datos";
 import { vinculoConEmpresa } from "@/lib/seleccion/vinculo-servidor";
@@ -150,7 +150,7 @@ function correccionRecomendado(
 async function assertEditor() {
   const perms = await getCurrentPermissions();
   if (!canAccess(perms, "candidatos") || !puedeEditarEn(perms, "candidatos")) {
-    throw new Error("No tienes permisos para gestionar procesos de contratación.");
+    throw new Error(mensajeSinPermiso(perms, "No tienes permisos para gestionar procesos de contratación."));
   }
   return perms;
 }
@@ -394,7 +394,7 @@ async function actualizarProceso(id: string, input: ProcesoInput, original: Proc
   let ingreso: IngresoContratado | null = null;
   if (cambioFecha) {
     if (!tienePermiso(perms, "candidatos.cambiar_fecha_contrato")) {
-      throw new Error("No tienes permiso para cambiar la fecha de contratación de alguien ya contratado (Selección · cambiar la fecha de contratación).");
+      throw new Error(mensajeSinPermiso(perms, "No tienes permiso para cambiar la fecha de contratación de alguien ya contratado (Selección · cambiar la fecha de contratación)."));
     }
     ingreso = await ingresoDelContratado(id, (antes.fecha_contrato as string | null) ?? null);
     if (ingreso && !ingreso.deGema && ingreso.fecha !== cambioFecha.despues && typeof input.actualizar_ingreso !== "boolean") {
@@ -539,7 +539,7 @@ export interface EventoProcesoVista {
  */
 export async function procesoParaFicha(id: string): Promise<ProcesoContratacion | null> {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("No tienes permiso para ver los candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para ver los candidatos."));
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const { data } = await createAdminClient().from("procesos_contratacion").select("*").eq("id", id).maybeSingle();
   return (data as ProcesoContratacion | null) ?? null;
@@ -551,7 +551,7 @@ export async function procesoParaFicha(id: string): Promise<ProcesoContratacion 
  */
 export async function procesoCompleto(id: string): Promise<ProcesoContratacion | null> {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "Sin permisos para ver candidatos."));
   const { data, error } = await createAdminClient().from("procesos_contratacion").select("*, vacancies(title)").eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
   return (data as ProcesoContratacion | null) ?? null;
@@ -559,7 +559,7 @@ export async function procesoCompleto(id: string): Promise<ProcesoContratacion |
 
 export async function listarEventosProceso(id: string): Promise<EventoProcesoVista[]> {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "Sin permisos para ver candidatos."));
   const { data, error } = await createAdminClient()
     .from("procesos_contratacion_eventos")
     .select("id, tipo, estado_anterior, estado_nuevo, causa, detalle, actor, usuario_email, created_at")
@@ -588,7 +588,7 @@ export interface ConsultaExternaVista {
 /** ¿La cédula del proceso ya está en Gestivo como conductor (activo o retirado, con la causa de retiro)? */
 export async function vinculoEmpresaProceso(id: string): Promise<VinculoEmpresa | null> {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "Sin permisos para ver candidatos."));
   const { data } = await createAdminClient().from("procesos_contratacion").select("cedula").eq("id", id).maybeSingle();
   return vinculoConEmpresa((data?.cedula as string | null) ?? null);
 }
@@ -596,7 +596,7 @@ export async function vinculoEmpresaProceso(id: string): Promise<VinculoEmpresa 
 /** Consultas a fuentes externas (Croma: RUNT, SIMIT…) del proceso, de la más reciente a la más antigua. */
 export async function listarConsultasExternas(id: string): Promise<ConsultaExternaVista[]> {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "Sin permisos para ver candidatos."));
   const { data, error } = await createAdminClient()
     .from("verificaciones_externas")
     .select("id, fuente, proveedor, estado, valor, resultado, error, consultado_por, created_at, pdf_path")
@@ -673,7 +673,7 @@ export interface AntecedentesVista {
  */
 export async function antecedentesDelProceso(id: string): Promise<AntecedentesVista> {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "Sin permisos para ver candidatos."));
   const [evaluacion, { data }] = await Promise.all([
     evaluarAntecedentesProceso(id),
     createAdminClient()
@@ -702,7 +702,7 @@ export async function decidirAntecedentes(procesoId: string, aprobar: boolean, j
   try {
     const perms = await getCurrentPermissions();
     if (!canAccess(perms, "candidatos") || !tienePermiso(perms, "candidatos.decidir_antecedentes")) {
-      return { ok: false, error: "No tienes permiso para decidir sobre los antecedentes." };
+      return { ok: false, error: mensajeSinPermiso(perms, "No tienes permiso para decidir sobre los antecedentes.") };
     }
     const texto = String(justificacion ?? "").trim().slice(0, 1000);
     if (texto.length < 10) return { ok: false, error: "Escribe la justificación de la decisión (al menos una frase)." };
@@ -808,7 +808,7 @@ export interface DocumentoProceso {
  */
 export async function listarDocumentosProceso(id: string): Promise<DocumentoProceso[]> {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "Sin permisos para ver candidatos."));
   const db = createAdminClient();
   const docs: (Omit<DocumentoProceso, "url"> & { ruta: string })[] = [];
   const { data: convs } = await db.from("wa_conversaciones").select("id").eq("proceso_id", id);
@@ -874,7 +874,7 @@ export interface PostulacionAnterior {
  */
 export async function postulacionesAnteriores(params: { procesoId?: string; cedula?: string | null; telefono?: string | null }): Promise<PostulacionAnterior[]> {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos") && !canAccess(perms, "comunicaciones")) throw new Error("Sin permisos.");
+  if (!canAccess(perms, "candidatos") && !canAccess(perms, "comunicaciones")) throw new Error(mensajeSinPermiso(perms, "Sin permisos."));
   const cedula = params.cedula?.trim();
   const digitos = (params.telefono ?? "").replace(/\D/g, "").slice(-10);
   const filtros: string[] = [];
@@ -939,7 +939,7 @@ export async function exportarProcesos(
 ): Promise<{ rows: Record<string, unknown>[]; error?: string }> {
   const perms = await getCurrentPermissions();
   if (!canAccess(perms, "candidatos")) {
-    return { rows: [], error: "Sin permisos para exportar candidatos." };
+    return { rows: [], error: mensajeSinPermiso(perms, "Sin permisos para exportar candidatos.") };
   }
   const admin = createAdminClient();
   const campo = campoFecha(f.campo);
@@ -989,7 +989,7 @@ export async function datosFichaProceso(p: { id: string; cedula: string | null; 
   avalAntecedentes: boolean;
 }> {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "Sin permisos para ver candidatos."));
   const [eventos, anteriores, consultas, documentos, vinculo, identidadConfirmada, reglas, decision] = await Promise.all([
     listarEventosProceso(p.id).catch(() => null),
     postulacionesAnteriores({ procesoId: p.id, cedula: p.cedula, telefono: p.celular }).catch(() => null),
@@ -1033,7 +1033,7 @@ export interface ChatDeProceso {
  */
 export async function chatDeProceso(id: string): Promise<ChatDeProceso | null> {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "Sin permisos para ver candidatos."));
   const db = createAdminClient();
   const { data: conv } = await db.from("wa_conversaciones").select("id, estado").eq("proceso_id", id).order("ultimo_mensaje_at", { ascending: false }).limit(1).maybeSingle();
   if (!conv) return null;

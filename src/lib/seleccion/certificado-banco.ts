@@ -20,7 +20,7 @@ export interface AjustesCertificado {
   esperaApertura: number;
 }
 
-export const AJUSTES_CERTIFICADO_POR_DEFECTO: AjustesCertificado = { activo: true, horas: 48, recordatorios: 3, esperaApertura: 72 };
+export const AJUSTES_CERTIFICADO_POR_DEFECTO: AjustesCertificado = { activo: true, horas: 72, recordatorios: 2, esperaApertura: 72 };
 
 export function ajustesCertificado(valor: (clave: string) => unknown): AjustesCertificado {
   const n = (v: unknown, def: number, min: number, max: number) => {

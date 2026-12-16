@@ -48,7 +48,7 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
     id: "reactivacion",
     titulo: "Reactivación",
     detalle:
-      "Para quien dejó de responder sin enviar la hoja de vida. Va después del recordatorio de arriba y fuera de la ventana de 24 h, con las plantillas de Meta.",
+      "Para quien dejó de responder sin enviar la hoja de vida. Va después del recordatorio de arriba y fuera de la ventana de 24 h, con las plantillas de Meta. Entre recordatorios y avisos, nadie recibe más de una serie completa en siete días, aunque conteste y se vuelva a quedar callado.",
     ajustes: {
       reactivacion_aviso1_horas: { etiqueta: "Primer aviso", ayuda: "Horas sin respuesta y sin hoja de vida." },
       reactivacion_aviso2_horas: { etiqueta: "Segundo aviso", ayuda: "Horas después del primero." },

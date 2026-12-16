@@ -56,8 +56,8 @@ test("qué pasaría: SIMIT sobre el tope deja el semáforo en rojo", () => {
   assert.equal(simularPreseleccion(completo, null, R, AHORA).global, "incompleto");
 });
 
-test("silencio: secuencia completa en 8 días con los tiempos por defecto", () => {
-  const { pasos } = simularSilencio({ horas: 192, ahora: AHORA, tiempos: T, hojaVida: false, buscaTrabajo: true, procesoEstado: null });
+test("silencio: secuencia completa en 10 días con los tiempos por defecto", () => {
+  const { pasos } = simularSilencio({ horas: 240, ahora: AHORA, tiempos: T, hojaVida: false, buscaTrabajo: true, procesoEstado: null });
   assert.deepEqual(pasos.map((p) => p.accion), ["aviso1", "aviso2", "llamar", "incomunicado"]);
   // Con la hoja de vida recibida no hay reactivación.
   assert.equal(simularSilencio({ horas: 192, ahora: AHORA, tiempos: T, hojaVida: true, buscaTrabajo: true, procesoEstado: null }).pasos.length, 0);

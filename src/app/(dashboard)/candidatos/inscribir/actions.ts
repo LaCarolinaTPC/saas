@@ -6,7 +6,7 @@
  * src/lib/seleccion/inscripcion-servidor.ts.
  */
 import { revalidatePath } from "next/cache";
-import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
+import { canAccess, getCurrentPermissions, mensajeSinPermiso, puedeEditarEn } from "@/lib/permissions";
 import { actorUsuario } from "@/lib/contratacion/servidor";
 import {
   cerrarInscripcion,
@@ -48,7 +48,7 @@ async function exigirLectura() {
 
 async function exigirEdicion() {
   const perms = await exigirLectura();
-  if (!puedeEditarEn(perms, "candidatos")) throw new Error("No tienes permiso para editar candidatos.");
+  if (!puedeEditarEn(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para editar candidatos."));
   return actorUsuario(perms);
 }
 

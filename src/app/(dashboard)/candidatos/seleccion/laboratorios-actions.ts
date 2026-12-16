@@ -8,7 +8,7 @@
  */
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { canAccess, getCurrentPermissions, puedeEditarEn, tienePermiso } from "@/lib/permissions";
+import { canAccess, getCurrentPermissions, mensajeSinPermiso, puedeEditarEn, tienePermiso } from "@/lib/permissions";
 import { actorUsuario } from "@/lib/contratacion/servidor";
 import { correoConfigurado } from "@/lib/correo/enviar";
 import { destinoDePrueba } from "@/lib/entorno-pruebas";
@@ -28,7 +28,7 @@ const fallo = (e: unknown): { ok: false; error: string } => ({ ok: false, error:
 
 async function exigirConfig() {
   const perms = await getCurrentPermissions();
-  if (!puedeEditarEn(perms, "candidatos.seleccion_config")) throw new Error("No tienes permiso para cambiar la configuración de la selección.");
+  if (!puedeEditarEn(perms, "candidatos.seleccion_config")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para cambiar la configuración de la selección."));
   return perms;
 }
 async function exigirLectura() {
@@ -38,7 +38,7 @@ async function exigirLectura() {
 }
 async function exigirEdicion() {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos") || !puedeEditarEn(perms, "candidatos")) throw new Error("No tienes permiso para gestionar procesos.");
+  if (!canAccess(perms, "candidatos") || !puedeEditarEn(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para gestionar procesos."));
   return perms;
 }
 

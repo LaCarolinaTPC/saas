@@ -66,9 +66,9 @@ export async function panelLaboratorios(p: { desde: string; hasta: string }, hoy
   const [procesosRaw, examenesRaw, avisosRaw] = await Promise.all([
     enLotes(procesoIds, (l) => db.from("procesos_contratacion").select("id, nombre, cedula, estado, laboratorio_id, origen").in("id", l)),
     enLotes(procesoIds, async (l) => {
-      const r = await db.from("seleccion_examenes").select("proceso_id, fase, resultado, confirmado_at, created_at, causa").in("proceso_id", l);
+      const r = await db.from("seleccion_examenes").select("proceso_id, fase, resultado, confirmado_at, created_at, causa, propuesto_por_laboratorio").in("proceso_id", l);
       // Sin la columna «causa» (migración 20261128035646) se lee sin ella.
-      return r.error ? await db.from("seleccion_examenes").select("proceso_id, fase, resultado, confirmado_at, created_at").in("proceso_id", l) : r;
+      return r.error ? await db.from("seleccion_examenes").select("proceso_id, fase, resultado, confirmado_at, created_at, propuesto_por_laboratorio").in("proceso_id", l) : r;
     }),
     enLotes(procesoIds, async (l) => {
       const r = await db.from("seleccion_avisos_laboratorio").select("proceso_id, fase, laboratorio_id").eq("estado", "pendiente").in("proceso_id", l);
@@ -90,6 +90,7 @@ export async function panelLaboratorios(p: { desde: string; hasta: string }, hoy
     resultado: e.resultado as string,
     at: ((e.confirmado_at ?? e.created_at) as string | null) ?? null,
     causa: (e.causa as string | null | undefined) ?? null,
+    porLaboratorio: e.propuesto_por_laboratorio === true,
   }));
   const avisos: AvisoPendiente[] = (avisosRaw as Record<string, unknown>[]).map((a) => ({
     procesoId: (a.proceso_id as string | null) ?? null,

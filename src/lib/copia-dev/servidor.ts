@@ -13,13 +13,16 @@ import {
   FILAS_POR_PAGINA,
   POR_DOCUMENTO,
   POR_RANGO,
+  faltaEnDesarrollo,
   filasDelRango,
   filtroCompleta,
   partesDelRango,
   partesPorDocumento,
+  porRevisar,
   seVacia,
   tipoDeCopia,
   type Cursor,
+  type PorRevisar,
   type Rango,
   type TipoCopia,
 } from "./plan";
@@ -27,6 +30,8 @@ import {
 /** Páginas de una misma tabla a la vez: más no acelera y carga el servidor que comparten las dos bases. */
 const A_LA_VEZ = 3;
 const ESPERA_MS = 120_000;
+/** Una lectura normal tarda uno o dos segundos: si se cuelga, mejor volver a pedirla pronto. */
+const ESPERA_LECTURA_MS = 30_000;
 
 interface Base {
   url: string;
@@ -73,9 +78,12 @@ async function mensajeDeError(r: Response): Promise<string> {
 
 /** Pide con hasta tres intentos si se corta la red o el servidor está ocupado. */
 async function pedir(url: string, init: RequestInit): Promise<Response> {
+  const lectura = init.method === "GET";
   for (let intento = 1; ; intento++) {
     try {
-      const r = await fetch(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS) });
+      const r = await fetch(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(lectura ? ESPERA_LECTURA_MS : ESPERA_MS) });
+      // El cuerpo también se puede cortar a mitad: se lee aquí para que cuente en los intentos.
+      if (lectura && r.ok) return new Response(await r.arrayBuffer(), { status: r.status, headers: r.headers });
       if (r.ok || ![502, 503, 504].includes(r.status) || intento === 3) return r;
     } catch (e) {
       if (intento === 3) throw new Error(`Sin conexión con la base (${e instanceof Error ? e.message : String(e)}).`);
@@ -85,9 +93,9 @@ async function pedir(url: string, init: RequestInit): Promise<Response> {
 }
 
 /** La única puerta a producción: siempre GET. */
-async function leerProduccion(ruta: string): Promise<Response> {
+async function leerProduccion(ruta: string, extra: Record<string, string> = {}): Promise<Response> {
   const { prod } = bases();
-  const r = await pedir(`${prod.url}/rest/v1/${ruta}`, { method: "GET", headers: cabeceras(prod) });
+  const r = await pedir(`${prod.url}/rest/v1/${ruta}`, { method: "GET", headers: { ...cabeceras(prod), ...extra } });
   if (!r.ok) throw new Error(`Producción no dejó leer: ${await mensajeDeError(r)}`);
   return r;
 }
@@ -142,16 +150,67 @@ export interface TablaCopiable {
   filas: number;
   bytes: number;
   copia: EstadoCopia | null;
+  /** Nueva y sin clasificar: no va escogida. */
+  revisar: PorRevisar | null;
 }
 
-/** Las tablas que están en las dos bases y se pueden copiar, con su última copia. */
-export async function tablasCopiables(): Promise<{ tablas: TablaCopiable[]; protegidas: string[]; soloDesarrollo: string[]; bytes: number }> {
-  const [dev, api, estados] = await Promise.all([
+/** Tablas y vistas que publica la API de una base, con sus columnas. */
+async function esquemaDe(r: Response): Promise<Record<string, string[]>> {
+  const api = (await r.json()) as { definitions?: Record<string, { properties?: Record<string, unknown> }> };
+  return Object.fromEntries(Object.entries(api.definitions ?? {}).map(([t, d]) => [t, Object.keys(d.properties ?? {})]));
+}
+
+let conteos: { hasta: number; filas: Promise<Map<string, number>> } | null = null;
+
+/**
+ * Filas aproximadas en producción (las que estima Postgres, sin contarlas).
+ * Una tabla nueva está vacía en desarrollo, así que allá no se ve su peso.
+ * Diez minutos en memoria. Lo que no se pueda leer no sale.
+ */
+function filasEnProduccion(tablas: string[]): Promise<Map<string, number>> {
+  if (conteos && conteos.hasta > Date.now()) return conteos.filas;
+  const filas = (async () => {
+    const salida = new Map<string, number>();
+    const cola = [...tablas];
+    await Promise.all(
+      Array.from({ length: 8 }, async () => {
+        for (let t = cola.pop(); t; t = cola.pop()) {
+          try {
+            const r = await leerProduccion(`${t}?select=*&limit=1`, { Prefer: "count=planned" });
+            const total = Number(r.headers.get("content-range")?.split("/")[1]);
+            if (Number.isFinite(total)) salida.set(t, total);
+          } catch {
+            // Sin el dato no se marca como pesada; al copiarla se verá el error.
+          }
+        }
+      })
+    );
+    return salida;
+  })();
+  conteos = { hasta: Date.now() + 10 * 60_000, filas };
+  return filas;
+}
+
+export interface Copiables {
+  tablas: TablaCopiable[];
+  protegidas: string[];
+  soloDesarrollo: string[];
+  faltan: ReturnType<typeof faltaEnDesarrollo>;
+  bytes: number;
+}
+
+/** Las tablas que están en las dos bases y se pueden copiar, con su última copia y lo que hay que revisar. */
+export async function tablasCopiables(): Promise<Copiables> {
+  const [dev, esquemaProd, esquemaDev, estados] = await Promise.all([
     tablasDeDesarrollo(),
-    leerProduccion("").then((r) => r.json() as Promise<{ definitions?: Record<string, unknown> }>),
+    leerProduccion("").then(esquemaDe),
+    enDev("", null).then(esquemaDe),
     enDev("dev_copia_estado?select=*", null).then((r) => r.json() as Promise<EstadoCopia[]>),
   ]);
-  const enProd = new Set(Object.keys(api.definitions ?? {}));
+  const enProd = new Set(Object.keys(esquemaProd));
+  const filasProd = await filasEnProduccion(
+    dev.filter((t) => enProd.has(t.tabla) && tipoDeCopia(t.tabla) === "completa").map((t) => t.tabla)
+  );
   const copias = new Map(estados.map((e) => [e.tabla, e]));
   const tablas: TablaCopiable[] = [];
   const protegidas: string[] = [];
@@ -160,9 +219,9 @@ export async function tablasCopiables(): Promise<{ tablas: TablaCopiable[]; prot
     const tipo = tipoDeCopia(t.tabla);
     if (!tipo) protegidas.push(t.tabla);
     else if (!enProd.has(t.tabla)) soloDesarrollo.push(t.tabla);
-    else tablas.push({ tabla: t.tabla, tipo, filas: t.filas, bytes: t.bytes, copia: copias.get(t.tabla) ?? null });
+    else tablas.push({ tabla: t.tabla, tipo, filas: t.filas, bytes: t.bytes, copia: copias.get(t.tabla) ?? null, revisar: porRevisar(t.tabla, esquemaProd[t.tabla], filasProd.get(t.tabla) ?? null) });
   }
-  return { tablas, protegidas, soloDesarrollo, bytes: dev.reduce((s, t) => s + t.bytes, 0) };
+  return { tablas, protegidas, soloDesarrollo, faltan: faltaEnDesarrollo(esquemaProd, esquemaDev), bytes: dev.reduce((s, t) => s + t.bytes, 0) };
 }
 
 // ── Un paso ──────────────────────────────────────────────────────────────────

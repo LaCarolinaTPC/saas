@@ -8,10 +8,11 @@
 import { NOMBRE_FUENTE } from "@/lib/seleccion/antecedentes";
 import { aprobarReingresoAlCitar, evaluarAntecedentesProceso, faltaParaCitar } from "@/lib/seleccion/servidor";
 import { reingresoPorAprobar } from "@/lib/seleccion/vinculo-servidor";
-import { ESTADOS_ANTES_DE_CITAR, soloFaltaReingreso } from "@/lib/seleccion/fases";
+import { enQueVaProceso, type EnQueVaVista } from "@/lib/seleccion/en-que-va-servidor";
+import { ESTADOS_ANTES_DE_CITAR, FALTA_PENDIENTE_A_MANO, soloFaltaReingreso } from "@/lib/seleccion/fases";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
-import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
+import { canAccess, getCurrentPermissions, mensajeSinPermiso, puedeEditarEn } from "@/lib/permissions";
 import { actorUsuario } from "@/lib/contratacion/servidor";
 import { horaDelDia, type AjustesAgenda, type Cita, type ExcepcionProfesor } from "@/lib/seleccion/agenda";
 import {
@@ -45,13 +46,13 @@ import { historialProfesor, type HistorialProfesor } from "@/lib/seleccion/profe
 
 async function exigirLectura() {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("No tienes permiso para ver los candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para ver los candidatos."));
   return perms;
 }
 
 async function exigirEdicion() {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos") || !puedeEditarEn(perms, "candidatos")) throw new Error("No tienes permiso para gestionar las citas.");
+  if (!canAccess(perms, "candidatos") || !puedeEditarEn(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para gestionar las citas."));
   return actorUsuario(perms);
 }
 
@@ -143,7 +144,7 @@ export async function siguientePasoCita(procesoId: string): Promise<SiguientePas
   if (!(ESTADOS_ANTES_DE_CITAR as readonly string[]).includes(estado)) return null;
   const [faltan, { puedePreguntar, pendiente: p }] = await Promise.all([faltaParaCitar(procesoId), preguntaDeProceso(procesoId)]);
   if (!puedePreguntar) return null;
-  if (estado === "pendiente" && faltan.length && !soloFaltaReingreso(faltan)) return null;
+  if (estado === "pendiente" && faltan.length && !soloFaltaReingreso(faltan) && !faltan.includes(FALTA_PENDIENTE_A_MANO)) return null;
   const ev = p ? null : await evaluarAntecedentesProceso(procesoId).catch(() => null);
   return {
     faltan,
@@ -151,6 +152,12 @@ export async function siguientePasoCita(procesoId: string): Promise<SiguientePas
     reingreso: await reingresoPorAprobar(procesoId, faltan),
     pregunta: p ? { fecha: p.fecha, hora: p.hora, otraFecha: p.otraFecha, envio: p.envio, acepto: p.acepto } : null,
   };
+}
+
+/** «En qué va» (16-dic-2026): el resumen de arriba de la ficha, con las mismas reglas de Candidatos › Resumen. No gasta consultas. */
+export async function enQueVa(procesoId: string): Promise<EnQueVaVista | null> {
+  await exigirLectura();
+  return enQueVaProceso(procesoId);
 }
 
 /** Cita de una vez o, con `preguntar` (4-dic-2026), solo le pregunta si puede venir: la cita se guarda cuando diga que sí. */

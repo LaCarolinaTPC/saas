@@ -7,6 +7,7 @@ import { filasReporteExamenes } from "@/lib/seleccion/reporte-examenes-servidor"
 import { leerLaboratorios } from "@/lib/seleccion/laboratorios-servidor";
 import { ETIQUETA_ETAPA, ETIQUETA_SIN_PROCESO, SIN_PROCESO, conteoPorEstado, laboratorioCorto, resolverPeriodoReporte, resultadoEnTexto } from "@/lib/seleccion/reporte-examenes";
 import { calcularEstadisticasExamenes, type ConteoFase, type FilaCausa } from "@/lib/seleccion/estadisticas-examenes";
+import { ETIQUETA_DIFERENCIA, INICIO_COMPARACION, type DiferenciaExamen } from "@/lib/seleccion/diferencias-examenes";
 import { PROCESO_ESTADOS } from "@/lib/contratacion/constants";
 import { BarrasConPorcentaje } from "@/components/graficos/graficos-comunicaciones";
 import { PestanasIndicadores, periodoDeLaUrl } from "../pestanas-indicadores";
@@ -43,7 +44,7 @@ export default async function IndicadoresExamenesPage({ searchParams }: { search
   const periodo = resolverPeriodoReporte(primero(sp.desde) ?? `${hoy.slice(0, 4)}-01-01`, primero(sp.hasta) ?? hoy, hoy);
   const laboratorio = (primero(sp.laboratorio) ?? "").trim() || null;
   const estado = (primero(sp.estado) ?? "").trim() || null;
-  const [{ filas, historicoDisponible }, registro, labsGestivo] = await Promise.all([
+  const [{ filas, historicoDisponible, diferencias, cargadoEl }, registro, labsGestivo] = await Promise.all([
     filasReporteExamenes(periodo, { laboratorio, estado }),
     infoRegistroHistorico().catch(() => null),
     leerLaboratorios().catch(() => []),
@@ -80,7 +81,7 @@ export default async function IndicadoresExamenesPage({ searchParams }: { search
         <div className="min-w-0 flex-1 basis-60">
           <h1 className="text-xl font-bold tracking-tight text-text-primary sm:text-2xl">Exámenes médicos de ingreso</h1>
           <p className="mt-1 text-sm text-text-tertiary">
-            Aspirantes con la fase 1 o la fase 2 {textoPeriodo}. Junta el registro de Salud Ocupacional cargado del Excel y lo registrado en Gestivo; quien esté en los dos se cuenta una vez. El estado es el actual del candidato en Gestivo.
+            Aspirantes con la fase 1 o la fase 2 {textoPeriodo}. Junta el registro de Salud Ocupacional cargado del Excel y lo registrado en Gestivo; quien esté en los dos se cuenta una vez. Cuenta el día del examen que dice la ficha, no el día en que se marcó el resultado. El estado es el actual del candidato en Gestivo.
           </p>
         </div>
         <CargarRegistro puedeEditar={puedeEditarEn(perms, "candidatos")} />
@@ -264,6 +265,20 @@ export default async function IndicadoresExamenesPage({ searchParams }: { search
             <BarrasConPorcentaje filas={porEstado.map((x) => ({ clave: x.estado, etiqueta: x.etiqueta, n: x.n }))} total={filas.length} unidad="aspirantes" anchoEtiqueta={210} />
           </Seccion>
 
+          {cargadoEl && periodo.hasta >= INICIO_COMPARACION && (
+            <Seccion
+              encabezado={`Diferencias con el Excel (${fmt(diferencias.length)})`}
+              ayuda={`Compara lo de Gestivo con el Excel de Salud Ocupacional cargado el ${fechaCorta(cargadoEl)}, ${textoPeriodo}. ${periodo.desde < INICIO_COMPARACION ? `Se compara desde el ${fechaCorta(INICIO_COMPARACION)}, cuando los exámenes se empezaron a llevar en Gestivo. ` : ""}No usa los filtros de laboratorio ni de estado.`}
+            >
+              {periodo.hasta >= cargadoEl && cargadoEl < hoy && (
+                <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
+                  De lo hecho desde el {fechaCorta(cargadoEl)} no se puede saber: ese Excel es anterior. Cargue el actual con «Cargar el Excel del registro» para comparar todo el periodo.
+                </p>
+              )}
+              <TablaDiferencias diferencias={diferencias} />
+            </Seccion>
+          )}
+
           <Seccion
             encabezado={`Aspirantes del periodo (${fmt(filas.length)})`}
             ayuda={`Quien hizo la fase 1 o la fase 2 ${textoPeriodo}.${filas.length > MAX_FILAS ? ` Se muestran los primeros ${MAX_FILAS}; el Excel trae todos.` : ""}`}
@@ -305,6 +320,7 @@ export default async function IndicadoresExamenesPage({ searchParams }: { search
                       <td className="px-2 py-1.5">
                         {ETIQUETA_ETAPA[f.etapa]}
                         {f.causa && <span className="block text-xs text-text-tertiary">{f.causa}</span>}
+                        {f.deducido && <span className="block text-xs text-amber-700">Falta registrar el resultado en la ficha</span>}
                       </td>
                       <td className="px-2 py-1.5">{f.estadoCodigo ? f.estadoProceso : <span className="text-text-tertiary">{ETIQUETA_SIN_PROCESO}</span>}</td>
                     </tr>
@@ -315,6 +331,61 @@ export default async function IndicadoresExamenesPage({ searchParams }: { search
           </Seccion>
         </div>
       )}
+    </div>
+  );
+}
+
+const COLOR_DIFERENCIA: Record<DiferenciaExamen["tipo"], string> = {
+  no_coincide: "bg-amber-50 text-amber-800",
+  falta_en_gestivo: "bg-red-50 text-red-700",
+  falta_en_excel: "bg-slate-100 text-text-secondary",
+};
+
+/** Una fila por persona: qué dice cada lado, qué hacer y el enlace para corregirlo. */
+function TablaDiferencias({ diferencias }: { diferencias: DiferenciaExamen[] }) {
+  if (!diferencias.length) return <p className="text-sm text-text-tertiary">Todo coincide en lo que se puede comparar.</p>;
+  return (
+    <div className="max-h-[480px] overflow-auto">
+      <table className="w-full min-w-[980px] text-sm">
+        <thead className="sticky top-0 bg-white text-xs text-text-tertiary">
+          <tr className="border-b border-border">
+            {["Aspirante", "Diferencia", "Dato", "En el Excel", "En Gestivo", "Qué hacer"].map((h) => (
+              <th key={h} className="px-2 py-1.5 text-left font-medium">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {diferencias.slice(0, MAX_FILAS).map((d, i) => (
+            <tr key={`${d.cedula}|${i}`} className="align-top">
+              <td className="px-2 py-1.5">
+                <span className="block text-text-primary">{d.nombre ?? "—"}</span>
+                <span className="text-xs text-text-tertiary">CC {d.cedula}</span>
+              </td>
+              <td className="px-2 py-1.5">
+                <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${COLOR_DIFERENCIA[d.tipo]}`}>{ETIQUETA_DIFERENCIA[d.tipo]}</span>
+              </td>
+              {(["campo", "excel", "gestivo"] as const).map((k) => (
+                <td key={k} className={`px-2 py-1.5 ${k === "campo" ? "whitespace-nowrap text-text-tertiary" : ""}`}>
+                  {d.datos.map((x) => (
+                    <span key={x.campo} className="block">
+                      {x[k]}
+                    </span>
+                  ))}
+                </td>
+              ))}
+              <td className="px-2 py-1.5 text-xs text-text-secondary">
+                {d.queHacer.join(" ")}{" "}
+                <Link href={`/candidatos?q=${encodeURIComponent(d.cedula)}`} className="whitespace-nowrap font-medium text-primary hover:underline">
+                  {d.tipo === "falta_en_gestivo" ? "Buscarlo" : "Abrir la ficha"}
+                </Link>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {diferencias.length > MAX_FILAS && <p className="mt-2 text-xs text-text-tertiary">Se muestran las primeras {MAX_FILAS}; el Excel trae todas.</p>}
     </div>
   );
 }

@@ -79,7 +79,7 @@ La brecha más grande está en el orden de los estados del proceso. Gestivo sigu
 | Reconocimiento de ruta | Solo un estado | Rutas aprendidas y la regla del mínimo de 2 |
 | Carpeta | Documentos genéricos, sin checklist | Checklist con referencias y cartas validadas; bloquear «Contratado» si falta algo |
 | Día de contratación | Nada | Pruebas psicotécnicas, entrevista e inducción registradas |
-| Reactivación | Seguimiento automático a las 2 horas de silencio, solo dentro de la ventana de 24 horas (`src/lib/comunicaciones/seguimiento.ts`) | Secuencia para aspirantes fríos con plantillas aprobadas, fuera de la ventana |
+| Reactivación | Seguimiento automático a las 4 horas de silencio, solo dentro de la ventana de 24 horas (`src/lib/comunicaciones/seguimiento.ts`) | Secuencia para aspirantes fríos con plantillas aprobadas, fuera de la ventana |
 | Trazabilidad | El Kanban no actualiza el proceso; no se registra quién cambió cada estado | Historial de cambios con usuario y fecha; Kanban sincronizado |
 
 ## Requerimientos funcionales
@@ -193,10 +193,10 @@ Todos los tiempos del proceso se pueden cambiar, y cada uno trae un valor sugeri
 | --- | --- | --- |
 | Horario permitido para mensajes automáticos | 7:00 a. m. a 8:00 p. m., hora de Bogotá | Gestivo hoy |
 | Espera del asistente antes de responder (para juntar varios mensajes seguidos) | 6 segundos | Gestivo hoy |
-| Recordatorio si el aspirante deja de responder dentro de la ventana de 24 horas | 2 horas de silencio | Gestivo hoy |
+| Recordatorio si el aspirante deja de responder dentro de la ventana de 24 horas | 4 horas de silencio, una sola vez (ajustado el 16-dic-2026; eran tres, cada 2 horas) | Gestivo hoy |
 | Pasar el chat a una persona si sigue sin responder | 24 horas después del recordatorio | Gestivo hoy |
-| Reactivación, primer aviso (plantilla) | 24 horas sin respuesta y sin hoja de vida | Propuesta |
-| Reactivación, segundo aviso | 72 horas después del primero | Propuesta |
+| Reactivación, primer aviso (plantilla) | 48 horas sin respuesta y sin hoja de vida (ajustado el 16-dic-2026) | Propuesta |
+| Reactivación, segundo aviso | 96 horas después del primero (ajustado el 16-dic-2026) | Propuesta |
 | Pasar a llamada si no responde a la reactivación | 24 horas después del segundo aviso | Propuesta |
 | Cerrar el proceso como «Incomunicado» | 7 días sin respuesta | Propuesta |
 | Hora de la cita para la prueba de manejo | 1:00 p. m. de lunes a viernes; sábados en la mañana. Se puede citar en la mañana cuando el profesor no puede en la tarde | Reunión |
@@ -208,7 +208,7 @@ Todos los tiempos del proceso se pueden cambiar, y cada uno trae un valor sugeri
 | Recordatorio diario de escuela | 7:30 a. m. | Reunión («en la mañana»); la hora es propuesta |
 | Hora de presentación en el laboratorio | 6:00 a. m. | Reunión |
 | Aviso de paso a la fase 2 | Apenas se registra el resultado de la fase 1 (hoy llega hacia las 4:00 p. m.) | Reunión |
-| Recordatorio de documentos pendientes de la carpeta | Cada 2 días | Propuesta |
+| Recordatorio de documentos pendientes de la carpeta | Cada 3 días (ajustado el 16-dic-2026) | Propuesta |
 
 ## Requerimientos no funcionales
 

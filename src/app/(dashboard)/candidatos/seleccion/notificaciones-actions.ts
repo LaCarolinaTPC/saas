@@ -6,7 +6,7 @@
  * novedades del día para Candidatos. Cambiarlo exige el permiso de la
  * configuración de Selección (como Tiempos y reglas).
  */
-import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
+import { canAccess, getCurrentPermissions, mensajeSinPermiso, puedeEditarEn } from "@/lib/permissions";
 import { leerAjustes, valorAjuste } from "@/lib/seleccion/servidor";
 import { AJUSTE_DEFECTO_COPIA, AJUSTE_DEFECTO_CORREOS, NOTIFICACIONES, TIPOS_NOTIFICACION, armarCorreoNotificacion, correosDe, destinatariosDeAjustes, type TipoNotificacion } from "@/lib/seleccion/notificaciones";
 import { novedadesDelDia, type NovedadDelDia } from "@/lib/seleccion/notificaciones-servidor";
@@ -38,7 +38,7 @@ export interface PantallaNotificaciones {
 
 export async function leerNotificaciones(): Promise<PantallaNotificaciones> {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver la selección.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "Sin permisos para ver la selección."));
   const a = await leerAjustes().catch(() => []);
   const existe = (clave: string | null) => !clave || a.some((x) => x.clave === clave);
   const valor = (clave: string) => valorAjuste<unknown>(a, clave, undefined);
@@ -73,7 +73,7 @@ export async function guardarNotificacion(tipo: TipoNotificacion | "defecto", d:
   try {
     // Quién recibe cada aviso es configuración de Selección: hace falta poder editarla.
     const perms = await getCurrentPermissions();
-    if (!puedeEditarEn(perms, "candidatos.seleccion_config")) return { ok: false, error: "No tienes permiso para cambiar las notificaciones." };
+    if (!puedeEditarEn(perms, "candidatos.seleccion_config")) return { ok: false, error: mensajeSinPermiso(perms, "No tienes permiso para cambiar las notificaciones.") };
     const malos = [d.para, d.copia].flatMap((s) => String(s ?? "").split(/[,;\s]+/).filter(Boolean)).filter((x) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));
     if (malos.length) return { ok: false, error: `Revise ${malos.length === 1 ? "este correo" : "estos correos"}: ${malos.join(", ")}` };
     const cambios: [string, unknown][] =
@@ -123,6 +123,6 @@ export async function probarNotificacion(tipo: TipoNotificacion): Promise<{ ok: 
 /** Novedades del día para Candidatos (revisiones manuales que surgieron y si ya se hicieron). */
 export async function novedadesHoy(fecha?: string): Promise<{ novedades: NovedadDelDia[] | null }> {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "Sin permisos para ver candidatos."));
   return { novedades: await novedadesDelDia(fecha) };
 }

@@ -18,6 +18,7 @@ import { decidirAntecedentes } from "@/lib/contratacion/actions";
 import { fechaEnTexto, horaEnTexto } from "@/lib/seleccion/agenda";
 import { CITAR_REAL } from "@/components/seleccion/acciones-reales";
 import { CitarDialog } from "@/components/seleccion/citar-dialog";
+import { EnQueVaBanner } from "@/components/seleccion/en-que-va";
 import { EstadoPregunta } from "@/components/seleccion/estado-pregunta";
 import { textoCitado } from "@/components/seleccion/profesor-tipos";
 import { PasoContratacion, PasoExamen, PasoPrueba, PasoReconocimiento } from "./pasos-despues";
@@ -331,18 +332,24 @@ export function InscribirClient({
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F1F5F9] bg-white px-4 py-3 text-sm">
                 <div>
                   <span className="font-semibold text-gray-900">{vista.nombre}</span> <span className="text-gray-500">· CC {vista.cedula}</span>
-                  <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700">{etapa(vista.estado)}</span>
+                  {vista.estado === "cierre" && <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700">{etapa(vista.estado)}</span>}
                 </div>
                 <div className="flex items-center gap-2">
-                  <button type="button" className={secundario} disabled={ocupado} onClick={() => correr(async () => ({ ok: true }), "Actualizado.")}>
-                    <RefreshCw className="h-4 w-4" /> Actualizar
-                  </button>
+                  {/* Abierto, «Actualizar» está en el resumen de abajo. */}
+                  {vista.estado === "cierre" && (
+                    <button type="button" className={secundario} disabled={ocupado} onClick={() => correr(async () => ({ ok: true }), "Actualizado.")}>
+                      <RefreshCw className="h-4 w-4" /> Actualizar
+                    </button>
+                  )}
                   <Link href={`/candidatos?q=${encodeURIComponent(vista.cedula)}`} className={secundario}>
                     Ver la ficha
                   </Link>
                 </div>
               </div>
             )}
+
+            {/* El mismo resumen de la ficha (16-dic-2026); cerrado, lo dice el aviso de más abajo. */}
+            {vista && vista.estado !== "cierre" && <EnQueVaBanner procesoId={vista.id} estado={vista.estado} version={vista} onActualizar={alCambiar} />}
 
             {!puedeEditar && <SinPermiso paraQue="inscribir aspirantes o cambiar sus datos (puede ver todo el camino)" permiso="candidatos.editar" />}
 
@@ -863,7 +870,7 @@ function PasoAntecedentes({
   return (
     <div className="space-y-6">
       <h2 className="text-base font-semibold text-gray-900">3. Antecedentes</h2>
-      {vista.estado === "pendiente" && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Primero la preselección: los 4 requisitos en verde (paso 2).</p>}
+      {vista.estado === "pendiente" && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{vista.preseleccion?.global === "pasa" ? "Lo dejaron en «Preselección» a mano. Para que siga, guarde los requisitos (paso 2)." : "Primero la preselección: los 4 requisitos en verde (paso 2)."}</p>}
       <form
         className="flex flex-wrap items-end gap-3"
         onSubmit={(e) => {

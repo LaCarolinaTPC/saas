@@ -7,6 +7,7 @@
 import * as XLSX from "xlsx";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ActorProceso } from "@/lib/contratacion/servidor";
+import { fechaBogota } from "@/lib/tesoreria/recobros";
 import { leerRegistroExamenes, type FilaExamen, type ResultadoFase } from "./estadisticas-examenes";
 
 const TABLA = "seleccion_examenes_historico";
@@ -41,6 +42,12 @@ export async function leerHistorico(desde: string, hasta: string): Promise<{ fil
     if ((data ?? []).length < 1000) break;
   }
   return { filas, disponible: true };
+}
+
+/** Día (Bogotá) de la última carga del Excel; null si no se ha cargado. */
+export async function diaUltimaCarga(): Promise<string | null> {
+  const { data } = await createAdminClient().from(TABLA).select("cargado_at").order("cargado_at", { ascending: false }).limit(1).maybeSingle();
+  return data?.cargado_at ? fechaBogota(data.cargado_at as string) : null;
 }
 
 /** El registro histórico cargado: cuántas filas, la última carga y los años con datos (para los atajos). */

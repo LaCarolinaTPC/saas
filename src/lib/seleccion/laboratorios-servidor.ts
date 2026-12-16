@@ -195,6 +195,14 @@ export async function asignarLaboratorio(procesoId: string, laboratorioId: strin
   return { ok: true };
 }
 
+/** Si el aspirante no tiene laboratorio y solo hay uno activo, es ese (los creados a mano quedaban sin ninguno). */
+export async function asignarLaboratorioUnico(procesoId: string, actor: ActorProceso): Promise<void> {
+  const { data: p, error } = await createAdminClient().from("procesos_contratacion").select("laboratorio_id").eq("id", procesoId).maybeSingle();
+  if (error || !p || p.laboratorio_id) return;
+  const activos = (await leerLaboratorios()).filter((l) => l.activo);
+  if (activos.length === 1) await asignarLaboratorio(procesoId, activos[0].id, actor);
+}
+
 /**
  * Deja el laboratorio del aspirante para la cita de fase 1 en `fecha`. Si ya
  * tiene uno que atiende ese día, lo conserva; si no, lo elige el reparto

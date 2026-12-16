@@ -39,7 +39,9 @@ export interface ConfigSeguimiento {
 
 export const SEGUIMIENTO_POR_DEFECTO: ConfigSeguimiento = {
   activo: true,
-  horasEspera: 2,
+  // 16-dic-2026: uno solo y a las 4 h (eran tres, cada 2 h). El 2.º y el 3.º casi nadie los
+  // contestaba (13 % y 11 %) y eran la mitad de lo que salía solo.
+  horasEspera: 4,
   // Guion de Gestión Humana del 19-nov-2026.
   mensaje: "¡Hola nuevamente! 👋\nNo queremos que pierdas la oportunidad de conocer lo que Transportes La Carolina tiene para ti.\nEstamos interesados en conocer tu perfil y avanzar contigo en nuestro proceso de selección.\nSi aún estás interesado, ¡respóndenos por este medio! Queremos saber de ti.",
   mensajesSiguientes: [
@@ -49,7 +51,7 @@ export const SEGUIMIENTO_POR_DEFECTO: ConfigSeguimiento = {
   horaDesde: "07:00",
   horaHasta: "20:00",
   horasEscalar: 24,
-  maxRecordatorios: 3,
+  maxRecordatorios: 1,
 };
 
 export const MAX_RECORDATORIOS_TOPE = 10;

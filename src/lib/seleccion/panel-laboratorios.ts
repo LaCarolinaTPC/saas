@@ -4,10 +4,12 @@
  * aspirante y fase (la cita), con el último envío de su orden. PURO.
  */
 
-export type RespuestaLaboratorio = "respondio" | "por_confirmar" | "sin_respuesta";
+export type RespuestaLaboratorio = "respondio" | "a_mano" | "por_confirmar" | "sin_respuesta";
 
 export const ETIQUETA_RESPUESTA: Record<RespuestaLaboratorio, string> = {
   respondio: "Respondió",
+  /** El resultado está, pero lo escribió una persona: por aquí el laboratorio no contestó (16-dic-2026). */
+  a_mano: "Registrado a mano",
   por_confirmar: "Respondió · falta confirmarlo",
   sin_respuesta: "Sin respuesta",
 };
@@ -48,6 +50,8 @@ export interface ExamenOrden {
   /** Cuándo quedó (la confirmación o el registro). */
   at: string | null;
   causa: string | null;
+  /** Salió de un mensaje del laboratorio (no lo escribió una persona en la ficha). */
+  porLaboratorio?: boolean;
 }
 
 /** Respuesta del laboratorio que Gestivo leyó y nadie ha confirmado. */
@@ -112,7 +116,7 @@ export function filasOrdenes(
     const ex = examen.get(`${c.procesoId}|${c.fase}`);
     const resuelto = !!ex && ex.resultado !== "pendiente";
     const avisado = porConfirmar.has(`${c.procesoId}|${c.fase}`) || porConfirmar.has(`${c.procesoId}|`);
-    const respuesta: RespuestaLaboratorio = resuelto ? "respondio" : avisado ? "por_confirmar" : "sin_respuesta";
+    const respuesta: RespuestaLaboratorio = resuelto ? (ex!.porLaboratorio ? "respondio" : "a_mano") : avisado ? "por_confirmar" : "sin_respuesta";
     filas.push({
       citaId,
       procesoId: c.procesoId,
@@ -142,6 +146,7 @@ export interface ResumenLab {
   laboratorioId: string | null;
   enviados: number;
   respondidos: number;
+  aMano: number;
   porConfirmar: number;
   sinRespuesta: number;
   /** Sin respuesta con la cita de hace más de un día. */
@@ -153,9 +158,10 @@ export interface ResumenLab {
 export function resumenLaboratorios(filas: readonly FilaOrden[]): Map<string | null, ResumenLab> {
   const m = new Map<string | null, ResumenLab>();
   for (const f of filas) {
-    const r = m.get(f.laboratorioId) ?? { laboratorioId: f.laboratorioId, enviados: 0, respondidos: 0, porConfirmar: 0, sinRespuesta: 0, atrasados: 0, fallidos: 0 };
+    const r = m.get(f.laboratorioId) ?? { laboratorioId: f.laboratorioId, enviados: 0, respondidos: 0, aMano: 0, porConfirmar: 0, sinRespuesta: 0, atrasados: 0, fallidos: 0 };
     r.enviados++;
     if (f.respuesta === "respondio") r.respondidos++;
+    if (f.respuesta === "a_mano") r.aMano++;
     if (f.respuesta === "por_confirmar") r.porConfirmar++;
     if (f.respuesta === "sin_respuesta") {
       r.sinRespuesta++;

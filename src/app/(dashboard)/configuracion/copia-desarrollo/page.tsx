@@ -55,6 +55,7 @@ export default async function CopiaDesarrolloPage() {
             tablas={r.datos.tablas}
             protegidas={r.datos.protegidas}
             soloDesarrollo={r.datos.soloDesarrollo}
+            faltan={r.datos.faltan}
             bytes={r.datos.bytes}
             rangoInicial={rangoPorDefecto(hoy)}
             hoy={hoy}

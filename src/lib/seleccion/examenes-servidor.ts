@@ -7,8 +7,8 @@ import { cambiarEstadoProceso, registrarEvento, type ActorProceso } from "@/lib/
 import { fechaBogota } from "@/lib/tesoreria/recobros";
 import { siguienteDiaHabil } from "./agenda";
 import { avisarProceso, crearCitaSimple, leerAjustesAgenda, type EnvioAgenda } from "./agenda-servidor";
-import { enviarOrdenAlCitar, fechaFase2 } from "./laboratorios-servidor";
-import { CAUSA_DESISTIMIENTO, CAUSA_EXAMENES, efectoExamen, type ExamenGuardado, type FaseExamen, type ResultadoExamen } from "./examenes";
+import { asignarLaboratorioUnico, enviarOrdenAlCitar, fechaFase2 } from "./laboratorios-servidor";
+import { CAUSA_DESISTIMIENTO, CAUSA_EXAMENES, efectoExamen, fase2YaHecha, fechaDelExamen, type ExamenGuardado, type FaseExamen, type ResultadoExamen } from "./examenes";
 
 import { revisarListoContratar } from "./listo-contratar-revisar";
 
@@ -21,16 +21,23 @@ export interface ExamenVista extends ExamenGuardado {
 
 /** Los exámenes registrados del proceso. null si falta la migración de la entrega 3. */
 export async function examenesDeProceso(procesoId: string): Promise<ExamenVista[] | null> {
-  const { data, error } = await createAdminClient()
-    .from("seleccion_examenes")
-    .select("id, fase, fecha, resultado, observacion, confirmado_por, confirmado_at")
-    .eq("proceso_id", procesoId)
-    .order("fase");
+  const db = createAdminClient();
+  const [{ data, error }, { data: p }] = await Promise.all([
+    db.from("seleccion_examenes").select("id, fase, fecha, resultado, observacion, confirmado_por, confirmado_at").eq("proceso_id", procesoId).order("fase"),
+    db.from("procesos_contratacion").select("fecha_examenes, fecha_examenes_fase2").eq("id", procesoId).maybeSingle(),
+  ]);
   if (error) return null;
+  // Los de antes del 16-dic-2026 guardaron el día en que se marcó el resultado: vale el de la ficha.
+  const fecha = (f: { fase: unknown; fecha: unknown; confirmado_at: unknown }) =>
+    fechaDelExamen({
+      programada: (f.fase === 1 ? p?.fecha_examenes : p?.fecha_examenes_fase2) as string | null | undefined,
+      registrado: f.confirmado_at ? fechaBogota(f.confirmado_at as string) : (f.fecha as string | null),
+      guardada: f.fecha as string | null,
+    });
   return (data ?? []).map((f) => ({
     id: f.id as string,
     fase: f.fase as FaseExamen,
-    fecha: (f.fecha as string | null) ?? null,
+    fecha: fecha(f),
     resultado: f.resultado as ExamenGuardado["resultado"],
     observacion: (f.observacion as string | null) ?? null,
     confirmadoPor: (f.confirmado_por as string | null) ?? null,
@@ -46,6 +53,10 @@ export interface ResultadoRegistroExamen {
   /** Texto de ese mensaje (lo muestra el chat de prueba). */
   texto?: string;
   proponeCierre?: boolean;
+  /** La fase 2 ya estaba hecha: no se le citó ni se le escribió (16-dic-2026). */
+  fase2YaHecha?: boolean;
+  /** El proceso ya había terminado: solo se guardó el resultado. */
+  soloAnotado?: boolean;
 }
 
 /**
@@ -60,15 +71,15 @@ export interface ResultadoRegistroExamen {
  */
 export async function registrarExamen(
   procesoId: string,
-  d: { fase: FaseExamen; resultado: ResultadoExamen; observacion?: string | null; causa?: string | null },
+  d: { fase: FaseExamen; resultado: ResultadoExamen; observacion?: string | null; causa?: string | null; anotarTerminado?: boolean },
   actor: ActorProceso
 ): Promise<ResultadoRegistroExamen> {
   const db = createAdminClient();
-  const { data: p } = await db.from("procesos_contratacion").select("estado, reingreso, nombre, cedula, origen").eq("id", procesoId).maybeSingle();
+  const { data: p } = await db.from("procesos_contratacion").select("estado, reingreso, nombre, cedula, origen, fecha_examenes, fecha_examenes_fase2").eq("id", procesoId).maybeSingle();
   if (!p) return { ok: false, error: "El proceso no existe." };
   const previos = await examenesDeProceso(procesoId);
   if (previos == null) return { ok: false, error: "Falta aplicar la migración de la entrega 3 de selección." };
-  const efecto = efectoExamen(d.fase, d.resultado, p.estado as string, previos);
+  const efecto = efectoExamen(d.fase, d.resultado, p.estado as string, previos, d.anotarTerminado);
   if ("error" in efecto) return { ok: false, error: efecto.error };
   const observacion = String(d.observacion ?? "").trim().slice(0, 1000) || null;
   if (d.resultado === "no_apto" && !observacion) return { ok: false, error: "Escriba qué dice el laboratorio (motivo del no apto)." };
@@ -78,12 +89,22 @@ export async function registrarExamen(
   if (d.resultado === "desistio" && !causa) return { ok: false, error: "Elija o escriba por qué desistió (o «Sin explicación»)." };
 
   const hoy = fechaBogota(new Date().toISOString());
-  const fila = { proceso_id: procesoId, fase: d.fase, fecha: hoy, resultado: d.resultado, observacion, confirmado_por: actor.userEmail, confirmado_at: new Date().toISOString() };
+  const columnaFecha = d.fase === 1 ? "fecha_examenes" : "fecha_examenes_fase2";
+  if (efecto.soloAnotar && !p[columnaFecha]) return { ok: false, error: `Escriba primero en las fechas de la ficha el día en que se hizo el examen de la fase ${d.fase} y guarde: el proceso ya terminó y no se puede saber cuál fue.` };
+  const fecha = fechaDelExamen({ programada: p[columnaFecha] as string | null, registrado: hoy }) ?? hoy;
+  const fila = { proceso_id: procesoId, fase: d.fase, fecha, resultado: d.resultado, observacion, confirmado_por: actor.userEmail, confirmado_at: new Date().toISOString() };
   let { error } = await db.from("seleccion_examenes").upsert({ ...fila, causa: d.resultado === "apto" ? null : causa }, { onConflict: "proceso_id,fase" });
   // Sin la migración 20261128035646 no existe la columna «causa» ni el resultado «desistio».
   if (error && /causa/.test(error.message) && d.resultado !== "desistio") ({ error } = await db.from("seleccion_examenes").upsert(fila, { onConflict: "proceso_id,fase" }));
   if (error) return { ok: false, error: /resultado_check|causa/.test(error.message) ? "Falta aplicar la migración 20261128035646 para registrar «Desistió»." : `No se pudo guardar el examen (${error.message}).` };
-  await registrarEvento(procesoId, { tipo: "examen_medico", detalle: { fase: d.fase, resultado: d.resultado, observacion, ...(causa ? { causa } : {}) } }, actor);
+  await registrarEvento(procesoId, { tipo: "examen_medico", detalle: { fase: d.fase, resultado: d.resultado, observacion, fecha, ...(causa ? { causa } : {}) } }, actor);
+  // La ficha queda con el día en que se hizo (si no lo tenía o era posterior), y con el laboratorio si solo hay uno.
+  if ((d.resultado === "apto" || d.resultado === "no_apto") && String(p[columnaFecha] ?? "").slice(0, 10) !== fecha) await db.from("procesos_contratacion").update({ [columnaFecha]: fecha }).eq("id", procesoId);
+  if (efecto.soloAnotar) return { ok: true, soloAnotado: true };
+  // Con el resultado, la cita de esa fase ya se hizo: si la dejaba en pie, al día siguiente salían las dos fases en la agenda.
+  if (d.resultado === "apto" || d.resultado === "no_apto")
+    await db.from("seleccion_citas").update({ estado: "asistio" }).eq("proceso_id", procesoId).eq("tipo", d.fase === 1 ? "examen_f1" : "examen_f2").in("estado", ["programada", "confirmada", "pide_otra_fecha"]);
+  await asignarLaboratorioUnico(procesoId, actor).catch((e) => console.error("[seleccion] laboratorio del aspirante:", e));
   if (efecto.cerrarDesistimiento) {
     const motivo = `Desistió en los exámenes, fase ${d.fase}: ${causa}${observacion ? `. ${observacion}` : ""}`;
     await cambiarEstadoProceso(procesoId, "cierre", { actor, causa: CAUSA_DESISTIMIENTO, detalle: { motivo, fase: d.fase, causa } });
@@ -106,10 +127,12 @@ export async function registrarExamen(
   let envio: EnvioAgenda | undefined;
   let texto: string | undefined;
   if (efecto.estado) await cambiarEstadoProceso(procesoId, efecto.estado, { actor, detalle: { motivo: `Exámenes, fase ${d.fase}: apto.` } });
-  if (efecto.citarFase2) {
+  const f2 = (p.fecha_examenes_fase2 as string | null)?.slice(0, 10) ?? null;
+  const yaHecha = efecto.citarFase2 && fase2YaHecha({ fechaFase1: fecha, fechaFase2: f2, hoy, previos });
+  if (efecto.citarFase2 && !yaHecha) {
     const a = await leerAjustesAgenda();
-    // En el mismo laboratorio de la fase 1, un día que atienda.
-    const cuando = { fecha: await fechaFase2(procesoId, siguienteDiaHabil(hoy)).catch(() => siguienteDiaHabil(hoy)), hora: a.laboratorioHora };
+    // El día que ya puso una persona en la ficha o, si no, el siguiente en que atienda el laboratorio de la fase 1.
+    const cuando = { fecha: f2 && f2 > hoy ? f2 : await fechaFase2(procesoId, siguienteDiaHabil(hoy)).catch(() => siguienteDiaHabil(hoy)), hora: a.laboratorioHora };
     await db.from("procesos_contratacion").update({ fecha_examenes_fase2: cuando.fecha }).eq("id", procesoId);
     const citaF2 = await crearCitaSimple(procesoId, "examen_f2", cuando, actor);
     const aviso = await avisarProceso(procesoId, "examenes_fase2", cuando);
@@ -123,7 +146,7 @@ export async function registrarExamen(
   // lo cita su encargado (pantalla «Reconocimiento de ruta»).
   // 25-nov-2026: con este resultado puede quedar (o dejar de estar) «Listo para contratar».
   await revisarListoContratar(procesoId, actor);
-  return { ok: true, envio, texto, proponeCierre: efecto.proponeCierre };
+  return { ok: true, envio, texto, proponeCierre: efecto.proponeCierre, ...(yaHecha ? { fase2YaHecha: true } : {}) };
 }
 
 /** Una persona confirma el cierre que propuso un examen no apto. */

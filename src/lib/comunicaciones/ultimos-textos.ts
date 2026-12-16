@@ -5,6 +5,7 @@
  * quien ya se le dijo que no (ver seleccion/a-quien-escribir.ts). Solo servidor.
  */
 import { createAdminClient } from "@/lib/supabase/admin";
+import { FIRMA_SEGUIMIENTO } from "./insistencias";
 
 /** Suficientes para pasar por encima de los recordatorios seguidos. */
 const MENSAJES = 12;
@@ -19,7 +20,7 @@ export async function ultimosTextos(conversacionId: string): Promise<{ entrante:
   const filas = (data ?? []).filter((m) => String(m.contenido ?? "").trim());
   const entrante = filas.find((m) => m.direccion === "entrante");
   const nuestro = filas.find(
-    (m) => m.direccion === "saliente" && m.estado !== "failed" && m.enviado_por !== "Seguimiento automático" && !String(m.plantilla ?? "").includes("reactivacion")
+    (m) => m.direccion === "saliente" && m.estado !== "failed" && m.enviado_por !== FIRMA_SEGUIMIENTO && !String(m.plantilla ?? "").includes("reactivacion")
   );
   return { entrante: (entrante?.contenido as string | undefined) ?? null, nuestro: (nuestro?.contenido as string | undefined) ?? null };
 }

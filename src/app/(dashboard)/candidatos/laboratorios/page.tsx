@@ -23,7 +23,7 @@ const restarDias = (f: string, n: number) => {
   d.setUTCDate(d.getUTCDate() - n);
   return d.toISOString().slice(0, 10);
 };
-const RESPUESTAS = ["respondio", "por_confirmar", "sin_respuesta"] as const;
+const RESPUESTAS = ["respondio", "a_mano", "por_confirmar", "sin_respuesta"] as const;
 const campo = "h-8 rounded-lg border border-border bg-white px-2 text-sm text-text-primary";
 
 /**
@@ -140,9 +140,10 @@ export default async function LaboratoriosPage({ searchParams }: { searchParams:
                   </p>
                 ) : null}
               </div>
-              <div className="grid shrink-0 grid-cols-4 gap-1 text-center">
+              <div className="grid shrink-0 grid-cols-5 gap-1 text-center">
                 <Dato etiqueta="Enviados" valor={r?.enviados ?? 0} />
                 <Dato etiqueta="Respondió" valor={r?.respondidos ?? 0} color="text-emerald-700" />
+                <Dato etiqueta="A mano" valor={r?.aMano ?? 0} />
                 <Dato etiqueta="Confirmar" valor={r?.porConfirmar ?? 0} color={r?.porConfirmar ? "text-amber-700" : undefined} />
                 <Dato etiqueta="Sin resp." valor={r?.sinRespuesta ?? 0} color={r?.atrasados ? "text-red-700" : undefined} />
               </div>
@@ -247,13 +248,14 @@ function Dato({ etiqueta, valor, color }: { etiqueta: string; valor: number; col
 }
 
 function Respuesta({ f }: { f: FilaOrden }) {
-  if (f.respuesta === "respondio") {
+  if (f.respuesta === "respondio" || f.respuesta === "a_mano") {
     const r = ETIQUETA_RESULTADO[f.resultado as ResultadoExamen] ?? f.resultado;
     return (
       <span>
         <span className={f.resultado === "apto" ? "font-medium text-emerald-700" : "font-medium text-text-primary"}>{r}</span>
         {f.causa && <span className="text-[11px] text-text-tertiary"> · {f.causa}</span>}
         {f.respondioAt && <span className="block text-[11px] text-text-tertiary">{FECHA_HORA.format(new Date(f.respondioAt))}</span>}
+        {f.respuesta === "a_mano" && <span className="block text-[11px] text-amber-700" title="Lo registró una persona: el laboratorio no respondió por aquí">Registrado a mano</span>}
       </span>
     );
   }

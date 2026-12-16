@@ -475,7 +475,8 @@ export async function guardarRequisitos(procesoId: string, d: DatosRequisitos, a
   const { error } = await db.from("procesos_contratacion").update(cambios).eq("id", procesoId);
   if (error) return { ok: false, error: `No se pudo guardar (${error.message}).` };
   await registrarEvento(procesoId, { tipo: "dato", detalle: { campos: Object.keys(cambios), origen: "inscripcion_manual" } }, actor);
-  await reevaluarPreseleccion(procesoId);
+  // Quien guarda aquí los requisitos lo está haciendo seguir, aunque lo hubieran dejado en «Pendiente».
+  await reevaluarPreseleccion(procesoId, { retomar: true });
   return { ok: true };
 }
 

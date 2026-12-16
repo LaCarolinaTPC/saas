@@ -12,6 +12,8 @@ import { nombreParaSaludar } from "./nombres-pila";
 import { leerAjustes, leerMensajes, leerReglas, valoresFijos } from "./servidor";
 import { diceQueNoSigue, leDijimosQueNoSigue, requisitoIncumplido, soloFaltaHojaDeVida, type PreseleccionDelProceso } from "./a-quien-escribir";
 import { ultimosTextos } from "@/lib/comunicaciones/ultimos-textos";
+import { llegoAlTope } from "@/lib/comunicaciones/insistencias";
+import { insistenciasRecientes } from "@/lib/comunicaciones/insistencias-servidor";
 import { enviarMensajeSeleccion } from "./envio";
 import { permiteSeguir, type VeredictoAntecedentes } from "./antecedentes";
 import { accionReactivacion, desdeReactivable, tiemposDesdeAjustes, type ConversacionReactivacion } from "./reactivacion";
@@ -85,6 +87,9 @@ export async function ejecutarReactivacion(ahora: Date = new Date()): Promise<Re
   // Los laboratorios no son aspirantes (entrega 3).
   const laboratorios = await conversacionesDeLaboratorio(((data ?? []) as Fila[]).map((f) => f.id));
 
+  // Los que podrían recibir un aviso: cuántas veces se les ha insistido esta semana, contesten o no (16-dic-2026).
+  const insistencias = await insistenciasRecientes(((data ?? []) as Fila[]).filter((f) => (f.reactivacion_paso ?? 0) < 2).map((f) => f.id), ahora);
+
   let envios = 0;
   for (const f of (data ?? []) as Fila[]) {
     if (laboratorios.has(f.id)) continue;
@@ -145,6 +150,8 @@ export async function ejecutarReactivacion(ahora: Date = new Date()): Promise<Re
 
     // Avisos 1 y 2.
     if (envios >= MAX_ENVIOS || !contacto) continue;
+    // Ya recibió una serie completa esta semana: espera, sin perder el paso.
+    if (llegoAlTope(insistencias.get(f.id) ?? [], ahora, seguimiento.config.maxRecordatorios)) continue;
     // Lo último que se habló (15-dic-2026): la lectura de la IA no siempre marca el «ya no me interesa».
     const ultimos = await ultimosTextos(f.id);
     if (diceQueNoSigue(ultimos.entrante) || leDijimosQueNoSigue(ultimos.nuestro)) {

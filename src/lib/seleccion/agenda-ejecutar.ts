@@ -11,8 +11,9 @@
  *    nadie corrigió la llegada (15-dic-2026; antes quedaba como borrador y casi nunca salía);
  *  Lo mismo con las salidas de reconocimiento de ruta (21-nov-2026), con sus mensajes;
  *  - 7:30  recordatorio de escuela a quien siga en escuela (una vez por día);
- *  - cita propuesta que no salió o no contestó: se le envía otra vez (15-dic-2026), y la que no se alcanzó
- *    a proponer de noche sale al empezar el horario;
+ *  - cita propuesta sin confirmar (reglas en ./plan-propuesta, 16-dic-2026): la que no salió se vuelve a
+ *    intentar, la que no contesta se le recuerda y, si pasó la fecha, se le propone la siguiente;
+ *    la que no se alcanzó a proponer de noche sale al empezar el horario;
  *  - 18:00 (ajuste) recordatorio de la fase 2 de exámenes a los citados de mañana: va en ayunas (27-nov-2026).
  *
  * Nunca toca candidatos del chat de prueba. Si el profesor marcó que hoy no
@@ -25,7 +26,7 @@ import { enHorario, horaBogota } from "@/lib/comunicaciones/seguimiento";
 import { leerConfigSeguimiento } from "@/lib/comunicaciones/seguimiento-ejecutar";
 import { fechaBogota } from "@/lib/tesoreria/recobros";
 import { sumarDias } from "@/lib/tesoreria/calendario-pago";
-import { TIPOS_CON_SEGUIMIENTO, tocaRecordatorioExamenF2, accionAgenda, accionPropuesta, citasAfectadas, fechaEnTexto, horaEnTexto, hhmm, horaDelDia, leerRespuestaCita, citaVigente, tocaAvisoInasistencia, type AjustesAgenda, type Cita } from "./agenda";
+import { TIPOS_CON_SEGUIMIENTO, tocaRecordatorioExamenF2, accionAgenda, citasAfectadas, fechaEnTexto, horaEnTexto, hhmm, horaDelDia, leerRespuestaCita, citaVigente, tocaAvisoInasistencia, type AjustesAgenda, type Cita } from "./agenda";
 import {
   CLAVE_INASISTENCIA,
   CLAVE_RECORDATORIO,
@@ -40,11 +41,13 @@ import {
   leerDisponibilidad,
   marcarNoAsistio,
   pedirOtraFecha,
+  propuestaConPlan,
   propuestaPendiente,
   repetirPropuesta,
   responderPropuestaConCitacion,
 } from "./agenda-servidor";
 import { diceQueNoSigue } from "./a-quien-escribir";
+import { DIAS_PROPUESTAS } from "./plan-propuesta";
 import { ultimosTextos } from "@/lib/comunicaciones/ultimos-textos";
 
 export interface ResultadoAgendaCron {
@@ -60,8 +63,10 @@ export interface ResultadoAgendaCron {
   porReprogramar: number;
   /** Citas propuestas que el aspirante no confirmó: el chat queda para llamarlo. */
   propuestasSinRespuesta?: number;
-  /** Propuestas enviadas de nuevo: no salieron la primera vez o no las contestó (15-dic-2026). */
+  /** Propuestas que salieron de nuevo: no habían salido o no las confirmó (15-dic-2026). */
   propuestasRepetidas?: number;
+  /** De esas, a cuántos se les propuso otra fecha (16-dic-2026). */
+  propuestasNuevaFecha?: number;
   /** Listos para citar a los que todavía no se les había propuesto fecha (quedaron listos de noche). */
   propuestasNuevas?: number;
   omitida?: string;
@@ -158,41 +163,37 @@ export async function ejecutarAgenda(ahora: Date = new Date(), opciones: { soloP
   r.propuestasSinRespuesta = 0;
   let consultaPropuestas = db
     .from("procesos_contratacion_eventos")
-    .select("proceso_id, detalle, created_at, procesos_contratacion!inner(id, nombre, celular, origen, estado)")
+    .select("proceso_id, created_at, procesos_contratacion!inner(id, nombre, celular, origen, estado)")
     .eq("tipo", "cita")
     .eq("detalle->>accion", "propuesta")
-    .gte("created_at", new Date(ahora.getTime() - 15 * 86_400_000).toISOString())
+    .gte("created_at", new Date(ahora.getTime() - DIAS_PROPUESTAS * 86_400_000).toISOString())
     .lte("created_at", new Date(ahora.getTime() - 3_600_000).toISOString())
-    .in("procesos_contratacion.estado", ["pendiente", "antecedentes"]);
+    .in("procesos_contratacion.estado", ["pendiente", "antecedentes"])
+    .order("created_at", { ascending: false });
   if (solo) consultaPropuestas = consultaPropuestas.in("proceso_id", solo.length ? solo : ["00000000-0000-0000-0000-000000000000"]);
   const { data: propuestas } = await consultaPropuestas;
   const vistos = new Set<string>();
-  const intentos = new Map<string, { total: number; enviadas: number }>();
-  for (const f of (propuestas ?? []) as { proceso_id: string; detalle: { envio?: string | null } | null }[]) {
-    const n = intentos.get(f.proceso_id) ?? { total: 0, enviadas: 0 };
-    intentos.set(f.proceso_id, { total: n.total + 1, enviadas: n.enviadas + (f.detalle?.envio === "enviado" ? 1 : 0) });
-  }
   for (const fila of (propuestas ?? []) as unknown as { proceso_id: string; procesos_contratacion: FilaCita["procesos_contratacion"] }[]) {
     const p = uno(fila.procesos_contratacion);
     if (!p || vistos.has(p.id) || (!solo && p.origen === "chat_prueba")) continue;
     vistos.add(p.id);
-    const prop = await propuestaPendiente(p.id);
-    if (!prop) continue;
-    const conv = await conversacionDeProceso({ id: p.id, celular: p.celular, origen: p.origen, nombre: p.nombre });
-    // 15-dic-2026: la que no salió se reintenta y la que no contestó se le envía una vez más, en el horario permitido.
-    const n = intentos.get(p.id) ?? { total: 0, enviadas: 0 };
-    const accion = conv && enHora ? accionPropuesta({ ...prop, enviadas: n.enviadas, intentos: n.total, ultimoEntranteAt: conv.ultimoEntranteAt }, ahora) : null;
-    if (accion && conv && (await sePuedeInsistir(conv.id))) {
-      const rep = await repetirPropuesta(p.id, ahora).catch((e) => {
+    const conPlan = await propuestaConPlan(p.id, ahora);
+    if (!conPlan) continue;
+    const { prop, plan } = conPlan;
+    // La que no salió, la que no confirma y la que ya pasó: sin que nadie lo pida, en el horario permitido.
+    if (enHora && plan.que && plan.ya) {
+      const rep = await repetirPropuesta(p.id, plan.que, ahora).catch((e) => {
         console.error("[agenda] repetir la propuesta:", e);
         return null;
       });
       if (rep?.ok) {
         r.propuestasRepetidas = (r.propuestasRepetidas ?? 0) + 1;
+        if (plan.que === "nueva_fecha") r.propuestasNuevaFecha = (r.propuestasNuevaFecha ?? 0) + 1;
         continue;
       }
     }
     if (prop.avisada || ahora.getTime() - Date.parse(prop.at) < HORAS_PROPUESTA_SIN_RESPUESTA * 3_600_000) continue;
+    const conv = await conversacionDeProceso({ id: p.id, celular: p.celular, origen: p.origen, nombre: p.nombre });
     if (conv) await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conv.id);
     await registrarEvento(p.id, { tipo: "cita", detalle: { accion: "propuesta_sin_respuesta", fecha: prop.fecha, hora: prop.hora } }, ACTOR_SISTEMA);
     r.propuestasSinRespuesta++;

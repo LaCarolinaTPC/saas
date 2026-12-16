@@ -317,6 +317,7 @@ const ESTATICAS = `/* Gráficas: rejilla, ejes, leyenda y tooltip (los colores d
 .dark .recharts-cartesian-grid line, .dark .recharts-polar-grid line, .dark .recharts-polar-grid polygon,
 .dark .recharts-cartesian-axis-line, .dark .recharts-cartesian-axis-tick-line, .dark .recharts-reference-line line { stroke: var(--border); }
 .dark .recharts-cartesian-axis-tick text, .dark .recharts-polar-angle-axis-tick text, .dark .recharts-polar-radius-axis-tick text,
+.dark .recharts-cartesian-axis-tick-label text, .dark .recharts-label-list text[fill="#0f172a"],
 .dark .recharts-label, .dark .recharts-legend-item-text { fill: ${tinta}; }
 .dark .recharts-legend-item-text { color: ${tinta} !important; }
 .dark .recharts-default-tooltip { background-color: var(--popover) !important; border-color: var(--border) !important; color: var(--popover-foreground); }

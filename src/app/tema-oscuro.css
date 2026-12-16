@@ -287,6 +287,7 @@
 .dark .recharts-cartesian-grid line, .dark .recharts-polar-grid line, .dark .recharts-polar-grid polygon,
 .dark .recharts-cartesian-axis-line, .dark .recharts-cartesian-axis-tick-line, .dark .recharts-reference-line line { stroke: var(--border); }
 .dark .recharts-cartesian-axis-tick text, .dark .recharts-polar-angle-axis-tick text, .dark .recharts-polar-radius-axis-tick text,
+.dark .recharts-cartesian-axis-tick-label text, .dark .recharts-label-list text[fill="#0f172a"],
 .dark .recharts-label, .dark .recharts-legend-item-text { fill: oklch(73.7% 0.041 257.4); }
 .dark .recharts-legend-item-text { color: oklch(73.7% 0.041 257.4) !important; }
 .dark .recharts-default-tooltip { background-color: var(--popover) !important; border-color: var(--border) !important; color: var(--popover-foreground); }
@@ -410,6 +411,7 @@
   :where(.dark) .accent-\[\#B45309\] { accent-color: oklch(73.7% 0.146 49.0); }
   :where(.dark) .bg-\[\#818CF8\] { background-color: oklch(68.0% 0.158 276.9); }
   :where(.dark) .border-\[\#F8FAFC\] { border-color: oklch(21.3% 0.003 247.9); }
+  @media (hover: hover) { :where(.dark) .hover\:bg-\[\#EEF2FF\]\/60:hover { background-color: color-mix(in oklab, oklch(17.1% 0.014 272.3) 60%, transparent); } }
   :where(.dark) .bg-\[\#D9FDD3\] { background-color: oklch(17.5% 0.054 141.1); }
   :where(.dark) .bg-\[\#EFEAE2\] { background-color: oklch(19.0% 0.010 79.8); }
   :where(.dark) .bg-\[\#E7FFDB\] { background-color: oklch(16.2% 0.043 135.1); }
@@ -533,6 +535,7 @@
   :where(.dark) .bg-red-800 { background-color: oklch(44.4% 0.177 26.899); }
   :where(.dark) .bg-text-primary { background-color: oklch(38.0% 0.040 265.8); }
   :where(.dark) .text-primary { color: oklch(76.4% 0.180 277.0); }
+  @media (hover: hover) { :where(.dark) .group-hover\:text-primary:is(:where(.group):hover *) { color: oklch(76.4% 0.180 277.0); } }
   @media (hover: hover) { :where(.dark) .hover\:text-primary:hover { color: oklch(76.4% 0.180 277.0); } }
   :where(.dark) .bg-emerald-500.text-emerald-700 { color: oklch(50.8% 0.118 165.612); }
   :where(.dark) .bg-amber-400.text-amber-700 { color: oklch(55.5% 0.163 48.998); }

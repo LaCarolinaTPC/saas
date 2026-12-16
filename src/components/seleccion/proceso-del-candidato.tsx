@@ -9,7 +9,7 @@
  * eliminar, y a la derecha el panel de selección. Antes solo mostraba los datos y para
  * cambiar algo había que volver a la lista.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ProcesoContratacion } from "@/lib/contratacion/constants";
 import { useAvisosProcesos } from "@/hooks/use-avisos-procesos";
@@ -32,14 +32,27 @@ export function ProcesoDelCandidato({
   // cuando llega el proceso recargado; un cambio que llega solo (el cron, otra persona) no lo
   // reinicia, para no borrar lo que se está escribiendo.
   const [version, setVersion] = useState(0);
-  const recargando = useRef(false);
-  useEffect(() => {
-    if (!recargando.current) return;
-    recargando.current = false;
-    setVersion((v) => v + 1);
-  }, [proceso]);
+  const [recargando, setRecargando] = useState<false | "siempre" | "si_cambio">(false);
+  // El proceso con el que se montó el formulario: los avisos lo recargan sin volverlo a montar.
+  const [montado, setMontado] = useState(proceso.updated_at);
+  const [visto, setVisto] = useState(proceso);
+  if (proceso !== visto) {
+    setVisto(proceso);
+    if (recargando) {
+      setRecargando(false);
+      if (recargando === "siempre" || montado !== proceso.updated_at) {
+        setMontado(proceso.updated_at);
+        setVersion((v) => v + 1);
+      }
+    }
+  }
   const recargar = useCallback(() => {
-    recargando.current = true;
+    setRecargando("siempre");
+    router.refresh();
+  }, [router]);
+  // «Actualizar» del resumen (16-dic-2026): si el proceso no cambió, se queda en la pestaña que estaba viendo.
+  const actualizar = useCallback(() => {
+    setRecargando("si_cambio");
     router.refresh();
   }, [router]);
 
@@ -50,7 +63,7 @@ export function ProcesoDelCandidato({
           Tiene {otros} {otros === 1 ? "proceso anterior" : "procesos anteriores"}; aquí se muestra el más reciente.
         </p>
       )}
-      <ProcesoFormDialog key={`${proceso.id}-${version}`} proceso={proceso} vacancies={vacantes} enPagina onClose={recargar} onDescartar={() => setVersion((v) => v + 1)} />
+      <ProcesoFormDialog key={`${proceso.id}-${version}`} proceso={proceso} vacancies={vacantes} enPagina onClose={recargar} onActualizar={actualizar} onDescartar={() => setVersion((v) => v + 1)} />
     </>
   );
 }

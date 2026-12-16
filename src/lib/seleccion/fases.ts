@@ -26,8 +26,27 @@ export function soloFaltaReingreso(faltan: readonly string[]): boolean {
   return faltan.length === 1 && faltan[0] === FALTA_REINGRESO;
 }
 
+/** Una persona lo devolvió a «Pendiente» (en pantalla, «Preselección»; 16-dic-2026): se queda ahí hasta que una persona lo mueva. */
+export const FALTA_PENDIENTE_A_MANO = "Una persona lo dejó en «Preselección»: Gestivo no lo pasa solo a «Antecedentes». Para que siga, cambie el estado del proceso a «Antecedentes».";
+
+/**
+ * ¿El último cambio de etapa fue de una persona que lo devolvió a «Pendiente»? Reabrir un
+ * proceso cerrado no cuenta: ese sigue solo. `sigue_solo`: el reinicio del chat de prueba.
+ */
+export function pendienteAMano(ultimo: { actor: string | null; estado_anterior: string | null; estado_nuevo: string | null; detalle?: unknown } | null): boolean {
+  if (!ultimo || ultimo.actor !== "usuario" || ultimo.estado_nuevo !== "pendiente") return false;
+  if ((ultimo.detalle as { sigue_solo?: unknown } | null | undefined)?.sigue_solo === true) return false;
+  return !!ultimo.estado_anterior && !["cierre", "contratado"].includes(ultimo.estado_anterior);
+}
+
+/** Con esto empieza la línea de los datos que faltan: el resumen de la ficha (./en-que-va) la reconoce. */
+export const FALTAN_DATOS = "Faltan datos: ";
+export const FALTA_TRASLADO = "Vive fuera: falta que diga si se traslada por su cuenta.";
+
 export interface DatosParaCitar {
   estado: string;
+  /** Una persona lo devolvió a «Pendiente» (pendienteAMano). */
+  pendienteAMano?: boolean;
   autorizacion: string | null;
   /** Trabajó antes en la empresa y todavía no le han aprobado el reingreso. */
   reingreso: boolean;
@@ -65,7 +84,7 @@ export function faltasParaCitar(d: DatosParaCitar): string[] {
     faltan.push(`No cumple: ${NOMBRE_REQUISITO[pre.incumplido]} — ${pre[pre.incumplido].motivo}`);
   }
   if (pre?.residencia && pre.residencia.color !== "verde" && pre.residencia.color !== "rojo") {
-    faltan.push("Vive fuera: falta que diga si se traslada por su cuenta.");
+    faltan.push(FALTA_TRASLADO);
   }
   const f = d.prefiltro;
   // Sin la experiencia (meses): se pregunta, pero no es excluyente ni frena la cita (15-dic-2026).
@@ -78,7 +97,7 @@ export function faltasParaCitar(d: DatosParaCitar): string[] {
     [!!f.hoja_vida, "la hoja de vida"],
   ];
   const sinDato = datos.filter(([ok]) => !ok).map(([, t]) => t);
-  if (sinDato.length) faltan.push(`Faltan datos: ${sinDato.join(", ")}.`);
+  if (sinDato.length) faltan.push(`${FALTAN_DATOS}${sinDato.join(", ")}.`);
   if (d.croma === "activo") {
     if (d.estado === "pendiente") {
       // Los cuatro en verde pasan solos a «Antecedentes» (reevaluarPreseleccion).
@@ -88,7 +107,9 @@ export function faltasParaCitar(d: DatosParaCitar): string[] {
       faltan.push(
         noVerdes.length
           ? `La preselección no está completa — ${noVerdes.join(" · ")}`
-          : "La preselección todavía no pasa a «Antecedentes» (los 4 requisitos en verde)."
+          : d.pendienteAMano
+            ? FALTA_PENDIENTE_A_MANO
+            : "La preselección todavía no pasa a «Antecedentes» (los 4 requisitos en verde)."
       );
     } else if (!d.antecedentes) {
       faltan.push("Los antecedentes (Policía, Procuraduría, Contraloría y RNMC) no se han consultado.");

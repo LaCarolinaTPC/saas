@@ -41,6 +41,7 @@ export const campo = "w-full rounded-md border border-[#E2E8F0] bg-white px-3 py
 export const botonSec = "rounded-md border border-[#E2E8F0] px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50";
 export const botonPri = "rounded-md bg-[#4F46E5] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#4338CA] disabled:opacity-50";
 
+const ANOTADO = "Resultado anotado. El proceso sigue como estaba y no se le escribió a nadie.";
 const SIN_MIGRACION = "Falta aplicar la migración de la entrega 3 de selección (20261120195812).";
 
 /** Lee los datos de la entrega 3 y los vuelve a leer al cambiar `version` o al guardar algo aquí. */
@@ -70,11 +71,11 @@ export function useEntrega3(procesoId: string, version: number) {
 export function useAccion(recargar: () => void) {
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [ocupado, enTransicion] = useTransition();
-  const correr = (accion: () => Promise<{ ok: boolean; error?: string }>, exito: string, despues?: () => void, opciones: { refrescarPagina?: boolean } = {}) => {
+  const correr = <T extends { ok: boolean; error?: string }>(accion: () => Promise<T>, exito: string | ((r: T) => string), despues?: () => void, opciones: { refrescarPagina?: boolean } = {}) => {
     setMensaje(null);
     enTransicion(async () => {
       const r = await accion();
-      setMensaje(r.ok ? exito : (r.error ?? "No se pudo completar."));
+      setMensaje(r.ok ? (typeof exito === "string" ? exito : exito(r)) : (r.error ?? "No se pudo completar."));
       if (r.ok) {
         marcarGuardado();
         despues?.();
@@ -206,9 +207,12 @@ export function SeccionExamenesRutas({ procesoId, abierto, version }: { procesoI
   const aplazado = datos.examenes.find((e) => e.resultado === "aplazado");
   const sigueAbierto = abierto && !cerradoAqui;
   const editar = datos.puede.editar && sigueAbierto;
+  // Ya terminó, pero el examen se hizo y nadie registró el resultado: se puede anotar para el reporte (16-dic-2026).
+  const sinResultado = (f: 1 | 2) => !ex(f) || ex(f)!.resultado === "pendiente" || ex(f)!.resultado === "aplazado";
+  const anotar = datos.puede.editar && !sigueAbierto && (sinResultado(1) || (ex(1)?.resultado === "apto" && sinResultado(2)));
   const sugerida: 1 | 2 = ex(1)?.resultado === "apto" ? 2 : 1;
   // Con la fase 1 apta se propone la 2 (antes se quedaba en «Fase 1» y se podía registrar dos veces).
-  const faseForm: 1 | 2 = sugerida === 2 ? fase ?? 2 : 1;
+  const faseForm: 1 | 2 = sugerida === 2 ? (anotar ? 2 : fase ?? 2) : 1;
   const rutasCond = datos.condiciones.condiciones.find((c) => c.id === "rutas");
   const otros = datos.carpeta?.otros ?? [];
 
@@ -228,7 +232,8 @@ export function SeccionExamenesRutas({ procesoId, abierto, version }: { procesoI
                   {ETIQUETA_RESULTADO[e?.resultado ?? "pendiente"]}
                 </p>
                 {e?.observacion && <p className="mt-1 text-xs text-gray-600">{e.observacion}</p>}
-                {e?.confirmadoPor && <p className="mt-1 text-xs text-gray-400">{e.confirmadoPor} · {fechaHora(e.confirmadoAt)}</p>}
+                {e?.fecha && <p className="mt-1 text-xs text-gray-600">Examen del {fechaLegible(e.fecha)}</p>}
+                {e?.confirmadoPor && <p className="mt-1 text-xs text-gray-400">Lo registró {e.confirmadoPor} · {fechaHora(e.confirmadoAt)}</p>}
                 <ListaArchivos archivos={otros.filter((a) => a.tipo === `examen_f${f}`)} puedeEditar={datos.puede.editar} onAnular={(id, m) => correr(() => anularAdjuntoFicha(id, m), "Archivo anulado.")} />
                 {datos.puede.editar && (
                   <div className="mt-2">
@@ -304,15 +309,20 @@ export function SeccionExamenesRutas({ procesoId, abierto, version }: { procesoI
           </div>
         )}
 
-        {editar && !(ex(1)?.resultado === "apto" && ex(2)?.resultado === "apto") && (
+        {(anotar || editar) && !(ex(1)?.resultado === "apto" && ex(2)?.resultado === "apto") && (
           <div className="mt-3 space-y-2 rounded-lg border border-[#E2E8F0] p-3">
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="font-medium text-gray-900">Registrar resultado:</span>
-              <select className={`${campo} w-auto`} value={faseForm} onChange={(e) => setFase(Number(e.target.value) as 1 | 2)} disabled={sugerida === 1}>
-                <option value={1}>Fase 1</option>
+              <select className={`${campo} w-auto`} value={faseForm} onChange={(e) => setFase(Number(e.target.value) as 1 | 2)} disabled={sugerida === 1 || anotar}>
+                {!(anotar && sugerida === 2) && <option value={1}>Fase 1</option>}
                 {sugerida === 2 && <option value={2}>Fase 2</option>}
               </select>
             </div>
+            <p className="text-xs text-gray-500">
+              {anotar
+                ? "El proceso ya terminó: si hizo el examen y falta el resultado, anótelo aquí para que el reporte quede completo. No cambia la etapa ni se le escribe a la persona. Cuenta el día que está en las fechas de la ficha."
+                : "El día del examen es el que está en las fechas de la ficha, no el de hoy. Si registra uno atrasado, escriba primero allá las dos fechas: así no se le vuelve a citar a la fase 2."}
+            </p>
             <input className={campo} placeholder="Observación (obligatoria si es no apto o aplazado; p. ej. «apto con restricciones», «aplazado por hemograma»)" value={observacion} onChange={(e) => setObservacion(e.target.value)} />
             <input
               className={campo}
@@ -331,7 +341,7 @@ export function SeccionExamenesRutas({ procesoId, abierto, version }: { procesoI
                 type="button"
                 disabled={ocupado}
                 className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-                onClick={() => correr(() => registrarExamenFicha(procesoId, faseForm, "apto", observacion), faseForm === 1 ? "Fase 1 apta: queda citado a la fase 2." : "Fase 2 apta: pasa a reconocimiento de ruta (lo cita la encargada del reconocimiento).", () => setObservacion(""))}
+                onClick={() => correr(() => registrarExamenFicha(procesoId, faseForm, "apto", observacion), anotar ? ANOTADO : faseForm === 1 ? (r) => (r.fase2YaHecha ? "Fase 1 apta. La fase 2 ya estaba hecha: no se le citó ni se le escribió; registre su resultado." : "Fase 1 apta: queda citado a la fase 2.") : "Fase 2 apta: pasa a reconocimiento de ruta (lo cita la encargada del reconocimiento).", () => setObservacion(""))}
               >
                 Apto
               </button>
@@ -339,7 +349,7 @@ export function SeccionExamenesRutas({ procesoId, abierto, version }: { procesoI
                 type="button"
                 disabled={ocupado}
                 className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
-                onClick={() => correr(() => registrarExamenFicha(procesoId, faseForm, "no_apto", observacion, causaExamen), "Registrado como no apto.", limpiarExamen)}
+                onClick={() => correr(() => registrarExamenFicha(procesoId, faseForm, "no_apto", observacion, causaExamen), anotar ? ANOTADO : "Registrado como no apto.", limpiarExamen)}
               >
                 No apto
               </button>
@@ -347,19 +357,19 @@ export function SeccionExamenesRutas({ procesoId, abierto, version }: { procesoI
                 type="button"
                 disabled={ocupado}
                 className="rounded-md bg-amber-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-600 disabled:opacity-50"
-                onClick={() => correr(() => registrarExamenFicha(procesoId, faseForm, "aplazado", observacion), "Registrado como aplazado: queda en espera del concepto definitivo.", () => setObservacion(""))}
+                onClick={() => correr(() => registrarExamenFicha(procesoId, faseForm, "aplazado", observacion), anotar ? ANOTADO : "Registrado como aplazado: queda en espera del concepto definitivo.", () => setObservacion(""))}
               >
                 Aplazado
               </button>
               <button
                 type="button"
                 disabled={ocupado || !causaExamen.trim()}
-                title={causaExamen.trim() ? "Cierra el proceso con «Desistimiento»" : "Escriba o elija la causa (o «Sin explicación»)"}
+                title={causaExamen.trim() ? (anotar ? "Se anota la causa; el proceso ya está cerrado" : "Cierra el proceso con «Desistimiento»") : "Escriba o elija la causa (o «Sin explicación»)"}
                 className="rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
                 onClick={() =>
                   correr(
                     () => registrarExamenFicha(procesoId, faseForm, "desistio", observacion, causaExamen),
-                    `Desistió en la fase ${faseForm}: el proceso quedó cerrado por desistimiento.`,
+                    anotar ? ANOTADO : `Desistió en la fase ${faseForm}: el proceso quedó cerrado por desistimiento.`,
                     () => {
                       limpiarExamen();
                       setCerradoAqui(true);
@@ -371,7 +381,7 @@ export function SeccionExamenesRutas({ procesoId, abierto, version }: { procesoI
                 Desistió
               </button>
             </div>
-            <p className="text-[11px] text-gray-500">«Desistió»: no fue al laboratorio, dejó la fase a medias o dijo que no sigue. Pide la causa y cierra el proceso.</p>
+            <p className="text-[11px] text-gray-500">«Desistió»: no fue al laboratorio, dejó la fase a medias o dijo que no sigue. Pide la causa{anotar ? "" : " y cierra el proceso"}.</p>
           </div>
         )}
       </section>

@@ -111,7 +111,7 @@ export interface AjustesCorreo {
   recordatorios: number;
 }
 
-export const AJUSTES_CORREO_POR_DEFECTO: AjustesCorreo = { activo: true, horas: 24, recordatorios: 3 };
+export const AJUSTES_CORREO_POR_DEFECTO: AjustesCorreo = { activo: true, horas: 48, recordatorios: 2 };
 
 export function ajustesCorreo(valor: (clave: string) => unknown): AjustesCorreo {
   const n = (v: unknown, def: number, min: number, max: number) => {

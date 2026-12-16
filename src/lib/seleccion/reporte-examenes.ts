@@ -19,6 +19,8 @@ export interface FilaReporteExamen extends FilaExamen {
   estadoProceso?: string | null;
   /** Etapa actual (código), buscada por la cédula también para los del registro histórico. null: sin proceso en Gestivo. */
   estadoCodigo?: string | null;
+  /** La ficha no tiene laboratorio: se puso el único que había activo. */
+  laboratorioDeducido?: boolean;
 }
 
 /** Valor del filtro para quien no tiene proceso en Gestivo (solo está en el registro de Salud Ocupacional). */
@@ -90,6 +92,46 @@ export function etapaFinal(f: Pick<FilaExamen, "resultadoFase1" | "resultadoFase
   }
   if (f.resultadoFase1 === "desistio") return "f1_desistio";
   return "f1_pendiente";
+}
+
+/**
+ * Quien tiene la fecha de los exámenes en la ficha pero nadie le registró el
+ * resultado (16-dic-2026): antes no salía en el reporte. Se deduce de cómo
+ * terminó el proceso; lo que no se puede saber queda «Sin resultado».
+ */
+export function resultadosDeducidos(p: { estado: string | null; causaCierre: string | null; fechaFase2: string | null }): { fase1: ResultadoFase; fase2: ResultadoFase | null } {
+  const f2 = !!p.fechaFase2;
+  if (p.estado === "contratado") return { fase1: "apto", fase2: f2 ? "apto" : "pendiente" };
+  const noApto = p.estado === "cierre" && /^ex[aá]menes m[eé]dicos$/i.test((p.causaCierre ?? "").trim());
+  // Con fecha de la fase 2, la fase 1 la pasó.
+  if (f2) return { fase1: "apto", fase2: noApto ? "no_apto" : "pendiente" };
+  return { fase1: noApto ? "no_apto" : "pendiente", fase2: null };
+}
+
+/**
+ * Una fila por examen: quien tiene dos procesos con los mismos exámenes (se creó
+ * dos veces) cuenta una. Queda la que tiene el resultado registrado; si no, la primera
+ * de la lista (viene del proceso más reciente al más viejo).
+ */
+export function sinProcesosRepetidos<T extends Pick<FilaReporteExamen, "cedula" | "fechaFase1" | "fechaFase2" | "deducido">>(filas: readonly T[]): T[] {
+  const salida: T[] = [];
+  for (const f of filas) {
+    const i = f.cedula ? salida.findIndex((x) => x.cedula === f.cedula && x.fechaFase1 === f.fechaFase1 && x.fechaFase2 === f.fechaFase2) : -1;
+    if (i < 0) salida.push(f);
+    else if (salida[i].deducido && !f.deducido) salida[i] = f;
+  }
+  return salida;
+}
+
+/**
+ * El laboratorio de quien no lo tiene en la ficha: si ese día solo había uno
+ * activo, es ese. null si había varios o no se sabe (los apagados ese mismo día o después).
+ */
+export function laboratorioUnico(labs: readonly { nombre: string; activo: boolean; creado: string; cambiado: string }[], fecha: string | null): string | null {
+  if (!fecha) return null;
+  const activos = labs.filter((l) => l.activo);
+  if (activos.length !== 1 || activos[0].creado > fecha) return null;
+  return labs.every((l) => l.activo || l.cambiado < fecha) ? activos[0].nombre : null;
 }
 
 export interface PeriodoReporte {

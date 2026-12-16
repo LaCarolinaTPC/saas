@@ -14,6 +14,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { enviarTexto } from "./whatsapp";
 import { registrarSaliente } from "./registro";
 import { ultimosTextos } from "./ultimos-textos";
+import { FIRMA_SEGUIMIENTO, cabeRecordatorio } from "./insistencias";
+import { insistenciasRecientes } from "./insistencias-servidor";
 import {
   SEGUIMIENTO_POR_DEFECTO,
   debeRecordar,
@@ -31,7 +33,6 @@ import { leerReglas } from "@/lib/seleccion/servidor";
 import { topeAlcanzado } from "@/lib/seleccion/consumos-servidor";
 import { conversacionesDeLaboratorio } from "@/lib/seleccion/laboratorio-servidor";
 
-export const FIRMA_SEGUIMIENTO = "Seguimiento automático";
 /** Tope de recordatorios por corrida (la siguiente, en 15 min, sigue con el resto). */
 const MAX_POR_CORRIDA = 40;
 
@@ -42,7 +43,7 @@ export async function leerConfigSeguimiento(): Promise<{ config: ConfigSeguimien
     disponible: true,
     config: {
       activo: data.activo !== false,
-      horasEspera: Number(data.horas_espera ?? 2),
+      horasEspera: Number(data.horas_espera ?? SEGUIMIENTO_POR_DEFECTO.horasEspera),
       mensaje: String(data.mensaje ?? SEGUIMIENTO_POR_DEFECTO.mensaje),
       horaDesde: String(data.hora_desde ?? "07:00"),
       horaHasta: String(data.hora_hasta ?? "20:00"),
@@ -192,11 +193,18 @@ export async function ejecutarSeguimiento(ahora: Date = new Date()): Promise<Res
   // Los laboratorios no son aspirantes: nunca se les recuerda ni se marcan para GH.
   const laboratorios = await conversacionesDeLaboratorio(((candidatas ?? []) as unknown as Fila[]).map((f) => f.id));
 
-  for (const f of (candidatas ?? []) as unknown as Fila[]) {
-    if (sinEnvios || r.recordados + r.fallidos >= MAX_POR_CORRIDA) break;
-    if (laboratorios.has(f.id)) continue;
-    const conv = aConversacion(f, reglas, ahora);
-    if (!debeRecordar(conv, ahora, cfgRecordar)) continue;
+  const tocan = sinEnvios
+    ? []
+    : ((candidatas ?? []) as unknown as Fila[])
+        .filter((f) => !laboratorios.has(f.id))
+        .map((f) => ({ f, conv: aConversacion(f, reglas, ahora) }))
+        .filter(({ conv }) => debeRecordar(conv, ahora, cfgRecordar));
+  // Cuántas veces se le ha insistido esta semana, conteste o no (16-dic-2026).
+  const insistencias = await insistenciasRecientes(tocan.map(({ f }) => f.id), ahora);
+
+  for (const { f, conv } of tocan) {
+    if (r.recordados + r.fallidos >= MAX_POR_CORRIDA) break;
+    if (!cabeRecordatorio(insistencias.get(f.id) ?? [], recordatoriosEnviados(conv), ahora, cfgRecordar.maxRecordatorios)) continue;
     const contacto = contactoDe(f);
     if (!contacto) continue;
     // Lo último que se habló (15-dic-2026): a quien dijo que no, o a quien le dijimos que no, no se le insiste.

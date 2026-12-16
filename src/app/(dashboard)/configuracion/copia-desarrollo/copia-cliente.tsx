@@ -6,7 +6,7 @@ import { Loader2, Play, Square } from "lucide-react";
 import { confirmar } from "@/components/ui/confirmar";
 import { copiarPaso } from "@/lib/copia-dev/actions";
 import { MAX_DIAS, problemaDelRango, type Cursor, type Rango, type TipoCopia } from "@/lib/copia-dev/plan";
-import type { TablaCopiable } from "@/lib/copia-dev/servidor";
+import type { Copiables, TablaCopiable } from "@/lib/copia-dev/servidor";
 
 const co = (n: number) => n.toLocaleString("es-CO");
 
@@ -57,6 +57,7 @@ export function CopiaCliente({
   tablas,
   protegidas,
   soloDesarrollo,
+  faltan,
   bytes,
   rangoInicial,
   hoy,
@@ -65,6 +66,7 @@ export function CopiaCliente({
   tablas: TablaCopiable[];
   protegidas: string[];
   soloDesarrollo: string[];
+  faltan: Copiables["faltan"];
   bytes: number;
   rangoInicial: Rango;
   hoy: string;
@@ -73,7 +75,7 @@ export function CopiaCliente({
   const router = useRouter();
   const [rango, setRango] = useState(rangoInicial);
   const [reemplazar, setReemplazar] = useState(false);
-  const [elegidas, setElegidas] = useState<Set<string>>(() => new Set(tablas.map((t) => t.tabla)));
+  const [elegidas, setElegidas] = useState<Set<string>>(() => new Set(tablas.filter((t) => !t.revisar).map((t) => t.tabla)));
   const [marcha, setMarcha] = useState<Record<string, Marcha>>({});
   const [corriendo, setCorriendo] = useState(false);
   const [deteniendo, setDeteniendo] = useState(false);
@@ -83,6 +85,7 @@ export function CopiaCliente({
 
   const problema = problemaDelRango(rango);
   const lista = tablas.filter((t) => elegidas.has(t.tabla));
+  const sinClasificar = tablas.filter((t) => t.revisar);
   const porRango = lista.filter((t) => t.tipo === "rango").length;
   const visibles = useMemo(() => {
     const b = buscar.trim().toLowerCase();
@@ -207,7 +210,7 @@ export function CopiaCliente({
                 disabled={!lista.length || !!problema}
                 className="inline-flex items-center gap-2 rounded-lg bg-[#4F46E5] px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
               >
-                <Play className="h-4 w-4" /> Copiar {lista.length} tablas
+                <Play className="h-4 w-4" /> Copiar {lista.length} {lista.length === 1 ? "tabla" : "tablas"}
               </button>
               {pendientes.length > 0 && (
                 <button
@@ -271,6 +274,43 @@ export function CopiaCliente({
         )}
       </section>
 
+      {(faltan.tablas.length > 0 || faltan.columnas.length > 0) && (
+        <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <h2 className="font-semibold">A desarrollo le falta algo que producción ya tiene</h2>
+          <p className="mt-1">
+            Esos datos no se copian. Casi siempre es una migración sin aplicar: córrala en el Studio de desarrollo y recargue
+            esta página.
+          </p>
+          <ul className="mt-2 list-disc space-y-1 break-words pl-4 text-xs">
+            {faltan.tablas.length > 0 && <li>Tablas o vistas: {faltan.tablas.join(", ")}</li>}
+            {faltan.columnas.map((c) => (
+              <li key={c.tabla}>
+                Columnas de {c.tabla}: {c.columnas.join(", ")}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {sinClasificar.length > 0 && (
+        <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <h2 className="font-semibold">
+            {sinClasificar.length === 1 ? "Hay 1 tabla nueva" : `Hay ${sinClasificar.length} tablas nuevas`} sin clasificar
+          </h2>
+          <p className="mt-1">
+            No van escogidas. Revíselas antes de copiarlas; para dejarlas fijas, pida que se agreguen en{" "}
+            <code className="text-xs">src/lib/copia-dev/plan.ts</code>.
+          </p>
+          <ul className="mt-2 list-disc space-y-1 break-words pl-4 text-xs">
+            {sinClasificar.map((t) => (
+              <li key={t.tabla}>
+                <strong>{t.tabla}</strong>: {t.revisar!.motivo}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <input
         value={buscar}
         onChange={(e) => setBuscar(e.target.value)}
@@ -282,7 +322,9 @@ export function CopiaCliente({
       {GRUPOS.map((g) => {
         const suyas = visibles.filter((t) => t.tipo === g.tipo);
         if (!suyas.length) return null;
-        const todas = suyas.every((t) => elegidas.has(t.tabla));
+        // «Escoger todas» no incluye las que falta clasificar: esas se marcan una por una.
+        const normales = suyas.filter((t) => !t.revisar);
+        const todas = normales.every((t) => elegidas.has(t.tabla));
         return (
           <section key={g.tipo} className="rounded-xl border border-[#E2E8F0] bg-white">
             <div className="flex items-start justify-between gap-4 p-4">
@@ -294,7 +336,7 @@ export function CopiaCliente({
               </div>
               <button
                 disabled={corriendo}
-                onClick={() => marcar(suyas.map((t) => t.tabla), !todas)}
+                onClick={() => marcar((todas ? suyas : normales).map((t) => t.tabla), !todas)}
                 className="shrink-0 text-xs font-medium text-[#4F46E5] disabled:opacity-40"
               >
                 {todas ? "Quitar todas" : "Escoger todas"}
@@ -367,6 +409,7 @@ function Fila({
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={elegida} disabled={bloqueada} onChange={(e) => onElegir(e.target.checked)} />
           <span className="break-all">{t.tabla}</span>
+          {t.revisar && <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-700">sin clasificar</span>}
         </label>
       </td>
       <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums text-gray-500">{peso(t.bytes)}</td>

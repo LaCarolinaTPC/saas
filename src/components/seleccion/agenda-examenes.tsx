@@ -9,7 +9,7 @@ import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { ExternalLink, FlaskConical, Stethoscope } from "lucide-react";
 import {
-  avisosLaboratorio, citasExamenesProximas, confirmarAvisoLaboratorio, descartarAvisoLaboratorio,
+  avisosLaboratorio, citasExamenesProximas, confirmarAvisoLaboratorio, descartarAvisoLaboratorio, guardarArchivoAvisoLaboratorio,
 } from "@/app/(dashboard)/candidatos/entrega3-actions";
 import type { AvisoLaboratorio, CitaExamen } from "@/lib/seleccion/laboratorio-lectura";
 import type { ProcesoEnExamenes } from "@/lib/seleccion/laboratorio";
@@ -34,6 +34,9 @@ function Aviso({ a, procesos, puedeEditar, onListo }: { a: AvisoLaboratorio; pro
   const [resultado, setResultado] = useState<"apto" | "no_apto" | "aplazado" | "">(a.resultado ?? "");
   const [error, setError] = useState<string | null>(null);
   const [ocupado, enTransicion] = useTransition();
+  const elegido = procesos.find((p) => p.id === procesoId);
+  const terminado = elegido?.estado === "cierre" || elegido?.estado === "contratado";
+  const yaRegistrado = procesoId === a.procesoId && fase === (a.fase ?? 1) ? a.yaRegistrado : null;
   const correr = (fn: () => Promise<{ ok: boolean; error?: string }>) =>
     enTransicion(async () => {
       setError(null);
@@ -72,6 +75,13 @@ function Aviso({ a, procesos, puedeEditar, onListo }: { a: AvisoLaboratorio; pro
             : ` · corresponde a ${a.procesoNombre}`
           : " · no se pudo asociar a un aspirante"}
       </p>
+      {yaRegistrado ? (
+        <p className="mt-1 text-xs font-medium text-emerald-700">
+          La fase {fase} ya está registrada: {yaRegistrado === "apto" ? "apto" : yaRegistrado === "no_apto" ? "no apto" : "desistió"}. {a.tieneArchivo ? "Guarde solo el archivo o descarte el aviso." : "Puede descartar el aviso."}
+        </p>
+      ) : terminado ? (
+        <p className="mt-1 text-xs text-amber-700">El proceso ya está {elegido?.estado === "cierre" ? "cerrado" : "contratado"}: al confirmar solo se anota el resultado. No cambia la etapa ni se le escribe a la persona.</p>
+      ) : null}
       {puedeEditar && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <select className={`${campo} min-w-48`} value={procesoId} onChange={(e) => setProcesoId(e.target.value)}>
@@ -94,12 +104,23 @@ function Aviso({ a, procesos, puedeEditar, onListo }: { a: AvisoLaboratorio; pro
           </select>
           <button
             type="button"
-            disabled={ocupado || !procesoId || !resultado}
+            disabled={ocupado || !procesoId || !resultado || !!yaRegistrado}
             onClick={() => correr(() => confirmarAvisoLaboratorio(a.id, procesoId, fase, resultado as "apto" | "no_apto" | "aplazado"))}
             className="rounded-md bg-[#4F46E5] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#4338CA] disabled:opacity-50"
           >
             Confirmar
           </button>
+          {a.tieneArchivo && (
+            <button
+              type="button"
+              disabled={ocupado || !procesoId}
+              title="Pasa el archivo a la carpeta del aspirante sin registrar un resultado (por ejemplo, la radiografía sola)"
+              onClick={() => correr(() => guardarArchivoAvisoLaboratorio(a.id, procesoId, fase))}
+              className="rounded-md border border-[#E2E8F0] bg-white px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              Guardar solo el archivo
+            </button>
+          )}
           <button type="button" disabled={ocupado} onClick={() => correr(() => descartarAvisoLaboratorio(a.id))} className="px-2 text-xs text-gray-500 underline">
             Descartar
           </button>

@@ -7,7 +7,7 @@
  */
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getCurrentPermissions, puedeEditarEn, tienePermiso } from "@/lib/permissions";
+import { getCurrentPermissions, mensajeSinPermiso, puedeEditarEn, tienePermiso } from "@/lib/permissions";
 import { validarTextoMensaje, type MensajeSeleccion } from "@/lib/seleccion/mensajes";
 import { enviarVersionPlantilla, sincronizarPlantillas } from "@/lib/seleccion/plantillas";
 import type { AjusteSeleccion } from "@/lib/seleccion/servidor";
@@ -20,7 +20,7 @@ const RUTA = "/candidatos/seleccion";
 async function exigirEdicion() {
   const perms = await getCurrentPermissions();
   if (!puedeEditarEn(perms, "candidatos.seleccion_config")) {
-    throw new Error("No tienes permiso para cambiar la configuración de la selección.");
+    throw new Error(mensajeSinPermiso(perms, "No tienes permiso para cambiar la configuración de la selección."));
   }
   return perms;
 }
@@ -167,7 +167,7 @@ export interface CambioSeleccion {
 export async function historialCambios(tipo: "mensaje" | "ajuste", clave: string): Promise<CambioSeleccion[]> {
   const perms = await getCurrentPermissions();
   if (!tienePermiso(perms, "candidatos.seleccion_config.ver") && !puedeEditarEn(perms, "candidatos.seleccion_config")) {
-    throw new Error("Sin permiso.");
+    throw new Error(mensajeSinPermiso(perms, "Sin permiso."));
   }
   const { data } = await createAdminClient()
     .from("seleccion_cambios")

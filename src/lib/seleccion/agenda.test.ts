@@ -166,6 +166,43 @@ test("el «sí» solo vale para la fecha del último mensaje (caso del 11-dic-20
   assert.equal(leer("Ok", PERSONA, SAB, "programada"), "en_duda");
 });
 
+test("«mañana nos vemos» confirma la cita de mañana (caso del 15-dic-2026)", () => {
+  const MIE = "2026-12-16";
+  const CITACION = "Te esperamos el *miércoles 16 de diciembre a la 1:00 p. m.* en La Carolina para la prueba de manejo.";
+  const SALUDO = "¡A ti! Que tengas un excelente día.";
+  const l = (texto: string, anterior: string | null, hoy = "2026-12-15", estado: Parameters<typeof leerRespuestaCita>[1]["estado"] = "propuesta") => {
+    const r = leerRespuestaCita(texto, { fecha: MIE, anterior, estado, hoy });
+    return r.enDuda ? "en_duda" : r.respuesta;
+  };
+  // Contestó después de un saludo, que no nombra ningún día: él sí lo nombró.
+  for (const t of ["Mañana nos vems", "Mañana nos vemos", "Listo, nos vemos mañana a la 1", "Nos vemos el miércoles", "Si Dios quiere mañana nos vemos"]) {
+    assert.equal(l(t, CITACION), "confirma", t);
+    assert.equal(l(t, SALUDO), "confirma", t);
+  }
+  assert.equal(l("Allá nos vemos", CITACION), "confirma");
+  assert.equal(l("Nos vemos", SALUDO), "en_duda"); // puede ser solo una despedida
+  assert.equal(l("Mañana nos vemos", SALUDO, "2026-12-13"), "en_duda"); // mañana no es el día de la cita
+  assert.equal(l("Listo, mañana", CITACION, "2026-12-13"), "en_duda");
+  assert.equal(l("Si, en la mañana", CITACION, "2026-12-13"), "confirma"); // la hora, no el día
+  assert.equal(l("Mañana nos vemos", PERSONA), "en_duda");
+  for (const t of ["Nos vemos en enero", "Nos vemos el lunes", "Nos vemos luego", "No nos vemos mañana", "¿Mañana nos vemos a qué hora?", "Mañana le aviso"]) {
+    assert.notEqual(l(t, CITACION), "confirma", t);
+  }
+});
+
+test("quien se llama Julio, Abril, Mayo o Domingo también confirma (16-dic-2026)", () => {
+  for (const n of ["Julio", "Abril", "Mayo", "Domingo"]) {
+    assert.equal(leer("Si estare hay", PREGUNTA_SAB.replace("Hola.", `Hola, ${n}.`)), "confirma", n);
+    assert.equal(leer("Si voy", CITACION_LUN.replace("Hola.", `¡Hola, ${n}!`), LUN), "confirma", n);
+    // Si de verdad le ofrecimos otro día, sigue en duda.
+    assert.equal(leer("Si", `${n}, ${OFRECE_LUN}`), "en_duda", n);
+  }
+  for (const otro of ["¿Te sirve en julio?", "¿Te sirve el 12 de julio?", "¿Puedes venir el domingo?", "¿Puedes venir este domingo?", "¿Te sirve domingo 13?"]) {
+    assert.equal(leer("Si", `Hola, Julio. ${otro}`), "en_duda", otro);
+  }
+  assert.equal(leer("Si, en julio", PREGUNTA_SAB), "en_duda");
+});
+
 test("lo que confirma sigue confirmando", () => {
   for (const t of ["Sí, puedo", "Si", "ok", "Listo"]) assert.equal(leer(t, PREGUNTA_SAB), "confirma", t);
   assert.equal(leer("Sí, voy", CITACION_LUN, LUN), "confirma");
@@ -356,24 +393,6 @@ test("desde cuándo citar a quien vive lejos (15-dic-2026)", async () => {
   // La cita queda en el primer día con prueba desde esa fecha.
   assert.equal(proxima(bogota("2026-12-15", "09:00"), A, [], true, "2026-12-20").fecha, "2026-12-21");
   assert.equal(proxima(bogota("2026-12-15", "09:00"), A, [], true, null).fecha, "2026-12-16");
-});
-
-test("propuesta que no salió o no contestó (15-dic-2026)", async () => {
-  const { accionPropuesta } = await import("./agenda");
-  const ahora = bogota("2026-12-15", "10:00");
-  const hace = (h: number) => new Date(ahora.getTime() - h * 3_600_000).toISOString();
-  const base = { at: hace(24), envio: "enviado", otraFecha: false, enviadas: 1, intentos: 1, ultimoEntranteAt: hace(25) };
-  assert.equal(accionPropuesta(base, ahora), "segundo_aviso");
-  assert.equal(accionPropuesta({ ...base, enviadas: 2, intentos: 2 }, ahora), null);
-  assert.equal(accionPropuesta({ ...base, at: hace(5) }, ahora), null);
-  // Escribió después: lo atiende el asistente.
-  assert.equal(accionPropuesta({ ...base, ultimoEntranteAt: hace(2) }, ahora), null);
-  assert.equal(accionPropuesta({ ...base, otraFecha: true }, ahora), null);
-  assert.equal(accionPropuesta({ ...base, at: hace(2), envio: "fallido", enviadas: 0 }, ahora), "reintentar");
-  assert.equal(accionPropuesta({ ...base, at: hace(0.5), envio: "fallido", enviadas: 0 }, ahora), null);
-  assert.equal(accionPropuesta({ ...base, envio: "fallido", enviadas: 0, intentos: 3 }, ahora), null);
-  // Un borrador lo revisa una persona.
-  assert.equal(accionPropuesta({ ...base, envio: "borrador" }, ahora), null);
 });
 
 test("pide anular la cita: no viene ese día, y no se le dice «te esperamos hoy» (15-dic-2026)", async () => {

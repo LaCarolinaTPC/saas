@@ -8,6 +8,7 @@
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PROCESO_ESTADOS } from "@/lib/contratacion/constants";
+import { fechaDelExamen } from "@/lib/seleccion/examenes";
 import { cerrarReferidoPorProceso, reabrirReferidoPorProceso, sincronizarConProceso } from "@/lib/padrino/servidor";
 import { buscarFichaReal, notaDeRevision } from "@/lib/conductores/duplicados";
 import { esReingreso } from "@/lib/contratacion/reingreso";
@@ -450,10 +451,12 @@ export async function cambiarEstadoProceso(
     const motivo = typeof detalle?.motivo === "string" ? detalle.motivo.trim() : "";
     const { data: previo } = await admin.from("seleccion_examenes").select("resultado").eq("proceso_id", id).eq("fase", fase).maybeSingle();
     if (!previo || previo.resultado === "pendiente" || previo.resultado === "aplazado") {
+      const { data: fechas } = await admin.from("procesos_contratacion").select("fecha_examenes, fecha_examenes_fase2").eq("id", id).maybeSingle();
+      const registrado = new Date(Date.now() - 5 * 3_600_000).toISOString().slice(0, 10);
       const fila = {
         proceso_id: id,
         fase,
-        fecha: new Date(Date.now() - 5 * 3_600_000).toISOString().slice(0, 10),
+        fecha: fechaDelExamen({ programada: (fase === 1 ? fechas?.fecha_examenes : fechas?.fecha_examenes_fase2) as string | null, registrado }),
         resultado: "desistio",
         observacion: motivo || null,
         causa: motivo.slice(0, 200) || "Sin explicación",

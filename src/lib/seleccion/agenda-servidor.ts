@@ -33,7 +33,10 @@ import {
   type TipoCita,
 } from "./agenda";
 import { enviarMensajeDirecto, enviarMensajeSeleccion, prepararMensaje, type ResultadoEnvio, textoPropioValido } from "./envio";
+import type { DatosPrefiltro } from "./extraccion";
 import { nombreDePila } from "./nombres-pila";
+import { DIAS_PROPUESTAS, planPropuesta, type EnvioPropuesta, type PlanPropuesta, type QueHaceGestivo } from "./plan-propuesta";
+import { ultimosTextos } from "@/lib/comunicaciones/ultimos-textos";
 import { fechaCreible } from "@/lib/contratacion/fechas";
 import { NOTA_TRASLADO_POR_SU_CUENTA, notaCitacion, reglasDesdeAjustes, seTrasladaPorSuCuenta } from "./preseleccion";
 import { faltaParaCitar, inicioVigenteProceso, leerAjustes, leerMensaje, valorAjuste, valoresFijos } from "./servidor";
@@ -180,7 +183,7 @@ export async function citaPropuesta(ahora: Date = new Date(), desdeManana = fals
 }
 
 /** La fecha que Gestivo le propone solo a ese aspirante: si vive lejos, con tiempo para llegar (15-dic-2026). */
-async function citaPropuestaPara(p: ProcesoAgenda, ajustes: { clave: string; valor: unknown }[], ahora: Date = new Date()): Promise<{ fecha: string; hora: string }> {
+async function citaPropuestaPara(p: ProcesoAgenda, ajustes: { clave: string; valor: unknown }[], ahora: Date = new Date(), noAntes: string | null = null): Promise<{ fecha: string; hora: string }> {
   const viveFuera = seTrasladaPorSuCuenta(p.ciudad_residencia, p.dispuesto_traslado, reglasDesdeAjustes(ajustes));
   let llegada: string | null = null;
   if (viveFuera) {
@@ -188,7 +191,8 @@ async function citaPropuestaPara(p: ProcesoAgenda, ajustes: { clave: string; val
     const { data } = await createAdminClient().from("procesos_contratacion").select("llegada_ciudad").eq("id", p.id).maybeSingle();
     llegada = (data?.llegada_ciudad as string | null | undefined) ?? null;
   }
-  return citaPropuesta(ahora, true, noCitarAntesDe({ viveFuera, ciudad: p.ciudad_residencia, llegada }, hoy(ahora)));
+  const llega = noCitarAntesDe({ viveFuera, ciudad: p.ciudad_residencia, llegada }, hoy(ahora));
+  return citaPropuesta(ahora, true, llega && noAntes ? (llega > noAntes ? llega : noAntes) : (llega ?? noAntes));
 }
 
 /**
@@ -515,8 +519,14 @@ export async function citaParaAsistente(procesoId: string | null | undefined): P
 export async function examenParaAsistente(procesoId: string | null | undefined, ahora: Date = new Date()): Promise<ExamenAsistente | null> {
   if (!procesoId) return null;
   const h = hoy(ahora);
-  const cita = (await citasDeProceso(procesoId))
-    .filter((c) => (c.tipo === "examen_f1" || c.tipo === "examen_f2") && (c.estado === "programada" || c.estado === "confirmada") && c.fecha >= h)
+  const [citas, { data: hechos }] = await Promise.all([
+    citasDeProceso(procesoId),
+    createAdminClient().from("seleccion_examenes").select("fase").eq("proceso_id", procesoId).in("resultado", ["apto", "no_apto"]),
+  ]);
+  // La fase que ya tiene resultado no se le anuncia, aunque la cita siga en pie (16-dic-2026).
+  const hecha = new Set((hechos ?? []).map((e) => `examen_f${e.fase}`));
+  const cita = citas
+    .filter((c) => (c.tipo === "examen_f1" || c.tipo === "examen_f2") && !hecha.has(c.tipo) && (c.estado === "programada" || c.estado === "confirmada") && c.fecha >= h)
     .sort((x, y) => `${x.fecha} ${x.hora}`.localeCompare(`${y.fecha} ${y.hora}`))[0];
   if (!cita) return null;
   return {
@@ -784,13 +794,18 @@ export interface PropuestaCita {
   acepto: boolean;
 }
 
-const ACCIONES_PROPUESTA = ["propuesta", "propuesta_otra_fecha", "propuesta_sin_respuesta", "citado"];
+const ACCIONES_PROPUESTA = ["propuesta", "propuesta_otra_fecha", "propuesta_sin_respuesta", "citado", "citacion_enviada"];
 
 /** La propuesta de cita que espera la confirmación del aspirante, o null. */
 export async function propuestaPendiente(procesoId: string): Promise<PropuestaCita | null> {
+  return propuestaCon(procesoId, await eventosDePropuesta(procesoId));
+}
+
+/** Los eventos de la cita, del más reciente al más viejo; vacío si ya pasó de «Antecedentes». */
+async function eventosDePropuesta(procesoId: string): Promise<EventoPropuesta[]> {
   const db = createAdminClient();
   const { data: p } = await db.from("procesos_contratacion").select("estado").eq("id", procesoId).maybeSingle();
-  if (!p || !["pendiente", "antecedentes"].includes(p.estado as string)) return null;
+  if (!p || !["pendiente", "antecedentes"].includes(p.estado as string)) return [];
   const { data: eventos } = await db
     .from("procesos_contratacion_eventos")
     .select("detalle, created_at")
@@ -800,17 +815,94 @@ export async function propuestaPendiente(procesoId: string): Promise<PropuestaCi
     .gte("created_at", await inicioVigenteProceso(procesoId))
     .order("created_at", { ascending: false })
     .limit(30);
+  return (eventos ?? []) as EventoPropuesta[];
+}
+
+async function propuestaCon(procesoId: string, lista: EventoPropuesta[]): Promise<PropuestaCita | null> {
+  return propuestaDeEventos(lista, lista.some((e) => e.detalle?.accion === "propuesta") ? await citasDeProceso(procesoId) : []);
+}
+
+/** Cada vez que se le propuso una cita, para el plan (./plan-propuesta). */
+export function enviosDeEventos(eventos: readonly EventoPropuesta[]): EnvioPropuesta[] {
+  const texto = (v: unknown) => (typeof v === "string" ? v : null);
+  const salida: EnvioPropuesta[] = [];
+  let aparte: string | null = null;
+  // Del más reciente al más viejo: la citación de quien aceptó con el asistente sale en un evento aparte, después.
+  for (const { detalle: d, created_at } of eventos) {
+    if (d?.accion === "citacion_enviada") aparte ??= texto(d.envio);
+    if (d?.accion !== "propuesta") continue;
+    salida.push({ at: created_at, envio: texto(d.envio) ?? aparte, fecha: texto(d.fecha) });
+    aparte = null;
+  }
+  return salida;
+}
+
+/**
+ * Lo que Gestivo va a hacer con esa propuesta (./plan-propuesta). Los textos del
+ * chat solo se leen si hacen falta: si ya le toca a una persona, no.
+ */
+export async function planDePropuesta(prop: PropuestaCita, envios: EnvioPropuesta[], conv: FilaChatPropuesta | null | undefined, ahora: Date = new Date()): Promise<PlanPropuesta> {
+  const base = {
+    prop,
+    envios: envios.filter((e) => ahora.getTime() - Date.parse(e.at) < DIAS_PROPUESTAS * 86_400_000),
+    chat: conv
+      ? { pausado: !!conv.agente_pausado, cerrado: conv.estado === "cerrada", prefiltro: conv.prefiltro ?? null, ultimoEntranteAt: conv.ultimo_entrante_at ?? null, ultimoMensajeAt: conv.ultimo_mensaje_at ?? null }
+      : null,
+    hoy: hoy(ahora),
+    hora: horaBogota(ahora),
+    ahora,
+  };
+  const sinTextos = planPropuesta(base);
+  return conv && sinTextos.que ? planPropuesta({ ...base, textos: await ultimosTextos(conv.id) }) : sinTextos;
+}
+
+/** Lo que el plan necesita del chat (wa_conversaciones). */
+export interface FilaChatPropuesta {
+  id: string;
+  agente_pausado?: boolean | null;
+  estado?: string | null;
+  prefiltro?: Partial<DatosPrefiltro> | null;
+  ultimo_entrante_at?: string | null;
+  ultimo_mensaje_at?: string | null;
+}
+export const COLUMNAS_CHAT_PROPUESTA = "id, proceso_id, agente_pausado, estado, prefiltro, ultimo_entrante_at, ultimo_mensaje_at";
+
+/** Lo mismo para un proceso; null si no espera la respuesta de una propuesta. */
+export async function propuestaConPlan(procesoId: string, ahora: Date = new Date()): Promise<{ prop: PropuestaCita; plan: PlanPropuesta } | null> {
+  const eventos = await eventosDePropuesta(procesoId);
+  const prop = eventos.length ? await propuestaCon(procesoId, eventos) : null;
+  if (!prop) return null;
+  const { data: conv } = await createAdminClient()
+    .from("wa_conversaciones")
+    .select(COLUMNAS_CHAT_PROPUESTA)
+    .eq("proceso_id", procesoId)
+    .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
+    .limit(1)
+    .maybeSingle();
+  return { prop, plan: await planDePropuesta(prop, enviosDeEventos(eventos), conv as FilaChatPropuesta | null, ahora) };
+}
+
+export interface EventoPropuesta {
+  detalle: Record<string, unknown> | null;
+  created_at: string;
+}
+
+/** La propuesta en pie con lo ya leído: `eventos`, los de la cita del más reciente al más viejo. */
+export function propuestaDeEventos(eventos: readonly EventoPropuesta[], citas: readonly Cita[]): PropuestaCita | null {
   let otraFecha = false;
   let avisada = false;
-  for (const e of (eventos ?? []) as { detalle: Record<string, unknown> | null; created_at: string }[]) {
+  let aparte: string | null = null;
+  for (const e of eventos) {
     const d = e.detalle ?? {};
+    // La citación que salió después de la respuesta del asistente (enviarCitacionPendiente).
+    if (d.accion === "citacion_enviada" && typeof d.envio === "string") aparte ??= d.envio;
     // Una cita guardada después (la confirmó o una persona lo citó): ya no hay propuesta.
     if (d.accion === "citado") return null;
     if (d.accion === "propuesta_otra_fecha") otraFecha = true;
     if (d.accion === "propuesta_sin_respuesta") avisada = true;
     if (d.accion === "propuesta" && typeof d.fecha === "string" && typeof d.hora === "string") {
-      const despues = (await citasDeProceso(procesoId)).some((c) => c.tipo === "prueba_manejo" && c.created_at > e.created_at);
-      return despues ? null : { fecha: d.fecha, hora: hhmm(d.hora), at: e.created_at, otraFecha, avisada, clave: d.clave === "consulta_cita" ? "consulta_cita" : "citacion", envio: typeof d.envio === "string" ? d.envio : null, acepto: d.acepto === true };
+      const despues = citas.some((c) => c.tipo === "prueba_manejo" && c.created_at > e.created_at);
+      return despues ? null : { fecha: d.fecha, hora: hhmm(d.hora), at: e.created_at, otraFecha, avisada, clave: d.clave === "consulta_cita" ? "consulta_cita" : "citacion", envio: typeof d.envio === "string" ? d.envio : aparte, acepto: d.acepto === true };
     }
   }
   return null;
@@ -999,18 +1091,23 @@ export async function citarAutomaticamente(procesoId: string, opciones: { faltaR
 }
 
 /**
- * Vuelve a enviar la propuesta que no salió o que no contestó (15-dic-2026;
- * reglas en accionPropuesta). Conserva la fecha si todavía falta para ese día;
- * si ya pasó (o es hoy), propone la siguiente. Si ya había dicho que sí a la
- * pregunta, le sale otra vez la citación con su fecha.
+ * Cumple el plan de una propuesta sin confirmar (reglas en ./plan-propuesta):
+ * la envía otra vez con su fecha, o propone la siguiente si ya pasó o no le
+ * sirve. Si ya había dicho que sí a la pregunta, le recuerda la citación.
  */
-export async function repetirPropuesta(procesoId: string, ahora: Date = new Date()): Promise<ResultadoAgenda | null> {
+export async function repetirPropuesta(procesoId: string, que: QueHaceGestivo, ahora: Date = new Date()): Promise<ResultadoAgenda | null> {
   const [p, prop] = await Promise.all([leerProceso(procesoId), propuestaPendiente(procesoId)]);
-  if (!p || !prop || (await citaVigenteDeProceso(procesoId))) return null;
+  if (!p || !prop || (await citaVigenteDeProceso(procesoId)) || (await citadoAMano(procesoId))) return null;
   const ajustes = await leerAjustes();
-  const vigente = prop.fecha > hoy(ahora);
-  if (vigente && prop.acepto) return aceptarPregunta(procesoId, { fecha: prop.fecha, hora: prop.hora }, ACTOR_SISTEMA);
-  return proponerCita(procesoId, vigente ? { fecha: prop.fecha, hora: prop.hora } : await citaPropuestaPara(p, ajustes, ahora), ACTOR_SISTEMA);
+  const misma = que !== "nueva_fecha" && !propuestaVencida(prop, ahora) && (prop.fecha > hoy(ahora) || prop.acepto);
+  let r: ResultadoAgenda;
+  if (misma && prop.acepto) r = await aceptarPregunta(procesoId, { fecha: prop.fecha, hora: prop.hora }, ACTOR_SISTEMA);
+  // Dijo que esa fecha no puede: la siguiente es después de esa.
+  else r = await proponerCita(procesoId, misma ? { fecha: prop.fecha, hora: prop.hora } : await citaPropuestaPara(p, ajustes, ahora, prop.otraFecha ? enDias(prop.fecha, 1) : null), ACTOR_SISTEMA);
+  // Ya salió: sobra el borrador con la fecha vieja.
+  if (r.ok && r.envio === "enviado")
+    await createAdminClient().from("wa_conversaciones").update({ borrador_sugerido: null }).eq("proceso_id", procesoId).in("borrador_sugerido->>clave", ["consulta_cita", "citacion"]);
+  return r;
 }
 
 /**
@@ -1058,6 +1155,9 @@ export async function reprogramarCita(
     if (p.estado !== "citado") await cambiarEstadoProceso(c.proceso_id, "citado", { actor, detalle: { motivo: "Cita reprogramada." } }).catch(() => null);
     await db.from("procesos_contratacion").update({ fecha_citacion: cuando.fecha }).eq("id", c.proceso_id);
   }
+  // La ficha lleva el día de los exámenes: es el que cuenta en el reporte (16-dic-2026).
+  if (c.tipo === "examen_f1" || c.tipo === "examen_f2")
+    await db.from("procesos_contratacion").update({ [c.tipo === "examen_f1" ? "fecha_examenes" : "fecha_examenes_fase2"]: cuando.fecha }).eq("id", c.proceso_id);
   const clave = claveReprogramacion(por, c.tipo);
   const { envio, texto }: { envio: EnvioAgenda | undefined; texto: string } =
     opciones.avisar === false ? { envio: undefined, texto: "" } : await avisar(p, clave, cuando, { directo: true, firma: actor.userEmail, textoPropio: opciones.textoPropio });

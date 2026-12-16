@@ -76,7 +76,9 @@ const NUNCA = new Set([
   // Ingreso de afiliados, televisores y aplicaciones conectadas.
   "afiliado_cuentas",
   "afiliado_accesos",
+  "afiliado_portal_config",
   "pantalla_dispositivos",
+  "pantalla_vinculaciones",
   "api_keys",
   "oauth_clientes",
   "oauth_codigos",
@@ -118,6 +120,65 @@ export function tipoDeCopia(tabla: string): TipoCopia | null {
 export function seVacia(tabla: string, reemplazar: boolean, tieneLlave: boolean): boolean {
   if (tabla in FILTRO_FIJO) return false;
   return tipoDeCopia(tabla) === "rango" || reemplazar || !tieneLlave;
+}
+
+// ── Tablas nuevas: lo que hay que revisar ────────────────────────────────────
+
+/** Desde aquí una tabla completa ya pesa en desarrollo. Hoy la mayor (wa_mensajes) va por 50.000. */
+export const FILAS_PESADA = 100_000;
+
+/** Columnas y nombres que suelen guardar llaves o accesos («tokens_entrada» es consumo de IA; «api_key_id», una referencia). */
+const COLUMNA_DE_LLAVE = /token(?!s_)|secret|passw|contrase|credencial|api_?key(?!_id)|cifrad|_hash$/i;
+const TABLA_DE_ACCESO = /token|sesion|oauth|api_?key|credencial|secret|webhook|_accesos?$|_cuentas$/i;
+
+/** Ya revisadas: parecen traer llaves o pesar, pero van completas a propósito. */
+const REVISADAS = new Set([
+  // El enlace para validar el correo del aspirante: solo la huella, y vence.
+  "procesos_contratacion",
+]);
+
+export interface PorRevisar {
+  tipo: "llaves" | "pesada";
+  motivo: string;
+}
+
+/**
+ * Una tabla que nadie ha clasificado y no conviene copiar sin mirar. La
+ * pantalla la muestra sin escoger; al clasificarla (POR_RANGO, NUNCA o
+ * REVISADAS) deja de salir.
+ */
+export function porRevisar(tabla: string, columnas: string[], filas: number | null): PorRevisar | null {
+  if (tipoDeCopia(tabla) !== "completa" || REVISADAS.has(tabla) || tabla in FILTRO_FIJO) return null;
+  const llaves = columnas.filter((c) => COLUMNA_DE_LLAVE.test(c));
+  if (llaves.length || TABLA_DE_ACCESO.test(tabla)) {
+    return {
+      tipo: "llaves",
+      motivo: `Nueva, sin clasificar: puede traer llaves o accesos de producción${llaves.length ? ` (${llaves.join(", ")})` : ""}.`,
+    };
+  }
+  if (filas !== null && filas >= FILAS_PESADA) {
+    return { tipo: "pesada", motivo: `Nueva, sin clasificar: son unas ${filas.toLocaleString("es-CO")} filas y pasaría completa.` };
+  }
+  return null;
+}
+
+type Esquema = Readonly<Record<string, readonly string[]>>;
+
+/** Lo que producción ya tiene y a desarrollo le falta: casi siempre, una migración sin aplicar. */
+export function faltaEnDesarrollo(prod: Esquema, dev: Esquema): { tablas: string[]; columnas: { tabla: string; columnas: string[] }[] } {
+  const tablas: string[] = [];
+  const columnas: { tabla: string; columnas: string[] }[] = [];
+  for (const [tabla, cols] of Object.entries(prod)) {
+    if (NUNCA_PATRON.test(tabla)) continue;
+    if (!dev[tabla]) {
+      tablas.push(tabla);
+      continue;
+    }
+    const suyas = new Set(dev[tabla]);
+    const faltan = cols.filter((c) => !suyas.has(c));
+    if (faltan.length) columnas.push({ tabla, columnas: faltan });
+  }
+  return { tablas: tablas.sort(), columnas: columnas.sort((a, b) => a.tabla.localeCompare(b.tabla)) };
 }
 
 // ── Rango ────────────────────────────────────────────────────────────────────

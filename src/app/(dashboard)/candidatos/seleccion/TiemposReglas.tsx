@@ -444,7 +444,7 @@ function Conversacion({ seguimiento, puedeEditar, irAIa }: { seguimiento: Seguim
               <BellRing className="h-4 w-4 text-primary" /> Si deja de responder, preguntarle si sigue interesado
             </p>
             <p className="text-xs text-text-tertiary">
-              Cuando el último mensaje es nuestro y le faltan datos o documentos. A quien ya se vio que no cumple un requisito no se le envía (su proceso se cierra solo). Solo dentro de la ventana de 24 h de WhatsApp; se revisa cada 15 minutos.
+              Cuando el último mensaje es nuestro y le faltan datos o documentos. A quien ya se vio que no cumple un requisito no se le envía (su proceso se cierra solo). Solo dentro de la ventana de 24 h de WhatsApp; se revisa cada 15 minutos. Si contesta y se vuelve a quedar callado, no se le pregunta otra vez el mismo día.
             </p>
           </div>
           <Interruptor activo={f.activo} onChange={(v) => set("activo", v)} disabled={!editable} etiqueta="Recordatorio activo" />

@@ -79,7 +79,7 @@ async function proponerDeNuevo(conversacionId: string, procesoId: string, noCump
   if (antes && ultimo?.direccion === "saliente" && ultimo.estado !== "failed" && ahora.getTime() - Date.parse(ultimo.timestamp as string) < HORAS_ENTRE_MENSAJES * 3_600_000) {
     return listo("No se le escribió otra vez: ya le salió un mensaje en las últimas 24 horas.");
   }
-  if (antes) await repetirPropuesta(procesoId, ahora);
+  if (antes) await repetirPropuesta(procesoId, antes.otraFecha ? "nueva_fecha" : "recordar", ahora);
   // «Listo para citar» propone la cita; si ya estaba marcado, se propone aquí.
   else if (!(await marcarListoParaCitar(procesoId)) || !(await propuestaPendiente(procesoId))) await citarAutomaticamente(procesoId);
   const prop = await propuestaPendiente(procesoId);

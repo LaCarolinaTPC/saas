@@ -109,6 +109,8 @@ export const MODULOS: ModuloDef[] = [
       { clave: "editar", etiqueta: "Editar, mover de etapa, asignar y contratar", nivel: "editar" },
       ELIMINAR,
       EXPORTAR,
+      // 16-dic-2026: la pantalla Candidatos › Resumen. De nivel «ver»: la reciben los roles que ya ven Candidatos.
+      { clave: "resumen", etiqueta: "Ver el resumen: en qué va cada persona", nivel: "ver" },
       // Selección, entrega 3. Especiales: no las da «editar», se conceden a propósito.
       { clave: "decidir_antecedentes", etiqueta: "Selección · aprobar o rechazar a un aspirante con hallazgos de antecedentes", nivel: "especial" },
       { clave: "aprobar_contratacion", etiqueta: "Selección · dar el visto bueno para contratar (directora)", nivel: "especial" },

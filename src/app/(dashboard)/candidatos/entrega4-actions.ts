@@ -6,7 +6,7 @@
  * Leer exige entrar a Candidatos; cambiar, `candidatos.editar`.
  */
 import { revalidatePath } from "next/cache";
-import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
+import { canAccess, getCurrentPermissions, mensajeSinPermiso, puedeEditarEn } from "@/lib/permissions";
 import { actorUsuario } from "@/lib/contratacion/servidor";
 import {
   diaContratacionDeProceso,
@@ -32,13 +32,13 @@ const fallo = (e: unknown): Resultado => ({ ok: false, error: e instanceof Error
 
 async function exigirLectura() {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("No tienes permiso para ver los candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para ver los candidatos."));
   return perms;
 }
 
 async function exigirEdicion() {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos") || !puedeEditarEn(perms, "candidatos")) throw new Error("No tienes permiso para editar este proceso.");
+  if (!canAccess(perms, "candidatos") || !puedeEditarEn(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para editar este proceso."));
   return perms;
 }
 

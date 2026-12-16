@@ -17,7 +17,7 @@ export function EstadoPregunta({ pregunta }: { pregunta: PreguntaCita }) {
       <p className="rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900">
         Se le preguntó si puede venir {cuando}
         {pregunta.otraFecha
-          ? " y dijo que no puede: proponga otra fecha."
+          ? " y dijo que no puede. Si no quiere esperar, propóngale otra fecha aquí."
           : pregunta.acepto
             ? " y dijo que sí: ya tiene la citación. La cita se guarda cuando la confirme."
             : `${cuando.endsWith(".") ? "" : "."} Cuando diga que sí le llega la citación, y la cita se guarda cuando la confirme.`}
@@ -36,7 +36,7 @@ export function EstadoPregunta({ pregunta }: { pregunta: PreguntaCita }) {
         Gestivo propuso la cita {cuando}, pero la pregunta <span className="font-semibold">{porque}</span>. Todavía no se le ha escrito.
       </p>
       <p className="mt-1">
-        Envíela desde Comunicaciones o, si ya habló con él, use «Citar a la prueba de manejo» y elija «Sí, ya la acordamos»: la cita se guarda y sale la citación.
+        Si no quiere esperar a que Gestivo la vuelva a enviar, envíela desde Comunicaciones o, si ya habló con él, use «Citar a la prueba de manejo» y elija «Sí, ya la acordamos»: la cita se guarda y sale la citación.
       </p>
     </div>
   );

@@ -25,6 +25,8 @@ export interface FilaExamen {
   /** Por qué no fue apto o desistió (texto libre o de la lista). */
   causa: string | null;
   fuente: "historico" | "gestivo";
+  /** Nadie registró el resultado: sale de la fecha de la ficha y de cómo terminó el proceso (16-dic-2026). */
+  deducido?: boolean;
 }
 
 export interface ConteoFase {
@@ -172,13 +174,45 @@ export function leerRegistroExamenes(matriz: unknown[][]): { filas: FilaExamen[]
   return { filas, omitidas };
 }
 
-/** Quita del histórico a quien ya está en Gestivo (misma cédula, fase 1 a menos de 30 días). */
+/**
+ * ¿La fila del Excel (h) y la de Gestivo (g) son el mismo examen? Misma cédula y fase 1 a menos de
+ * 30 días. La cédula del Excel a veces trae un dígito cambiado: el mismo nombre completo el mismo día
+ * es la misma persona.
+ */
+export function mismaPersona(h: FilaExamen, g: FilaExamen): boolean {
+  const dias = h.fechaFase1 && g.fechaFase1 ? Math.abs(Date.parse(h.fechaFase1) - Date.parse(g.fechaFase1)) / 86_400_000 : Infinity;
+  return (g.cedula === h.cedula && dias < 30) || (dias === 0 && !!norm(h.nombre) && norm(g.nombre) === norm(h.nombre));
+}
+
+/** Quita del histórico a quien ya está en Gestivo. */
 export function unirFuentes<T extends FilaExamen>(historico: readonly T[], gestivo: readonly T[]): T[] {
-  const dias = (a: string | null, b: string | null) => (a && b ? Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000 : Infinity);
-  const porCedula = new Map<string, T[]>();
-  for (const g of gestivo) porCedula.set(g.cedula, [...(porCedula.get(g.cedula) ?? []), g]);
-  const quedan = historico.filter((h) => !(porCedula.get(h.cedula) ?? []).some((g) => dias(g.fechaFase1, h.fechaFase1) < 30));
-  return [...quedan, ...gestivo];
+  const resto = [...gestivo];
+  const salida: T[] = [];
+  for (const h of historico) {
+    const i = resto.findIndex((g) => mismaPersona(h, g));
+    if (i < 0) salida.push(h);
+    else resto[i] = juntar(h, resto[i]);
+  }
+  return [...salida, ...resto];
+}
+
+/** Vale lo registrado en Gestivo; si allá nadie registró el resultado, el del Excel. Cada uno completa lo que le falta al otro. */
+function juntar<T extends FilaExamen>(h: T, g: T): T {
+  if (!g.deducido) return { ...g, laboratorio: g.laboratorio ?? h.laboratorio, causa: g.causa ?? h.causa };
+  const falta = (r: ResultadoFase | null) => !r || r === "pendiente";
+  const r1 = falta(h.resultadoFase1) ? g.resultadoFase1 : h.resultadoFase1;
+  const r2 = r1 !== "apto" ? null : falta(h.resultadoFase2) ? (g.resultadoFase2 ?? h.resultadoFase2) : h.resultadoFase2;
+  return {
+    ...g,
+    laboratorio: h.laboratorio ?? g.laboratorio,
+    fechaFase1: h.fechaFase1 ?? g.fechaFase1,
+    resultadoFase1: r1,
+    fechaFase2: r2 ? (h.fechaFase2 ?? g.fechaFase2) : null,
+    resultadoFase2: r2,
+    causa: h.causa ?? g.causa,
+    fuente: "historico",
+    deducido: falta(h.resultadoFase1) || (r1 === "apto" && falta(h.resultadoFase2)),
+  };
 }
 
 const vacio = (): ConteoFase => ({ apto: 0, no_apto: 0, desistio: 0, aplazado: 0, pendiente: 0 });

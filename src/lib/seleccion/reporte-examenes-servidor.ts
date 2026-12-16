@@ -7,9 +7,11 @@
 import ExcelJS from "exceljs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { estadoInfo } from "@/lib/contratacion/constants";
-import { leerLaboratorios } from "./laboratorios-servidor";
-import { leerHistorico } from "./estadisticas-examenes-servidor";
-import { categoriasDeCausa, unirFuentes, type ResultadoFase } from "./estadisticas-examenes";
+import { fechaBogota } from "@/lib/tesoreria/recobros";
+import { fechaDelExamen } from "./examenes";
+import { diaUltimaCarga, leerHistorico } from "./estadisticas-examenes-servidor";
+import { diferenciasConExcel, ETIQUETA_DIFERENCIA, INICIO_COMPARACION } from "./diferencias-examenes";
+import { categoriasDeCausa, mismaPersona, unirFuentes, type ResultadoFase } from "./estadisticas-examenes";
 import {
   ETAPAS_FINALES,
   ETIQUETA_ETAPA,
@@ -17,7 +19,10 @@ import {
   SIN_PROCESO,
   filasDelPeriodo,
   filtrarPorEstado,
+  laboratorioUnico,
   resultadoEnTexto,
+  resultadosDeducidos,
+  sinProcesosRepetidos,
   resumenPorLaboratorio,
   type FilaReporteExamen,
   type PeriodoReporte,
@@ -46,9 +51,29 @@ interface ExamenFila {
   resultado: string;
   causa?: string | null;
   observacion: string | null;
+  confirmado_at: string | null;
 }
+interface ProcesoFila {
+  id: string;
+  cedula: string | null;
+  nombre: string | null;
+  laboratorio_id: string | null;
+  origen: string | null;
+  estado: string | null;
+  fecha_examenes: string | null;
+  fecha_examenes_fase2: string | null;
+  causa_no_contrato: string | null;
+  created_at: string;
+}
+const COLUMNAS_PROCESO = "id, cedula, nombre, laboratorio_id, origen, estado, fecha_examenes, fecha_examenes_fase2, causa_no_contrato, created_at";
+/** Con la fecha puesta pero antes de los exámenes: todavía no los ha hecho. */
+const ANTES_DE_EXAMENES = ["pendiente", "antecedentes", "citado", "prueba_manejo", "en_escuela"];
 
-/** Lo de Gestivo, con la fecha de cada fase (la de la cita que quedó o la del resultado) y la orden enviada. */
+/**
+ * Lo de Gestivo, con la orden enviada. La fecha de cada fase es la de la ficha (16-dic-2026): la del
+ * resultado es el día en que alguien lo marcó, y contaba en diciembre exámenes de noviembre. Entra también
+ * quien tiene la fecha en la ficha aunque nadie haya registrado el resultado.
+ */
 async function leerGestivoDetalle(desde: string, hasta: string): Promise<FilaReporteExamen[]> {
   const db = createAdminClient();
   const conOrden = await db
@@ -63,8 +88,8 @@ async function leerGestivoDetalle(desde: string, hasta: string): Promise<FilaRep
     ? await db.from("seleccion_citas").select("proceso_id, tipo, fecha, estado, created_at").in("tipo", ["examen_f1", "examen_f2"]).gte("fecha", desde).lte("fecha", hasta).limit(10000)
     : conOrden;
   const citas = ((citasR.data ?? []) as CitaExamen[]).filter((c) => c.estado !== "cancelada");
-  let exR = await db.from("seleccion_examenes").select("proceso_id, fase, fecha, resultado, causa, observacion").or(`fecha.gte.${desde},fecha.is.null`).limit(20000);
-  if (exR.error) exR = (await db.from("seleccion_examenes").select("proceso_id, fase, fecha, resultado, observacion").or(`fecha.gte.${desde},fecha.is.null`).limit(20000)) as typeof exR;
+  let exR = await db.from("seleccion_examenes").select("proceso_id, fase, fecha, resultado, causa, observacion, confirmado_at").or(`fecha.gte.${desde},fecha.is.null`).limit(20000);
+  if (exR.error) exR = (await db.from("seleccion_examenes").select("proceso_id, fase, fecha, resultado, observacion, confirmado_at").or(`fecha.gte.${desde},fecha.is.null`).limit(20000)) as typeof exR;
   const examenes = (exR.data ?? []) as ExamenFila[];
 
   // La cita de cada fase: la que quedó (no reprogramada); si todas se reprogramaron, la más reciente.
@@ -75,37 +100,69 @@ async function leerGestivoDetalle(desde: string, hasta: string): Promise<FilaRep
     if (!actual || c.estado !== "reprogramada" || actual.estado === "reprogramada") citaDe.set(k, c);
   }
   const examenDe = new Map(examenes.map((e) => [`${e.proceso_id}|${e.fase}`, e]));
-  const ids = new Set<string>([...citas.map((c) => c.proceso_id), ...examenes.filter((e) => e.fecha && e.fecha >= desde && e.fecha <= hasta).map((e) => e.proceso_id)]);
+  const porFicha = await db
+    .from("procesos_contratacion")
+    .select(COLUMNAS_PROCESO)
+    .or(`and(fecha_examenes.gte.${desde},fecha_examenes.lte.${hasta}),and(fecha_examenes_fase2.gte.${desde},fecha_examenes_fase2.lte.${hasta})`)
+    .limit(5000);
+  if (porFicha.error) throw new Error(`No se pudieron leer los procesos con exámenes (${porFicha.error.message}).`);
+  const procesos = new Map(((porFicha.data ?? []) as ProcesoFila[]).map((p) => [p.id, p]));
+  const ids = new Set<string>([...procesos.keys(), ...citas.map((c) => c.proceso_id), ...examenes.filter((e) => e.fecha && e.fecha >= desde && e.fecha <= hasta).map((e) => e.proceso_id)]);
   if (!ids.size) return [];
 
-  const procesos = new Map<string, { cedula: string | null; nombre: string | null; laboratorio_id: string | null; origen: string | null; estado: string | null }>();
-  const lista = [...ids];
-  for (let i = 0; i < lista.length; i += 200) {
-    const { data } = await db.from("procesos_contratacion").select("id, cedula, nombre, laboratorio_id, origen, estado").in("id", lista.slice(i, i + 200));
-    for (const p of data ?? []) procesos.set(p.id as string, p as never);
+  const faltan = [...ids].filter((id) => !procesos.has(id));
+  for (let i = 0; i < faltan.length; i += 200) {
+    const { data } = await db.from("procesos_contratacion").select(COLUMNAS_PROCESO).in("id", faltan.slice(i, i + 200));
+    for (const p of (data ?? []) as ProcesoFila[]) procesos.set(p.id, p);
   }
-  const labs = new Map((await leerLaboratorios().catch(() => [])).map((l) => [l.id, l.nombre]));
+  // Los cerrados sin resultado: si el cierre fue antes del día del examen, no lo hizo.
+  const cerrados = [...procesos.values()].filter((p) => p.estado === "cierre" && !examenDe.has(`${p.id}|1`) && !examenDe.has(`${p.id}|2`)).map((p) => p.id);
+  const cierreDe = new Map<string, string>();
+  for (let i = 0; i < cerrados.length; i += 80) {
+    const { data } = await db.from("procesos_contratacion_eventos").select("proceso_id, created_at").eq("tipo", "estado").eq("estado_nuevo", "cierre").in("proceso_id", cerrados.slice(i, i + 80)).order("created_at");
+    for (const e of data ?? []) cierreDe.set(e.proceso_id as string, fechaBogota(e.created_at as string));
+  }
+  const { data: filasLab } = await db.from("seleccion_laboratorios").select("id, nombre, activo, created_at, updated_at");
+  const labs = (filasLab ?? []).map((l) => ({ id: l.id as string, nombre: l.nombre as string, activo: l.activo === true, creado: fechaBogota(l.created_at as string), cambiado: fechaBogota((l.updated_at ?? l.created_at) as string) }));
   const res = (r: string | undefined): ResultadoFase => (r === "apto" || r === "no_apto" || r === "aplazado" || r === "desistio" ? r : "pendiente");
+  const dia = (f: string | null | undefined) => f?.slice(0, 10) || null;
+  const hoy = fechaBogota(new Date().toISOString());
 
   const filas: FilaReporteExamen[] = [];
-  for (const id of lista) {
-    const p = procesos.get(id);
-    if (!p || p.origen === "chat_prueba") continue;
+  // Del proceso más reciente al más viejo (sinProcesosRepetidos se queda con el primero).
+  for (const p of [...procesos.values()].sort((x, y) => y.created_at.localeCompare(x.created_at))) {
+    const id = p.id;
+    if (p.origen === "chat_prueba") continue;
     const c1 = citaDe.get(`${id}|examen_f1`);
     const c2 = citaDe.get(`${id}|examen_f2`);
     const e1 = examenDe.get(`${id}|1`);
     const e2 = examenDe.get(`${id}|2`);
-    const r1 = res(e1?.resultado);
+    const fechaDe = (ficha: string | null, c: CitaExamen | undefined, e: ExamenFila | undefined) =>
+      fechaDelExamen({ programada: dia(ficha) ?? c?.fecha, registrado: e && (e.confirmado_at ? fechaBogota(e.confirmado_at) : e.fecha), guardada: e?.fecha });
+    const registrado = !!e1 || !!e2;
+    let fecha1 = fechaDe(p.fecha_examenes, c1, e1);
+    let fecha2 = fechaDe(p.fecha_examenes_fase2, c2, e2);
+    if (!registrado) {
+      if (ANTES_DE_EXAMENES.includes(p.estado ?? "") && !c1 && !c2) continue;
+      const cierre = cierreDe.get(id);
+      if (cierre && fecha1 && cierre < fecha1) fecha1 = null;
+      if (cierre && fecha2 && cierre < fecha2) fecha2 = null;
+      if (!fecha1 && !fecha2) continue;
+    }
+    // Ya terminó y nadie registró el resultado: se deduce. Los que siguen en exámenes solo están pendientes.
+    const deducir = !registrado && (p.estado === "contratado" || p.estado === "cierre" || (!!fecha2 && fecha2 <= hoy));
+    const ded = deducir ? resultadosDeducidos({ estado: p.estado, causaCierre: p.causa_no_contrato, fechaFase2: fecha2 }) : null;
+    const r1 = ded ? ded.fase1 : res(e1?.resultado);
     // La fase 2 cuenta si pasó la fase 1 (o si ya tiene cita o resultado de la fase 2).
-    const r2 = r1 === "apto" || c2 || e2 ? res(e2?.resultado) : null;
+    const r2 = ded ? ded.fase2 : r1 === "apto" || c2 || e2 ? res(e2?.resultado) : null;
     const malo = r1 !== "apto" ? e1 : r2 && r2 !== "apto" ? e2 : null;
     filas.push({
       cedula: String(p.cedula ?? "").replace(/\D/g, ""),
       nombre: p.nombre,
-      laboratorio: (p.laboratorio_id ? labs.get(p.laboratorio_id) : null)?.toUpperCase() ?? null,
-      fechaFase1: c1?.fecha ?? e1?.fecha ?? null,
+      laboratorio: (labs.find((l) => l.id === p.laboratorio_id)?.nombre ?? laboratorioUnico(labs, fecha1 ?? fecha2))?.toUpperCase() ?? null,
+      fechaFase1: fecha1,
       resultadoFase1: r1,
-      fechaFase2: r2 ? (c2?.fecha ?? e2?.fecha ?? null) : null,
+      fechaFase2: r2 ? fecha2 : null,
       resultadoFase2: r2,
       causa: malo ? (malo.causa ?? null) : null,
       observacion: [e1?.observacion, e2?.observacion].filter((x): x is string => !!x?.trim()).join(" · ") || null,
@@ -114,9 +171,11 @@ async function leerGestivoDetalle(desde: string, hasta: string): Promise<FilaRep
       estadoProceso: p.estado ? (estadoInfo(p.estado)?.label ?? p.estado) : null,
       estadoCodigo: p.estado ?? null,
       fuente: "gestivo",
+      deducido: !!ded,
+      laboratorioDeducido: !labs.some((l) => l.id === p.laboratorio_id),
     });
   }
-  return filas;
+  return sinProcesosRepetidos(filas);
 }
 
 /**
@@ -144,6 +203,8 @@ async function completarEstados<T extends FilaReporteExamen>(filas: T[]): Promis
   });
 }
 
+export const NOTA_DEDUCIDO = "Sin registrar en la ficha: el resultado sale de la fecha y del estado del proceso";
+
 export interface FiltrosReporte {
   laboratorio?: string | null;
   /** Código del estado del candidato, o SIN_PROCESO. */
@@ -153,9 +214,13 @@ export interface FiltrosReporte {
 /** Las filas del reporte del periodo (Gestivo + registro histórico, sin repetir), con el estado del candidato. */
 export async function filasReporteExamenes(p: PeriodoReporte, filtros: FiltrosReporte = {}) {
   const desde = restarDias(p.desde, MARGEN_DIAS);
-  const [hist, gestivo] = await Promise.all([leerHistorico(desde, p.hasta), leerGestivoDetalle(desde, p.hasta)]);
+  const [hist, gestivo, cargadoEl] = await Promise.all([leerHistorico(desde, p.hasta), leerGestivoDetalle(desde, p.hasta), diaUltimaCarga().catch(() => null)]);
   const delPeriodo = await completarEstados(filasDelPeriodo(unirFuentes<FilaReporteExamen>(hist.filas, gestivo), p, filtros.laboratorio));
-  return { filas: filtrarPorEstado(delPeriodo, filtros.estado), historicoDisponible: hist.disponible };
+  // Las diferencias son de todo el periodo, sin los filtros de laboratorio y estado. A quien solo está en el
+  // Excel se le busca si tiene algún proceso, para saber si hay que crearlo o solo ponerle las fechas.
+  const excel = await completarEstados(hist.filas.filter((h) => filasDelPeriodo([h], p).length > 0 || gestivo.some((g) => mismaPersona(h, g))));
+  const diferencias = cargadoEl ? diferenciasConExcel({ excel, gestivo, periodo: p, cargadoEl }) : [];
+  return { filas: filtrarPorEstado(delPeriodo, filtros.estado), historicoDisponible: hist.disponible, diferencias, cargadoEl };
 }
 
 // ── Excel ───────────────────────────────────────────────────────────────────
@@ -178,7 +243,7 @@ function cabecera(hoja: ExcelJS.Worksheet, titulos: string[]) {
 }
 
 export async function construirExcelExamenes(p: PeriodoReporte, filtros: FiltrosReporte = {}): Promise<Buffer> {
-  const { filas, historicoDisponible } = await filasReporteExamenes(p, filtros);
+  const { filas, historicoDisponible, diferencias, cargadoEl } = await filasReporteExamenes(p, filtros);
   const laboratorio = filtros.laboratorio ?? null;
   const estado = filtros.estado ? (filtros.estado === SIN_PROCESO ? ETIQUETA_SIN_PROCESO : (estadoInfo(filtros.estado)?.label ?? filtros.estado)) : null;
   const libro = new ExcelJS.Workbook();
@@ -247,7 +312,7 @@ export async function construirExcelExamenes(p: PeriodoReporte, filtros: Filtros
       ETIQUETA_ETAPA[f.etapa],
       f.causa ? categoriasDeCausa(f.causa).join(" + ") : "",
       f.causa ?? "",
-      f.observacion ?? "",
+      [f.deducido ? NOTA_DEDUCIDO : null, f.observacion].filter(Boolean).join(" · "),
       f.estadoCodigo ? (f.estadoProceso ?? "") : ETIQUETA_SIN_PROCESO,
       f.fuente === "gestivo" ? "Gestivo" : "Registro de Salud Ocupacional (Excel)",
     ]);
@@ -261,6 +326,20 @@ export async function construirExcelExamenes(p: PeriodoReporte, filtros: Filtros
   for (const c of [6, 9]) d.getColumn(c).numFmt = "dd/mm/yyyy hh:mm";
   // La cabecera conserva su formato de texto.
   d.getRow(cab).eachCell((c) => (c.numFmt = "@"));
+
+  // ── Diferencias con el Excel de Salud Ocupacional ──────────────────────────
+  if (cargadoEl && p.hasta >= INICIO_COMPARACION) {
+    const x = libro.addWorksheet("Diferencias con el Excel");
+    x.addRow([`Gestivo frente al Excel cargado el ${fechaCorta(cargadoEl)}. ${periodo.split(" · ")[0]}.`]).font = { bold: true, size: 13 };
+    if (!diferencias.length) x.addRow(["Sin diferencias en el periodo."]);
+    else {
+      const c = cabecera(x, ["Cédula", "Nombre", "Diferencia", "Dato", "En el Excel", "En Gestivo", "Qué hacer"]);
+      for (const f of diferencias) f.datos.forEach((dato) => x.addRow([f.cedula, f.nombre ?? "", ETIQUETA_DIFERENCIA[f.tipo], dato.campo, dato.excel, dato.gestivo, f.queHacer.join(" ")]));
+      x.views = [{ state: "frozen", ySplit: c }];
+      x.autoFilter = { from: { row: c, column: 1 }, to: { row: c, column: 7 } };
+    }
+    [13, 34, 18, 18, 34, 34, 60].forEach((w, i) => (x.getColumn(i + 1).width = w));
+  }
 
   return Buffer.from(await libro.xlsx.writeBuffer());
 }

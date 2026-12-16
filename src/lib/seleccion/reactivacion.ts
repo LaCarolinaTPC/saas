@@ -18,8 +18,9 @@ export interface TiemposReactivacion {
 }
 
 export const TIEMPOS_REACTIVACION_POR_DEFECTO: TiemposReactivacion = {
-  aviso1Horas: 24,
-  aviso2Horas: 72,
+  // 16-dic-2026: más espaciados (eran 24 y 72 h).
+  aviso1Horas: 48,
+  aviso2Horas: 96,
   llamarHoras: 24,
   incomunicadoDias: 7,
   horaDesde: "07:00",
@@ -99,7 +100,7 @@ export function accionReactivacion(c: ConversacionReactivacion, ahora: Date, t: 
 
   switch (c.paso) {
     case 0:
-      // 24 h sin respuesta a lo último que le dijimos.
+      // Sin respuesta a lo último que le dijimos (aviso1Horas).
       if (!c.ultimoEsNuestro || !enHora) return null;
       // Un chat quieto más tiempo que el plazo de «Incomunicado» ya no se reactiva (30-nov-2026):
       // al publicar la reactivación, los chats viejos de producción no reciben avisos ni se cierran.

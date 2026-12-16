@@ -7,7 +7,7 @@
  * avanza con sus citas y sus mensajes, no solo cambia de columna.
  */
 import { revalidatePath } from "next/cache";
-import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
+import { canAccess, getCurrentPermissions, mensajeSinPermiso, puedeEditarEn } from "@/lib/permissions";
 import { actorUsuario, cambiarEstadoProceso } from "@/lib/contratacion/servidor";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ProcesoContratacion } from "@/lib/contratacion/constants";
@@ -32,7 +32,7 @@ const fallo = (e: unknown): Resultado => ({ ok: false, error: e instanceof Error
 
 async function exigirEdicion() {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos") || !puedeEditarEn(perms, "candidatos")) throw new Error("No tienes permiso para editar este proceso.");
+  if (!canAccess(perms, "candidatos") || !puedeEditarEn(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para editar este proceso."));
   return perms;
 }
 const refrescar = () => {
@@ -293,7 +293,7 @@ export async function revisarListoDesdeFicha(procesoId: string): Promise<Resulta
 /** Las tarjetas del tablero de un mes (AAAA-MM) o «todos» (27-nov-2026). */
 export async function tableroDelMes(mes: string): Promise<ProcesoContratacion[]> {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("Sin permisos para ver candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "Sin permisos para ver candidatos."));
   const { leerTablero } = await import("@/lib/contratacion/tablero-servidor");
   return (await leerTablero(mes)) as unknown as ProcesoContratacion[];
 }

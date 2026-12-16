@@ -5,10 +5,12 @@ import {
   POR_DOCUMENTO,
   POR_RANGO,
   cursorValido,
+  faltaEnDesarrollo,
   filasDelRango,
   filtroCompleta,
   partesDelRango,
   partesPorDocumento,
+  porRevisar,
   problemaDelRango,
   rangoPorDefecto,
   seVacia,
@@ -19,7 +21,7 @@ import { basesDeCopia } from "./servidor";
 test("no se copia nada que saque a la gente de desarrollo ni llaves de producción", () => {
   for (const t of [
     "profiles", "roles", "rol_permisos", "usuario_roles", "usuario_permisos", "permisos", "user_types",
-    "afiliado_cuentas", "pantalla_dispositivos", "api_keys", "oauth_tokens", "wa_canal", "wa_agente",
+    "afiliado_cuentas", "afiliado_portal_config", "pantalla_dispositivos", "pantalla_vinculaciones", "api_keys", "oauth_tokens", "wa_canal", "wa_agente",
     "webhook_configs", "tlm_usuarios", "biometrico_marcaciones_respaldo_20261020", "dev_copia_estado",
   ]) assert.equal(tipoDeCopia(t), null, t);
   assert.match(filtroCompleta("app_settings"), /api_key/);
@@ -40,6 +42,28 @@ test("las de operación van por rango y siempre se vacían; las demás, solo si 
   // Con ajustes propios de desarrollo: nunca, aunque se pida.
   assert.equal(seVacia("app_settings", true, true), false);
   assert.equal(seVacia("seleccion_ajustes", true, true), false);
+});
+
+test("tabla nueva: se avisa si parece traer llaves o pesa mucho, y no si ya está clasificada", () => {
+  assert.equal(porRevisar("nueva_conexion", ["id", "refresh_token"], 3)?.tipo, "llaves");
+  assert.equal(porRevisar("portal_sesiones", ["id"], 3)?.tipo, "llaves");
+  assert.equal(porRevisar("gema_nueva", ["id", "fecha"], 100_000)?.tipo, "pesada");
+  assert.equal(porRevisar("gema_nueva", ["id", "fecha"], 99_999), null);
+  assert.equal(porRevisar("gema_nueva", ["id"], null), null);
+  // Consumo de IA y referencias: no son llaves.
+  assert.equal(porRevisar("seleccion_consumos", ["tokens_entrada", "tokens_salida", "api_key_id"], 10), null);
+  // Ya clasificadas.
+  assert.equal(porRevisar("procesos_contratacion", ["correo_token_hash"], 5000), null);
+  assert.equal(porRevisar("puntos_virtuales", ["id"], 9_000_000), null);
+  assert.equal(porRevisar("api_keys", ["key_hash"], 5), null);
+});
+
+test("lo que le falta a desarrollo: tablas y columnas, sin las de la otra aplicación", () => {
+  const r = faltaEnDesarrollo(
+    { a: ["id", "nueva"], b: ["id"], c: ["id"], tlm_x: ["id"] },
+    { a: ["id", "solo_dev"], c: ["id"], d: ["id"] }
+  );
+  assert.deepEqual(r, { tablas: ["b"], columnas: [{ tabla: "a", columnas: ["nueva"] }] });
 });
 
 test("rango por defecto: el último mes, también a fin de mes", () => {

@@ -5,7 +5,7 @@
  * inscritos y resultados. Ver exige entrar a Candidatos; cambiar, editar.
  */
 import { revalidatePath } from "next/cache";
-import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
+import { canAccess, getCurrentPermissions, mensajeSinPermiso, puedeEditarEn } from "@/lib/permissions";
 import { actorUsuario } from "@/lib/contratacion/servidor";
 import type { EstadoPrueba } from "@/lib/seleccion/psico-resultados";
 import {
@@ -26,12 +26,12 @@ const fallo = (e: unknown) => ({ ok: false as const, error: e instanceof Error ?
 
 async function exigirLectura() {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos")) throw new Error("No tienes permiso para ver los candidatos.");
+  if (!canAccess(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para ver los candidatos."));
   return perms;
 }
 async function exigirEdicion() {
   const perms = await getCurrentPermissions();
-  if (!canAccess(perms, "candidatos") || !puedeEditarEn(perms, "candidatos")) throw new Error("No tienes permiso para editar los candidatos.");
+  if (!canAccess(perms, "candidatos") || !puedeEditarEn(perms, "candidatos")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para editar los candidatos."));
   return perms;
 }
 

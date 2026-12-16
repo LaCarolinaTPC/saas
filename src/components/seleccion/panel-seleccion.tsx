@@ -495,6 +495,8 @@ export function PanelSeleccion({
   const [verAnteriores, setVerAnteriores] = useState(false);
   // Mientras se leen, no se dice «no se ha consultado nada» ni «(0)» (23-nov-2026).
   const [consultasLeidas, setConsultasLeidas] = useState(false);
+  /** La última lectura de la ficha falló: sin esto, «Antecedentes (0)» e «Historial (0)» parecían ciertos. */
+  const [falloLectura, setFalloLectura] = useState<string | null>(null);
   // Cuántas veces se han leído: «Lo revisé a mano» quita su «actualizando la ficha…» con la lectura siguiente.
   const [lecturasConsultas, setLecturasConsultas] = useState(0);
   // «Reintentar en Croma» en curso (fuente).
@@ -532,6 +534,7 @@ export function PanelSeleccion({
     leerFicha("datosFichaProceso", { id: proceso.id, cedula: proceso.cedula, celular: proceso.celular })
       .then((d) => {
         if (!vivo) return;
+        setFalloLectura(null);
         setEventos(d.eventos ?? []);
         if (d.anteriores) setAnteriores(d.anteriores);
         if (d.consultas) setConsultas(d.consultas);
@@ -542,7 +545,11 @@ export function PanelSeleccion({
         if (d.documentos) setDocumentos(d.documentos);
         setVinculo(d.vinculo);
       })
-      .catch(() => vivo && setEventos([]))
+      .catch((e) => {
+        if (!vivo) return;
+        setEventos((x) => x ?? []);
+        setFalloLectura(e instanceof Error ? e.message : "No se pudo leer el proceso.");
+      })
       .finally(() => vivo && setConsultasLeidas(true));
     return () => {
       vivo = false;
@@ -640,14 +647,14 @@ export function PanelSeleccion({
     { id: "resumen", texto: "Resumen" },
     // La pestaña se llamaba «Croma»: ahora empieza por los antecedentes y sus reglas, y debajo van las consultas.
     // Antes de «Citas» (10-dic-2026): en el orden de los pasos, primero los antecedentes y después la cita.
-    { id: "croma", texto: consultasLeidas ? `Antecedentes (${vigentes.length})` : "Antecedentes (…)", aviso: pendientesCroma.length > 0 },
+    { id: "croma", texto: falloLectura && !vigentes.length ? "Antecedentes" : consultasLeidas ? `Antecedentes (${vigentes.length})` : "Antecedentes (…)", aviso: pendientesCroma.length > 0 },
     ...(sinCitas ? [] : [{ id: "citas" as Pestana, texto: "Citas y profesor" }]),
     { id: "documentos", texto: "Carpeta" },
     // Entrega 4: psicotécnica, entrevista e inducción.
     ...(sinCitas ? [] : [{ id: "contratacion" as Pestana, texto: "Día de contratación" }]),
     // 30-nov-2026: el chat de WhatsApp del candidato (sigue aquí aunque se cierre en Comunicaciones).
     ...(modoCitas === "prueba" ? [] : [{ id: "chat" as Pestana, texto: "Chat" }]),
-    { id: "historial", texto: `Historial${eventos ? ` (${eventos.length})` : ""}` },
+    { id: "historial", texto: `Historial${eventos && !falloLectura ? ` (${eventos.length})` : ""}` },
   ];
 
   return (
@@ -715,6 +722,17 @@ export function PanelSeleccion({
             )}
           </div>
         </section>
+      )}
+
+      {falloLectura && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <p>
+            <strong>No se pudo leer todo el proceso:</strong> lo que falte aquí no quiere decir que no exista. {falloLectura}
+          </p>
+          <button type="button" onClick={() => setRecarga((n) => n + 1)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-medium text-amber-900 hover:bg-amber-100">
+            Volver a leer
+          </button>
+        </div>
       )}
 
       {!sinCitas && abierto && !(destinoActivo && puedeEditar) && (pestana === "resumen" || pestana === "croma") && (

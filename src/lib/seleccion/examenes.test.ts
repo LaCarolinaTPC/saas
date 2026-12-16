@@ -108,3 +108,14 @@ test("contratar: los antecedentes sin decidir frenan la contratación (23-nov-20
   // Sin el dato (llamadas de antes) no se exige.
   assert.equal(condicionesContratar(BASE).condiciones.some((c) => c.id === "antecedentes"), false);
 });
+
+test("proceso terminado: la ficha anota el resultado que faltó, sin mover nada (16-dic-2026)", () => {
+  const anotar = { estado: null, citarFase2: false, proponeCierre: false, soloAnotar: true };
+  for (const estado of ["cierre", "contratado"]) {
+    assert.deepEqual(efectoExamen(1, "apto", estado, [], true), anotar);
+    assert.deepEqual(efectoExamen(2, "desistio", estado, [{ fase: 1, resultado: "apto" }], true), anotar, "no vuelve a cerrar");
+    assert.ok("error" in efectoExamen(1, "no_apto", estado, [{ fase: 1, resultado: "apto" }], true), "lo registrado no se cambia");
+    assert.ok("error" in efectoExamen(2, "apto", estado, [], true), "primero la fase 1");
+    assert.ok("error" in efectoExamen(1, "apto", estado, []), "por otra vía no se toca");
+  }
+});
