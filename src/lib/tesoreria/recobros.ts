@@ -126,7 +126,21 @@ export function valorDeDiferencia(diferencia: number, pasajeGema: number | null,
 
 // ── Datos que las reglas necesitan ───────────────────────────────────────────
 
-export type TipoSolicitud = "camara" | "cartulina";
+/**
+ * camara: revisión del video · cartulina: diferencia sin justificar que define
+ * la auxiliar · caja: timbradas que la cartulina física registra y la caja no
+ * cobró (descontadas al liquidar el viaje). Las dos últimas no tienen conteo de cámara.
+ */
+export type TipoSolicitud = "camara" | "cartulina" | "caja";
+
+export const TIPO_SOLICITUD_LABEL: Record<TipoSolicitud, string> = {
+  camara: "Cámara",
+  cartulina: "Cartulina",
+  caja: "No cobrado en caja",
+};
+
+/** Recobro que define la auxiliar sin video (cartulina o no cobrado en caja). */
+export const sinCamara = (tipo: TipoSolicitud) => tipo !== "camara";
 export type OrigenSolicitud = "abono_gema" | "cartulina" | "mantenimiento" | "migracion";
 
 /** De dónde se originó la novedad, para la bandeja, el detalle y el Excel. */
@@ -642,7 +656,7 @@ export function validarCorreccion(
       return { ok: true, campo, valorNuevo: String(n), valorAnterior: ctx.conteoActual == null ? null : String(ctx.conteoActual), gestionId: null, motivo };
     }
     case "diferencia": {
-      if (ctx.tipo !== "cartulina") return { ok: false, error: "La diferencia solo se digita en solicitudes de cartulina." };
+      if (!sinCamara(ctx.tipo)) return { ok: false, error: "La diferencia solo se digita en los recobros de cartulina o no cobrados en caja." };
       const n = entero(input.valorNuevo);
       if (n == null || n > 500) return { ok: false, error: "La diferencia debe ser un número entero de timbradas." };
       if (n === ctx.diferenciaActual) return { ok: false, error: "La diferencia nueva es igual a la actual." };
@@ -1097,6 +1111,58 @@ export function validarRecobroCartulina(input: { diferencia?: number | null; not
   if (!nota) return { ok: false, error: "Escriba la observación del recobro." };
   if (nota.length > 500) return { ok: false, error: "La observación no puede pasar de 500 caracteres." };
   return { ok: true, diferencia: d, nota };
+}
+
+// ── Timbradas no cobradas en caja ─────────────────────────────────────────────
+
+/** Novedad de la revisión de cartulina que abre el recobro (migración 20261216200809). */
+export const CLAVE_NOVEDAD_NO_COBRADO_CAJA = "no_cobrado_caja";
+
+/**
+ * Timbradas no cobradas en caja: las cuenta la auxiliar en la cartulina física
+ * y no pueden pasar del descuento real que la caja hizo al liquidar el viaje
+ * en GEMA (`tope`; null si el viaje aún no tiene recaudo). Observación obligatoria.
+ */
+export function validarRecobroCaja(input: { timbradas?: number | null; nota?: string | null; tope: number | null }):
+  { ok: true; timbradas: number; nota: string } | { ok: false; error: string } {
+  if (input.tope == null) return { ok: false, error: "El viaje aún no tiene recaudo en GEMA: no hay descuento de caja que cobrar." };
+  if (input.tope <= 0) return { ok: false, error: "La caja no descontó timbradas en este viaje: no hay nada no cobrado." };
+  const t = input.timbradas;
+  if (t == null || !Number.isInteger(t) || t <= 0) {
+    return { ok: false, error: "Escriba las timbradas no cobradas en caja (un número entero mayor que 0)." };
+  }
+  if (t > input.tope) {
+    return { ok: false, error: `No pueden pasar del descuento de la caja en el viaje (${input.tope} ${input.tope === 1 ? "timbrada" : "timbradas"}).` };
+  }
+  const nota = limpio(input.nota);
+  if (!nota) return { ok: false, error: "Escriba la observación del recobro." };
+  if (nota.length > 500) return { ok: false, error: "La observación no puede pasar de 500 caracteres." };
+  return { ok: true, timbradas: t, nota };
+}
+
+/**
+ * Qué pasa con el recobro de caja del viaje al guardar la marca: «crear» lo
+ * abre, «conservar» deja el que ya hay y un error impide el cambio. No convive
+ * con un recobro por cartulina vigente (los dos salen del descuento del viaje)
+ * y, una vez creado, no se quita cambiando la marca: eso es una corrección.
+ */
+export function decidirRecobroCaja(
+  quiereCaja: boolean,
+  caja: SolicitudDelViaje | null,
+  revision: SolicitudDelViaje | null,
+): { accion: "crear" | "conservar" | "nada" } | { error: string } {
+  const cajaVigente = !!caja && !caja.anuladaAt;
+  if (quiereCaja) {
+    if (cajaVigente) return { accion: "conservar" };
+    if (revision && !revision.anuladaAt && revision.tipo === "cartulina") {
+      return { error: "Este viaje ya tiene un recobro por cartulina por el descuento: corríjalo allá en vez de abrir otro." };
+    }
+    return { accion: "crear" };
+  }
+  if (cajaVigente) {
+    return { error: "Este viaje ya generó un recobro por timbradas no cobradas en caja. Para cambiarlo, pida una corrección; no se quita desde aquí." };
+  }
+  return { accion: "nada" };
 }
 
 /** Lo que ya hay abierto para el viaje en `tesoreria_camaras_solicitudes`. */

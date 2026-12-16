@@ -98,6 +98,7 @@ vencido y el acuerdo incumplido cambian solos, sin cron.
 - **Cargado a otro viaje (sin abono en GEMA):** lo reportado por Revisión cartulina no tiene abono, y el cajero lo cobra cargando las timbradas a otro viaje del conductor en un día posterior. En el detalle registra la fecha y el número de viaje (despacho); si el recobro no tiene valor, también las timbradas cargadas. Se valida que GEMA tenga ese viaje ese día (`validarCargueOtroViaje` y `registrarCargueOtroViaje`). El recobro queda cobrado con soporte «Cargado al viaje n.º … del …», y si el viaje es de otro conductor queda anotado. En Caja salen con la nota «Sin abono en GEMA · registre en qué fecha y viaje lo cargó».
 - **Sin conteo:** lo decide subgerencia con observación obligatoria; si cobra, fija las timbradas.
 - **Recobro por cartulina:** la auxiliar digita las timbradas sin justificar (se sugiere el exceso del descuento sobre lo autorizado) y la observación. No se deshace desde la revisión: es una corrección. Si el viaje ya tiene solicitud de cámara, no se abre.
+- **Timbradas no cobradas en caja (tipo `caja`, desde el 2026-12-16):** la caja descontó timbradas al liquidar el viaje (p. ej. «revisión de cámaras» o «sensor») y la cartulina física las registra. La auxiliar escoge la novedad «Timbradas no cobradas en caja», cuenta las timbradas en la cartulina (tope: el descuento real del viaje, `viajes_recaudados.descuento`; sin recaudo no se abre) y escribe la observación. El recobro se cobra al conductor y entra directo a Caja como los de cartulina (origen `cartulina`, sin abono: «Cargado a otro viaje»). Convive con la solicitud de cámara del mismo viaje (otra `ranura`), pero no con un «Recobro por cartulina» vigente, porque los dos salen del descuento. No se deshace desde la revisión: es una corrección.
 - **Incobrable:** caja lo pide; lo **autoriza subgerencia por fuera de Gestivo** y la directora de Tesorería lo registra con quién autorizó, la fecha y el soporte (obligatorio en la base desde el 2026-10-30). La directora puede rechazarlo o reabrir un incobrable.
 - **Liquidación definitiva:** si el conductor está retirado (`conductores.estado = 'RETIRADO'`) el detalle lo avisa y propone pasarlo. La directora lo cierra con el concepto (descontado total, descontado parcial, no descontable u otro), el valor descontado y el soporte.
 - **Correcciones:** conteo, resultado, diferencia o valor recibido de una gestión. Las piden la auxiliar, caja, la directora o el director de Mantenimiento; **las valida el director de Mantenimiento**. Lo corregido nunca se sobrescribe y solo hay una pendiente por campo.
@@ -184,12 +185,13 @@ la página, así que refleja lo que GEMA tiene en ese momento.
 
 | Tabla | Qué guarda |
 |---|---|
-| `tesoreria_camaras_solicitudes` | La solicitud y el recobro de cada viaje (una fila por `fecha_viaje` + `numero`). |
+| `tesoreria_camaras_solicitudes` | La solicitud y el recobro de cada viaje: una fila por `fecha_viaje` + `numero` + `ranura` (`revision` para cámara y cartulina, `caja` para las timbradas no cobradas en caja; una anulada toma `anulada:<id>` y deja libre el hilo). |
 | `tesoreria_camaras_recobro_gestiones` | Gestiones diarias de caja y Operativo (solo inserción). |
 | `tesoreria_recobro_resultados` | Catálogo de resultados de la gestión (10 de sistema; Tesorería agrega más). |
 | `tesoreria_recobro_correcciones` | Correcciones y su decisión (inmutables una vez decididas). |
 | `tesoreria_camaras_solicitudes_eventos` | Línea de tiempo de acciones (no se expone por el MCP). |
 | `tesoreria_revision_novedades.genera_recobro` | Marca la novedad «Recobro por cartulina». |
+| `tesoreria_revision_novedades` clave `no_cobrado_caja` | La novedad «Timbradas no cobradas en caja». |
 
 Las cuatro primeras están en el MCP de Gestivo (dominio `tesoreria`, módulo
 Tesorería), documentadas en `src/lib/mcp/catalogo/tesoreria.ts`.
@@ -199,7 +201,7 @@ Tesorería), documentadas en `src/lib/mcp/catalogo/tesoreria.ts`.
 autorizado), `20261029184904` (fase 1: módulo, catálogo, correcciones y rescate
 de octubre), `20261029202014` (fase 3: recobro por cartulina) y
 `20261029210226` (fase 5: sin conteo a subgerencia e incobrable autorizado por
-subgerencia).
+subgerencia) `20261216200809` (timbradas no cobradas en caja) y `20261216204528` (los anulados liberan la ranura).
 
 ## 8. Archivos
 

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  aplicarCorreccion, calcularRecobro, decidirMarcaCartulina, diasHabilesEntre, diasSinRegistro, esConceptoRevisionCamara, excesoDescuento, esDiaHabilRecobro, estadoRecobro, inicioRevision,
+  aplicarCorreccion, calcularRecobro, decidirMarcaCartulina, decidirRecobroCaja, validarRecobroCaja, diasHabilesEntre, diasSinRegistro, esConceptoRevisionCamara, excesoDescuento, esDiaHabilRecobro, estadoRecobro, inicioRevision,
   ERROR_PAGO_EN_GEMA, motivoNoDeshacerCargue, motivoNoPermitido, validarCargueOtroViaje, ordenUrgencia, planSolicitudesDesdeAbonos, ranking, resumen, saldoRecobro, semaforo, sinGestionHoy, sumarDiasHabiles,
   textoEstado, validarCierreLiquidacion, validarCorreccion, validarGestion, validarDecisionSubgerencia, validarRecobroCartulina, validarRegistroIncobrable, validarResolucion, valorDeDiferencia,
   type AbonoRevision, type EstadoCalculado, type FilaRecobro, type GestionBase, type ResultadoCatalogo, type RolRecobros,
@@ -351,6 +351,34 @@ test("recobro por cartulina", () => {
   assert.ok("error" in decidirMarcaCartulina(false, { tipo: "cartulina", anuladaAt: null }));
   assert.deepEqual(decidirMarcaCartulina(false, { tipo: "camara", anuladaAt: null }), { accion: "nada" });
   assert.deepEqual(decidirMarcaCartulina(false, null), { accion: "nada" });
+});
+
+test("timbradas no cobradas en caja", () => {
+  // Viaje del ejemplo: la caja descontó 2 (revisión de cámaras 1, sensor 1).
+  assert.equal(validarRecobroCaja({ timbradas: 1, nota: "Reconteo de cartulina", tope: 2 }).ok, true);
+  assert.equal(validarRecobroCaja({ timbradas: 2, nota: "x", tope: 2 }).ok, true);
+  assert.equal(validarRecobroCaja({ timbradas: 3, nota: "x", tope: 2 }).ok, false); // pasa del descuento
+  assert.equal(validarRecobroCaja({ timbradas: 0, nota: "x", tope: 2 }).ok, false);
+  assert.equal(validarRecobroCaja({ timbradas: 1.5, nota: "x", tope: 2 }).ok, false);
+  assert.equal(validarRecobroCaja({ timbradas: 1, nota: "  ", tope: 2 }).ok, false); // sin observación
+  assert.equal(validarRecobroCaja({ timbradas: 1, nota: "x", tope: null }).ok, false); // sin recaudo
+  assert.equal(validarRecobroCaja({ timbradas: 1, nota: "x", tope: 0 }).ok, false); // la caja no descontó
+
+  const camaraAnulada = { tipo: "camara" as const, anuladaAt: "2026-12-15T14:32:35Z" };
+  const camaraVigente = { tipo: "camara" as const, anuladaAt: null };
+  const cartulina = { tipo: "cartulina" as const, anuladaAt: null };
+  const caja = { tipo: "caja" as const, anuladaAt: null };
+  // Convive con la solicitud de cámara del viaje, vigente o anulada.
+  assert.deepEqual(decidirRecobroCaja(true, null, camaraAnulada), { accion: "crear" });
+  assert.deepEqual(decidirRecobroCaja(true, null, camaraVigente), { accion: "crear" });
+  assert.deepEqual(decidirRecobroCaja(true, null, null), { accion: "crear" });
+  assert.deepEqual(decidirRecobroCaja(true, caja, null), { accion: "conservar" });
+  // No con un recobro por cartulina vigente (los dos salen del descuento).
+  assert.ok("error" in decidirRecobroCaja(true, null, cartulina));
+  // Ya creado no se quita cambiando la marca.
+  assert.ok("error" in decidirRecobroCaja(false, caja, null));
+  assert.deepEqual(decidirRecobroCaja(false, { ...caja, anuladaAt: "2026-12-16T10:00:00Z" }, null), { accion: "nada" });
+  assert.deepEqual(decidirRecobroCaja(false, null, camaraVigente), { accion: "nada" });
 });
 
 test("subgerencia, incobrable y correcciones aprobadas", () => {

@@ -91,7 +91,7 @@ export function mapRecobroV2(r: Record<string, unknown>): Recobro {
     conductorCedula: txt(r.conductor_cedula),
     conductorNombre: txt(r.conductor_nombre),
     ruta: txt(r.ruta),
-    tipo: uno<TipoSolicitud>(r.tipo, ["camara", "cartulina"]) ?? "camara",
+    tipo: uno<TipoSolicitud>(r.tipo, ["camara", "cartulina", "caja"]) ?? "camara",
     origen: uno<OrigenSolicitud>(r.origen, ["abono_gema", "cartulina", "mantenimiento", "migracion"]) ?? "cartulina",
     motivoSolicitud: txt(r.motivo_solicitud),
     notaSolicitud: txt(r.nota_solicitud),
