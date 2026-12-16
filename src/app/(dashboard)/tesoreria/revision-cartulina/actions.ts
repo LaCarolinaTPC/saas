@@ -48,8 +48,9 @@ async function solicitudesDelViaje(
       tipo: r.tipo === "caja" ? "caja" : r.tipo === "cartulina" ? "cartulina" : "camara",
       anuladaAt: (r.anulada_at as string | null) ?? null,
     };
-    if (s.tipo === "caja") caja = s;
-    else revision = s;
+    // Las anuladas ya no ocupan el hilo: manda la vigente si la hay.
+    if (s.tipo === "caja") { if (!caja || caja.anuladaAt) caja = s; }
+    else if (!revision || revision.anuladaAt) revision = s;
   }
   return { revision, caja };
 }

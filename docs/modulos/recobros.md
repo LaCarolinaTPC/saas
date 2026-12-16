@@ -185,7 +185,7 @@ la página, así que refleja lo que GEMA tiene en ese momento.
 
 | Tabla | Qué guarda |
 |---|---|
-| `tesoreria_camaras_solicitudes` | La solicitud y el recobro de cada viaje: una fila por `fecha_viaje` + `numero` + `ranura` (`revision` para cámara y cartulina, `caja` para las timbradas no cobradas en caja). |
+| `tesoreria_camaras_solicitudes` | La solicitud y el recobro de cada viaje: una fila por `fecha_viaje` + `numero` + `ranura` (`revision` para cámara y cartulina, `caja` para las timbradas no cobradas en caja; una anulada toma `anulada:<id>` y deja libre el hilo). |
 | `tesoreria_camaras_recobro_gestiones` | Gestiones diarias de caja y Operativo (solo inserción). |
 | `tesoreria_recobro_resultados` | Catálogo de resultados de la gestión (10 de sistema; Tesorería agrega más). |
 | `tesoreria_recobro_correcciones` | Correcciones y su decisión (inmutables una vez decididas). |
@@ -201,7 +201,7 @@ Tesorería), documentadas en `src/lib/mcp/catalogo/tesoreria.ts`.
 autorizado), `20261029184904` (fase 1: módulo, catálogo, correcciones y rescate
 de octubre), `20261029202014` (fase 3: recobro por cartulina) y
 `20261029210226` (fase 5: sin conteo a subgerencia e incobrable autorizado por
-subgerencia) y `20261216200809` (timbradas no cobradas en caja).
+subgerencia) `20261216200809` (timbradas no cobradas en caja) y `20261216204528` (los anulados liberan la ranura).
 
 ## 8. Archivos
 

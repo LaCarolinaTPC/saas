@@ -89,8 +89,9 @@ export function RevisionTimbradasClient({
   const [verSinOperar, setVerSinOperar] = useState(false);
   const [novedadesCat, setNovedadesCat] = useState(novedades);
   // Dos hilos por viaje: revisión (cámara o cartulina) y timbradas no cobradas en caja.
-  const solicitudesPorNumero = useMemo(() => new Map(solicitudes.filter((s) => s.tipo !== "caja").map((s) => [s.numero, s])), [solicitudes]);
-  const recobrosCajaPorNumero = useMemo(() => new Map(solicitudes.filter((s) => s.tipo === "caja").map((s) => [s.numero, s])), [solicitudes]);
+  // Un viaje puede tener además solicitudes anuladas: manda la vigente.
+  const solicitudesPorNumero = useMemo(() => porNumeroVigente(solicitudes.filter((s) => s.tipo !== "caja")), [solicitudes]);
+  const recobrosCajaPorNumero = useMemo(() => porNumeroVigente(solicitudes.filter((s) => s.tipo === "caja")), [solicitudes]);
 
   const ir = (f: string) => startNav(() => router.push(`/tesoreria/revision-cartulina?fecha=${f}`, { scroll: false }));
 
@@ -770,6 +771,19 @@ function Dato({ etiqueta, valor, gris }: { etiqueta: string; valor: React.ReactN
       <div className="font-semibold tabular-nums text-text-primary">{valor ?? "—"}</div>
     </div>
   );
+}
+
+/** Una solicitud por viaje: la vigente si la hay; si no, la anulada más reciente. */
+function porNumeroVigente(lista: SolicitudCamaras[]): Map<number, SolicitudCamaras> {
+  const m = new Map<number, SolicitudCamaras>();
+  for (const s of lista) {
+    const ya = m.get(s.numero);
+    const mejor = !ya
+      || (ya.anuladaAt && !s.anuladaAt)
+      || (!!ya.anuladaAt === !!s.anuladaAt && s.solicitadoAt > ya.solicitadoAt);
+    if (mejor) m.set(s.numero, s);
+  }
+  return m;
 }
 
 function DetalleViaje({
