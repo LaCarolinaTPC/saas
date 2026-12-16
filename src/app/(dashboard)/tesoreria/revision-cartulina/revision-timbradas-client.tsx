@@ -1006,6 +1006,11 @@ function DetalleViaje({
               )}
               {pideDiferencia && (
                 <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+                  <p className="rounded-md border border-amber-300 bg-white px-2 py-1.5 text-xs text-amber-900">
+                    <span className="font-semibold">Ojo:</span> esta novedad es para la diferencia sin justificar (el descuento pasa de lo
+                    autorizado). Si la cartulina física registra timbradas que la caja descontó y no cobró, use
+                    {" "}<span className="font-semibold">«Timbradas no cobradas en caja»</span>.
+                  </p>
                   <label className="flex items-center justify-between gap-2 text-xs font-medium text-amber-900">
                     Timbradas sin justificar
                     <input
