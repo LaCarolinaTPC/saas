@@ -8,6 +8,7 @@ import { guardadoCompartido } from "@/lib/cache-compartido";
 import { normalizarDireccion, type DireccionCo } from "@/lib/direccion-colombia";
 import { rutasDistintas, type Novedad } from "./novedades-reglas";
 import { leerEstado, leerFuentes } from "./novedades-verificacion";
+import { faltaDireccionGoogle, leerDireccionGoogle } from "./novedades-direccion";
 
 const restarDias = (f: string, dias: number) => new Date(Date.parse(`${f}T12:00:00Z`) - dias * 864e5).toISOString().slice(0, 10);
 
@@ -66,6 +67,8 @@ export async function getNovedades(
   error: string | null;
   /** Sin la migración de la verificación: la lista sale igual, sin verificar. */
   sinVerificacion: boolean;
+  /** Sin la migración 20261217153257: la lista sale igual, sin la dirección verificada en Google. */
+  sinDireccionGoogle: boolean;
 }> {
   const db = createAdminClient();
   const consultar = (columnas: string) => {
@@ -74,19 +77,25 @@ export async function getNovedades(
     return q;
   };
   let sinVerificacion = false;
-  let { data, error } = await consultar(COLUMNAS + COLUMNAS_VERIFICACION);
-  if (error && faltaVerificacion(error.message)) {
-    sinVerificacion = true;
-    ({ data, error } = await consultar(COLUMNAS));
+  let sinDireccionGoogle = false;
+  const columnas = () => COLUMNAS + (sinVerificacion ? "" : COLUMNAS_VERIFICACION) + (sinDireccionGoogle ? "" : ", direccion_google");
+  let { data, error } = await consultar(columnas());
+  // Cada migración que falte quita sus columnas y se vuelve a leer (a lo sumo dos veces más).
+  for (let i = 0; i < 2 && error; i++) {
+    if (!sinDireccionGoogle && faltaDireccionGoogle(error.message)) sinDireccionGoogle = true;
+    else if (!sinVerificacion && faltaVerificacion(error.message)) sinVerificacion = true;
+    else break;
+    ({ data, error } = await consultar(columnas()));
   }
   if (error) {
     const falta = /operativo_novedades/.test(error.message) && /(does not exist|schema cache|Could not find)/i.test(error.message);
-    return { novedades: [], error: falta ? MIGRACIONES_NOVEDADES : error.message, sinVerificacion };
+    return { novedades: [], error: falta ? MIGRACIONES_NOVEDADES : error.message, sinVerificacion, sinDireccionGoogle };
   }
   const filas = (data ?? []) as unknown as Record<string, unknown>[];
   return {
     error: null,
     sinVerificacion,
+    sinDireccionGoogle,
     novedades: filas.map((f) => ({
       id: f.id as string,
       fecha: f.fecha as string,
@@ -108,6 +117,7 @@ export async function getNovedades(
             por: (f.verificada_por_email as string | null) ?? null,
           }
         : null,
+      direccionGoogle: leerDireccionGoogle(f.direccion_google),
       detalles: ((f.operativo_novedades_detalles as Record<string, unknown>[] | null) ?? []).map((d) => ({
         id: d.id as string,
         hora: String(d.hora ?? "").slice(0, 5),

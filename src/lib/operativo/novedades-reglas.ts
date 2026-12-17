@@ -8,6 +8,7 @@
  */
 import { validarDireccion, type DireccionCo } from "@/lib/direccion-colombia";
 import type { VerificacionNovedad } from "./novedades-verificacion";
+import type { DireccionGoogle } from "./novedades-direccion";
 
 /** Las novedades principales, en el orden en que se muestran. La clave es la que se guarda. */
 export const CATEGORIAS_NOVEDAD = [
@@ -204,6 +205,8 @@ export interface Novedad {
   detalles: DetalleNovedad[];
   /** Búsqueda en la web (4-dic-2026): null si no se ha buscado. */
   verificacion?: VerificacionNovedad | null;
+  /** Dirección verificada con Google (17-dic-2026): null si no se ha verificado. */
+  direccionGoogle?: DireccionGoogle | null;
 }
 
 /** Detalles en orden de hora (y de anotación cuando dos tienen la misma hora). PURO. */

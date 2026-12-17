@@ -2,18 +2,53 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Ban, CircleHelp, Clock, ExternalLink, Globe, MapPin, Pencil, Plus, Route, Search, ShieldCheck, Trash2, TriangleAlert, X } from "lucide-react";
+import { Ban, CircleHelp, Clock, ExternalLink, Globe, MapPin, MapPinCheck, Pencil, Plus, Route, Search, ShieldCheck, Trash2, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   CATEGORIAS_NOVEDAD, MAX_DETALLE, SEPARADOR_RUTAS, agruparPorDia, colorCategoria, conteoPorCategoria, etiquetaCategoria, horaAhoraBogota,
   horaLegible, separarRutas,
   type Novedad,
 } from "@/lib/operativo/novedades-reglas";
-import { agregarDetalle, anularNovedad, crearNovedad, editarNovedad, quitarDetalle, verificarNovedades, type ResultadoVerificar } from "./actions";
+import {
+  agregarDetalle, anularNovedad, comprobarDireccion, crearNovedad, editarNovedad, quitarDetalle, verificarDireccionNovedad, verificarNovedades,
+  type ResultadoVerificar,
+} from "./actions";
+import { MIGRACION_DIRECCION_GOOGLE, SIN_LLAVE_GOOGLE, enlaceMapa, type DireccionGoogle } from "@/lib/operativo/novedades-direccion";
 import { MAX_POR_CLIC, esVerificable } from "@/lib/operativo/novedades-verificacion";
 import { colores } from "@/lib/tema-color";
 import { CampoDireccionColombia } from "@/components/direccion-colombia-campo";
 import { CIUDAD_POR_DEFECTO, direccionVacia, type DireccionCo } from "@/lib/direccion-colombia";
+
+/** Si se puede verificar la dirección con Google: falta la migración, falta la llave, o listo. */
+type EstadoGoogle = "listo" | "sin_llave" | "sin_migracion";
+
+const ESTILO_GOOGLE: Record<DireccionGoogle["estado"], { texto: string; clase: string }> = {
+  confirmada: { texto: "Dirección confirmada en Google", clase: "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200" },
+  aproximada: { texto: "Dirección aproximada en Google", clase: "border border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]" },
+  no_encontrada: { texto: "Google no encontró la dirección", clase: "bg-[#F1F5F9] text-gray-600" },
+};
+
+/** Lo que contestó Google sobre la dirección: el estado, cómo la escribe Google (con enlace al mapa) y el porqué. */
+function DireccionEnGoogle({ g }: { g: DireccionGoogle }) {
+  const e = ESTILO_GOOGLE[g.estado];
+  const mapa = enlaceMapa(g);
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-600">
+      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${e.clase}`}>
+        <MapPinCheck className="h-3 w-3" /> {e.texto}
+      </span>
+      {g.formateada &&
+        (mapa ? (
+          <a href={mapa} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-gray-900" title="Ver el punto en Google Maps">
+            {g.formateada} <ExternalLink className="h-3 w-3" />
+          </a>
+        ) : (
+          <span>{g.formateada}</span>
+        ))}
+      {g.nota && <span>{g.nota}</span>}
+    </p>
+  );
+}
 
 type NovedadVista = Novedad & { anulada: { at: string; por: string | null; motivo: string | null } | null };
 
@@ -73,6 +108,7 @@ function SelectorRutas({ rutasGema, valor, onCambio, disabled }: { rutasGema: st
 function FormNovedad({
   hoy,
   rutasGema,
+  google,
   inicial,
   conDetalle,
   ocupado,
@@ -81,6 +117,7 @@ function FormNovedad({
 }: {
   hoy: string;
   rutasGema: string[];
+  google: EstadoGoogle;
   inicial?: { fecha: string; categoria: string; lugar: string | null; rutas: string | null; ciudad: string | null; direccion: DireccionCo | null };
   conDetalle: boolean;
   ocupado: boolean;
@@ -98,6 +135,15 @@ function FormNovedad({
   const [rutas, setRutas] = useState<string[]>(() => separarRutas(inicial?.rutas));
   const [hora, setHora] = useState(horaAhoraBogota());
   const [detalle, setDetalle] = useState("");
+  // Comprobar la dirección en Google antes de guardar (17-dic-2026). Al guardar se verifica de todos modos.
+  const [enGoogle, setEnGoogle] = useState<DireccionGoogle | null>(null);
+  const [comprobando, empezarComprobar] = useTransition();
+  const comprobar = () =>
+    empezarComprobar(async () => {
+      const r = await comprobarDireccion(direccion);
+      if (!r.ok) return void toast.error(r.error);
+      setEnGoogle(r.google);
+    });
   return (
     <form
       className="space-y-3"
@@ -121,7 +167,28 @@ function FormNovedad({
           </select>
         </div>
       </div>
-      <CampoDireccionColombia titulo="Lugar o vía" valor={direccion} onCambio={setDireccion} disabled={ocupado} obligatoria />
+      <CampoDireccionColombia
+        titulo="Lugar o vía"
+        valor={direccion}
+        onCambio={(d) => {
+          setDireccion(d);
+          setEnGoogle(null);
+        }}
+        disabled={ocupado}
+        obligatoria
+      />
+      {google === "listo" && (
+        <div>
+          <button type="button" onClick={comprobar} disabled={ocupado || comprobando} className={btnSecundario} title="Pregunta a Google si conoce esta dirección, antes de guardar">
+            <MapPinCheck className="h-4 w-4" /> {comprobando ? "Consultando a Google…" : "Comprobar la dirección en Google"}
+          </button>
+          {enGoogle ? (
+            <DireccionEnGoogle g={enGoogle} />
+          ) : (
+            <p className="mt-1 text-[11px] text-gray-400">Al guardar, la dirección se comprueba sola con Google. Si Google no la confirma completa (la vía y el número, o el sitio), la novedad no se guarda hasta corregirla.</p>
+          )}
+        </div>
+      )}
       <SelectorRutas rutasGema={rutasGema} valor={rutas} onCambio={setRutas} disabled={ocupado} />
       {conDetalle && (
         <div className="grid gap-3 sm:grid-cols-[150px_1fr]">
@@ -200,6 +267,7 @@ function TarjetaNovedad({
   puedeEditar,
   rutasGema,
   sinVerificacion,
+  google,
 }: {
   n: NovedadVista;
   hoy: string;
@@ -208,6 +276,7 @@ function TarjetaNovedad({
   puedeEditar: boolean;
   rutasGema: string[];
   sinVerificacion: boolean;
+  google: EstadoGoogle;
 }) {
   const router = useRouter();
   const [ocupado, empezar] = useTransition();
@@ -226,6 +295,17 @@ function TarjetaNovedad({
       router.refresh();
     });
 
+  const [ubicando, empezarUbicar] = useTransition();
+  const ubicar = () =>
+    empezarUbicar(async () => {
+      const r = await verificarDireccionNovedad(n.id);
+      if (!r.ok) return void toast.error(r.error);
+      const texto = ESTILO_GOOGLE[r.google.estado].texto + (r.google.nota ? `: ${r.google.nota}` : ".");
+      if (r.google.estado === "confirmada") toast.success(texto);
+      else toast.warning(texto);
+      router.refresh();
+    });
+
   const correr = (fn: () => Promise<{ ok: boolean; error?: string }>, exito: string, despues?: () => void) =>
     empezar(async () => {
       const r = await fn();
@@ -240,8 +320,8 @@ function TarjetaNovedad({
       <div className="flex">
         <span aria-hidden className="w-1.5 shrink-0" style={colores({ backgroundColor: color })} />
         <div className="min-w-0 flex-1 p-4">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
+          <div className="flex flex-wrap items-start justify-between gap-2 sm:flex-nowrap">
+            <div className="min-w-0 flex-1">
               <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold text-white" style={colores({ backgroundColor: color })}>
                 {etiquetaCategoria(n.categoria)}
               </span>
@@ -269,9 +349,10 @@ function TarjetaNovedad({
                   <span className="inline-flex items-center gap-1"><Route className="h-3.5 w-3.5 text-gray-400" />Rutas: {n.rutas}</span>
                 )}
               </div>
+              {n.direccionGoogle && <DireccionEnGoogle g={n.direccionGoogle} />}
             </div>
             {editable && modo === "ver" && (
-              <div className="flex gap-1">
+              <div className="flex shrink-0 gap-1">
                 {verificable && (
                   <button
                     type="button"
@@ -282,6 +363,18 @@ function TarjetaNovedad({
                     aria-label="Buscar en la web"
                   >
                     <Globe className="h-4 w-4" />
+                  </button>
+                )}
+                {google === "listo" && n.lugar && (
+                  <button
+                    type="button"
+                    onClick={ubicar}
+                    disabled={ubicando}
+                    className="rounded-md p-1.5 text-gray-500 hover:bg-emerald-50 hover:text-emerald-700 disabled:animate-pulse"
+                    title={ubicando ? "Consultando a Google…" : n.direccionGoogle ? "Volver a verificar la dirección en Google" : "Verificar la dirección en Google"}
+                    aria-label="Verificar la dirección en Google"
+                  >
+                    <MapPinCheck className="h-4 w-4" />
                   </button>
                 )}
                 <button type="button" onClick={() => setModo("editar")} className="rounded-md p-1.5 text-gray-500 hover:bg-[#F1F5F9] hover:text-gray-800" title="Corregir la novedad" aria-label="Corregir la novedad">
@@ -301,6 +394,7 @@ function TarjetaNovedad({
               <FormNovedad
                 hoy={hoy}
                 rutasGema={rutasGema}
+                google={google}
                 inicial={n}
                 conDetalle={false}
                 ocupado={ocupado}
@@ -408,6 +502,7 @@ export function NovedadesClient({
   puedeEditar,
   rutasGema,
   sinVerificacion,
+  google,
 }: {
   hoy: string;
   desde: string;
@@ -419,6 +514,7 @@ export function NovedadesClient({
   puedeEditar: boolean;
   rutasGema: string[];
   sinVerificacion: boolean;
+  google: EstadoGoogle;
 }) {
   const router = useRouter();
   const [creando, setCreando] = useState(false);
@@ -474,6 +570,12 @@ export function NovedadesClient({
       {sinVerificacion && puedeEditar && (
         <p className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">
           <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Falta aplicar la migración 20261204171301 para verificar las novedades en la web.
+        </p>
+      )}
+      {google !== "listo" && puedeEditar && (
+        <p className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">
+          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          {google === "sin_migracion" ? MIGRACION_DIRECCION_GOOGLE : `${SIN_LLAVE_GOOGLE} Mientras tanto las novedades se guardan sin verificar la dirección.`}
         </p>
       )}
       {aviso && (
@@ -535,6 +637,7 @@ export function NovedadesClient({
           <FormNovedad
             hoy={hoy}
             rutasGema={rutasGema}
+            google={google}
             conDetalle
             ocupado={ocupado}
             onCancelar={() => setCreando(false)}
@@ -595,7 +698,7 @@ export function NovedadesClient({
               </span>
             </h2>
             {d.novedades.map((n) => (
-              <TarjetaNovedad key={n.id} n={n} hoy={hoy} desde={desde} hasta={hasta} puedeEditar={puedeEditar} rutasGema={rutasGema} sinVerificacion={sinVerificacion} />
+              <TarjetaNovedad key={n.id} n={n} hoy={hoy} desde={desde} hasta={hasta} puedeEditar={puedeEditar} rutasGema={rutasGema} sinVerificacion={sinVerificacion} google={google} />
             ))}
           </section>
         ))

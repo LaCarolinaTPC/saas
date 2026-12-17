@@ -3,6 +3,7 @@ import { canAccess, getCurrentPermissions, puedeEditarEn } from "@/lib/permissio
 import { MODULE_HOME } from "@/lib/permissions-shared";
 import { hoyBogota } from "@/lib/operativo/constants";
 import { getNovedades, getRutasGema } from "@/lib/operativo/novedades";
+import { googleConfigurado } from "@/lib/operativo/novedades-direccion-servidor";
 import { FECHA_RE, MAX_DIAS_CONSULTA } from "@/lib/operativo/novedades-reglas";
 import { EncabezadoOperativo, PestanasOperativo } from "../ui";
 import { NovedadesClient } from "./novedades-client";
@@ -39,7 +40,7 @@ export default async function NovedadesPage({
   }
   const incluirAnuladas = sp.anuladas === "1";
   const puedeEditar = perms.isAdmin || puedeEditarEn(perms, "operativo");
-  const [{ novedades, error, sinVerificacion }, rutasGema] = await Promise.all([
+  const [{ novedades, error, sinVerificacion, sinDireccionGoogle }, rutasGema] = await Promise.all([
     getNovedades(desde, hasta, { incluirAnuladas }),
     // Solo quien edita elige rutas (validadas contra GEMA).
     puedeEditar ? getRutasGema(hoy) : Promise.resolve([] as string[]),
@@ -61,6 +62,7 @@ export default async function NovedadesPage({
         puedeEditar={puedeEditar}
         rutasGema={rutasGema}
         sinVerificacion={sinVerificacion}
+        google={sinDireccionGoogle ? "sin_migracion" : googleConfigurado() ? "listo" : "sin_llave"}
       />
     </div>
   );
