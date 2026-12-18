@@ -205,7 +205,14 @@ export async function sincronizarControlExamenes(
   const novedades = [
     ...plan.altas.map((a) => ({ ...novedadDe(a), tipo: "ingreso" })),
     ...plan.reingresos.map((a) => ({ ...novedadDe(a), tipo: "reingreso" })),
-    ...plan.retiros.map((r) => ({ cedula: r.cedula, nombre: r.nombre, grupo: r.grupo, cargo: r.cargo, fecha: r.fecha, tipo: "retiro" })),
+    // Todas las filas llevan las mismas columnas: en una inserción por lotes
+    // PostgREST pone NULL (no el DEFAULT) en la columna que a una fila le
+    // falta, y sin_profesiograma es NOT NULL. Por eso fallaba cuando una
+    // corrida traía ingresos y retiros juntos (18-dic-2026).
+    ...plan.retiros.map((r) => ({
+      cedula: r.cedula, nombre: r.nombre, grupo: r.grupo, cargo: r.cargo, fecha: r.fecha,
+      periodicidad_meses: null, sin_profesiograma: false, tipo: "retiro",
+    })),
   ].map((n) => ({ ...n, origen: opciones.origen, usuario_email: opciones.usuarioEmail ?? null }));
   for (let i = 0; i < novedades.length; i += LOTE) {
     const { error } = await db.from("sst_examenes_novedades").insert(novedades.slice(i, i + LOTE));
