@@ -101,7 +101,7 @@ const NUNCA_PATRON = /^tlm_|_respaldo_\d+$/;
  */
 const FILTRO_FIJO: Readonly<Record<string, string>> = {
   seleccion_ajustes: "clave=not.in.(whatsapp_prueba_desarrollo,reporte_diario_correos,notif_defecto_correos,chats_por_retomar)",
-  app_settings: "key=not.like.*api_key*&key=not.like.permisos.*&key=not.like.sincronizacion.*",
+  app_settings: "key=not.like.*api_key*&key=not.like.permisos.*&key=not.like.sincronizacion.*&key=not.like.modo_mantenimiento.*",
 };
 
 export type TipoCopia = "rango" | "completa";

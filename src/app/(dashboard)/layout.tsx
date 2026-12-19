@@ -9,6 +9,7 @@ import { PermisosProvider } from "@/components/permisos/permisos-provider";
 import { pantallasVisibles } from "@/lib/buscador/pantallas";
 import { getCurrentPermissions } from "@/lib/permissions";
 import { entornoActual } from "@/lib/entorno";
+import { AvisoMantenimiento } from "@/components/layout/aviso-mantenimiento";
 
 export default async function DashboardLayout({
   children,
@@ -44,6 +45,8 @@ export default async function DashboardLayout({
             y una tabla ancha se sale del contenedor `overflow-hidden` sin generar scroll. */}
         {/* --fondo-panel: crema en el entorno de pruebas (src/components/layout/indicador-entorno.tsx). */}
         <main className="flex min-w-0 flex-1 flex-col overflow-auto bg-[var(--fondo-panel,#F8FAFC)]">
+          {/* Aviso de mantenimiento (se prende en Configuración). */}
+          <AvisoMantenimiento />
           <PermisosProvider permisos={permisos} superUsuario={perms.isAdmin}>
             {children}
           </PermisosProvider>

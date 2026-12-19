@@ -1,20 +1,43 @@
 import { createClient } from "@/lib/supabase/server";
-import { User, Shield, Bell, Sparkles } from "lucide-react";
+import { User, Shield, Bell, Sparkles, Wrench } from "lucide-react";
 import { getCurrentPermissions } from "@/lib/permissions";
 import { getEstadoClavesIA } from "@/lib/ia/claves";
 import ClavesIAForm from "./claves-ia-form";
+import ModoMantenimientoForm from "./modo-mantenimiento-form";
+import { getModoMantenimiento } from "@/lib/modo-mantenimiento/servidor";
+import { fechaHoraBogota, instanteABogota } from "@/lib/modo-mantenimiento/reglas";
 import { PageHeader } from "@/components/layout/page-header";
 
 export default async function ConfiguracionPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  const [perms, clavesIA] = await Promise.all([getCurrentPermissions(), getEstadoClavesIA()]);
+  const [perms, clavesIA, modo] = await Promise.all([getCurrentPermissions(), getEstadoClavesIA(), getModoMantenimiento()]);
+  const estadoModo = modo.activo && modo.desde
+    ? `Activo desde el ${fechaHoraBogota(modo.desde)}${modo.actualizadoPor ? ` · ${modo.actualizadoPor}` : ""}.`
+    : !modo.activo && modo.actualizadoAt
+      ? `Último cambio: ${fechaHoraBogota(modo.actualizadoAt)}${modo.actualizadoPor ? ` · ${modo.actualizadoPor}` : ""}.`
+      : null;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
       <PageHeader titulo="Configuración" />
 
       <div className="mx-auto max-w-3xl px-6 py-8">
+        {/* Modo mantenimiento: aviso para todos (src/lib/modo-mantenimiento) */}
+        <div className="mb-6 rounded-xl border border-[#E2E8F0] bg-white p-6">
+          <div className="flex items-center gap-3 mb-2">
+            <Wrench className="h-5 w-5 text-[#D97706]" />
+            <h2 className="text-base font-semibold text-gray-900">Modo mantenimiento</h2>
+          </div>
+          <ModoMantenimientoForm
+            activo={modo.activo}
+            mensaje={modo.mensaje}
+            hastaLocal={instanteABogota(modo.hasta)}
+            estadoTexto={estadoModo}
+            editable={perms.isAdmin}
+          />
+        </div>
+
         {/* Profile Section */}
         <div className="rounded-xl border border-[#E2E8F0] bg-white p-6">
           <div className="flex items-center gap-3 mb-6">
