@@ -19,7 +19,8 @@ Antes de escribir, `syncCierres` compara lo guardado con lo que trae GEMA
 |---|---|
 | Antigüedad | Cierres con más de 2 días (`GEMA_CAMBIOS_GRACIA_DIAS`, por defecto 2). Ayer y hoy GEMA los corrige normalmente. |
 | Campos | Viajes, timbradas, bruto, salario bruto, salario neto, ahorro, ahorro obligatorio, anticipo. Diferencias de menos de 1 se ignoran; nulo y 0 cuentan igual. |
-| Filas | **Modificado** (cambió algún campo), **nuevo** (GEMA agregó una fila a un día viejo), **borrado** (el espejo la quitó). Un cambio de ruta sale como un borrado y un nuevo. |
+| Filas | **Modificado** (cambió algún campo), **nuevo** (GEMA agregó una fila a un día viejo que ya tenía cierres), **borrado** (el espejo la quitó). Un cambio de ruta sale como un borrado y un nuevo. |
+| Días liquidados tarde | No se registran. Si un día llega completo por primera vez con más de 2 días (casi todos los viernes llegan el lunes), no hay nada que corregir. Del 9-nov al 21-dic-2026 eran unas 280 filas «nuevo» por semana, todas así; se quitaron el 22-dic. |
 
 Si la migración no está aplicada, la sincronización sigue igual y solo deja un
 aviso en el log. El registro nunca cambia el estado de la corrida (sigue «ok»).
