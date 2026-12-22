@@ -19,8 +19,12 @@
  *   ayer y hoy (recaudos tardíos), y eso no es noticia.
  * - Solo dinero y producción (`CAMPOS_VIGILADOS`). Diferencias de menos de
  *   `TOLERANCIA` son redondeo; nulo y 0 cuentan igual.
- * - Cierres nuevos (GEMA agregó una fila a un día viejo) y borrados (el
- *   espejo quitó una fila que GEMA ya no reporta).
+ * - Cierres nuevos (GEMA agregó una fila a un día viejo que ya tenía cierres)
+ *   y borrados (el espejo quitó una fila que GEMA ya no reporta).
+ * - Un día que llega completo por primera vez NO es un cambio: GEMA liquida
+ *   tarde algunos días (casi todos los viernes llegan el lunes, con 3 días) y
+ *   del 9-nov al 21-dic-2026 eso fueron las ~280 filas por semana que
+ *   Tesorería veía como «nuevo», sin una sola corrección real entre ellas.
  */
 
 export const CAMPOS_VIGILADOS = [
@@ -116,8 +120,10 @@ function todos(r: CierreComparable, lado: "antes" | "despues"): CambioCierre["ca
 
 /**
  * Qué cambió entre lo guardado y lo que trae GEMA, en cierres anteriores a
- * `limite`. `guardadas` y `nuevas` van por `llaveCierre`. Los `borrado` que
- * devuelve son candidatos: el llamador solo los registra si el espejo
+ * `limite`. `guardadas` y `nuevas` van por `llaveCierre`; `guardadas` debe
+ * cubrir todo el rango que se relee, porque un día sin ninguna guardada se
+ * toma como liquidado tarde y sus filas no salen como «nuevo». Los `borrado`
+ * que devuelve son candidatos: el llamador solo los registra si el espejo
  * efectivamente los borra.
  */
 export function compararCierres(
@@ -133,10 +139,14 @@ export function compararCierres(
     ruta: r.ruta ?? "",
   });
 
+  const diasConCierres = new Set([...guardadas.values()].map((g) => g.fecha));
+
   for (const [k, nueva] of nuevas) {
     if (!(nueva.fecha < limite)) continue;
     const vieja = guardadas.get(k);
     if (!vieja) {
+      // Día liquidado tarde: llega entero y no había nada que corregir.
+      if (!diasConCierres.has(nueva.fecha)) continue;
       out.push({
         ...base(nueva),
         tipo: "nuevo",

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decidirEspejo, MAXIMO_BORRADO, MINIMO_ESPEJO } from "./espejo";
+import { decidirEspejo, llaveIngresoTercero, MAXIMO_BORRADO, MINIMO_ESPEJO } from "./espejo";
 
 /** Un maestro de `n` llaves: "1", "2", … */
 function maestro(n: number): string[] {
@@ -113,4 +113,53 @@ test("una llave repetida en la tabla sale una sola vez en el borrado", () => {
 test("los dos umbrales dejan margen entre sí", () => {
   assert.ok(MINIMO_ESPEJO > 0.5 && MINIMO_ESPEJO < 1);
   assert.ok(MAXIMO_BORRADO > 0 && MAXIMO_BORRADO < 0.5);
+});
+
+// ── ingreso_tercero ─────────────────────────────────────────────────────────
+
+const fila = (o: Partial<Record<"fecha" | "codigo_vehiculo" | "cedula_conductor" | "ruta" | "grupo_liquidacion", string | null>>) => ({
+  fecha: "2026-10-19",
+  codigo_vehiculo: "542",
+  cedula_conductor: "1129525055",
+  ruta: "A -- 16 MIRAMAR",
+  grupo_liquidacion: "GN",
+  ...o,
+});
+
+test("ingreso_tercero: nulo y vacío dan la misma llave, como al guardar", () => {
+  assert.equal(llaveIngresoTercero(fila({ ruta: null })), llaveIngresoTercero(fila({ ruta: "" })));
+});
+
+test("ingreso_tercero: GEMA cambia el conductor (bus 542, 19-oct) → se borra la fila vieja", () => {
+  // 30 cierres del día; GEMA rehizo el del 542 con otro conductor.
+  const otros = Array.from({ length: 29 }, (_, i) => fila({ codigo_vehiculo: String(600 + i) }));
+  const vieja = fila({ cedula_conductor: "1085107344" });
+  const nueva = fila({});
+  const guardadas = [...otros, vieja, nueva].map(llaveIngresoTercero);
+  const vigentes = new Set([...otros, nueva].map(llaveIngresoTercero));
+  const r = decidirEspejo(guardadas, vigentes);
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(r.borrar, [llaveIngresoTercero(vieja)]);
+});
+
+test("ingreso_tercero: el día rehecho de INDIVIDUAL a CU (26-jul) cabe en la guarda dentro de una ventana de 45 días", () => {
+  // 150 buses por día durante 45 días; un día quedó doble.
+  const dias = Array.from({ length: 45 }, (_, d) => `2026-07-${String(d + 1).padStart(2, "0")}`);
+  const cu = dias.flatMap((f) => Array.from({ length: 150 }, (_, b) => fila({ fecha: f, codigo_vehiculo: String(b) })));
+  const individual = Array.from({ length: 150 }, (_, b) => fila({ fecha: "2026-07-26", codigo_vehiculo: String(b), grupo_liquidacion: "INDIVIDUAL" }));
+  const r = decidirEspejo([...cu, ...individual].map(llaveIngresoTercero), new Set(cu.map(llaveIngresoTercero)));
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.equal(r.borrar.length, 150);
+});
+
+test("viajes_recaudados: el viaje que GEMA anuló (bus 601, 20-nov) se borra y los demás quedan", () => {
+  // Rango de 45 días con ~400 viajes diarios: la llave es el número de viaje.
+  const vigentes = Array.from({ length: 18000 }, (_, i) => String(1_890_000 + i));
+  const anulado = "1880951";
+  const r = decidirEspejo([...vigentes, anulado], new Set(vigentes));
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(r.borrar, [anulado]);
 });

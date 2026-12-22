@@ -69,6 +69,20 @@ test("nuevo: fila que GEMA agregó a un día viejo", () => {
   assert.equal(c.delta_neto, 100000);
 });
 
+test("día liquidado tarde: si llega entero no es «nuevo»", () => {
+  // El viernes 18-dic llegó completo el lunes 21 (138 cierres, ninguno guardado).
+  const viernes = [cierre({ fecha: "2026-11-06" }), cierre({ fecha: "2026-11-06", cod_conductor: "C002" })];
+  assert.deepEqual(compararCierres(mapa(cierre()), mapa(cierre(), ...viernes), LIMITE), []);
+  assert.deepEqual(compararCierres(mapa(), mapa(...viernes), LIMITE), []);
+});
+
+test("fila nueva en un día que ya tenía otros cierres sí es «nuevo»", () => {
+  const guardadas = mapa(cierre({ fecha: "2026-11-06" }));
+  const nuevas = mapa(cierre({ fecha: "2026-11-06" }), cierre({ fecha: "2026-11-06", cod_conductor: "C002" }));
+  const cambios = compararCierres(guardadas, nuevas, LIMITE);
+  assert.deepEqual(cambios.map((c) => [c.tipo, c.cod_conductor]), [["nuevo", "C002"]]);
+});
+
 test("borrado: fila guardada que GEMA ya no reporta", () => {
   const [c] = compararCierres(mapa(cierre(), cierre({ ruta: "R2" })), mapa(cierre()), LIMITE);
   assert.equal(c.tipo, "borrado");

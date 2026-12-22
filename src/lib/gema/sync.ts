@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { queryView, callProc } from "./client";
-import { decidirEspejo } from "./espejo";
+import { decidirEspejo, llaveIngresoTercero } from "./espejo";
 import {
   CAMPOS_VIGILADOS,
   compararCierres,
@@ -772,7 +772,7 @@ export async function syncIngresoTercero(
     const grupo = toStr(r.grupoLiquidacion) ?? "";
     // Las 5 columnas de la clave única no pueden ser NULL (Postgres trata
     // los NULL como distintos y duplicaría en cada corrida).
-    byKey.set(`${fecha}|${veh}|${ced}|${ruta}|${grupo}`, {
+    byKey.set(llaveIngresoTercero({ fecha, codigo_vehiculo: veh, cedula_conductor: ced, ruta, grupo_liquidacion: grupo }), {
       fecha,
       tipo_cierre: toStr(r.tipoCierre),
       ruta,
@@ -818,6 +818,8 @@ export async function syncIngresoTercero(
     });
   }
   const records = [...byKey.values()];
+  // Lo guardado se lee antes del upsert, para el espejo.
+  const guardadas = await leerIngresoTerceroGuardado(db, ini, fin);
   const conflicto = "fecha,codigo_vehiculo,cedula_conductor,ruta,grupo_liquidacion";
   // Migración 20260925213418 o 20260929201023 sin aplicar: la columna no
   // existe. Se quita la que falte y se guarda lo demás, para no frenar la
@@ -836,14 +838,100 @@ export async function syncIngresoTercero(
       porGuardar = porGuardar.map((r) => { const copia = { ...r }; delete copia[col]; return copia; });
     }
   }
+  const espejo = await espejoIngresoTercero(db, guardadas, new Set(byKey.keys()), ini, fin);
   if (actualizarEstado) {
     await setState(db, "ingreso_tercero", {
-      rows_synced: records.length, status: "ok", error: null,
+      rows_synced: records.length, status: "ok", error: espejo.aviso ?? null,
       last_synced_date: maxFecha(records, "fecha", ini),
     });
   }
-  return { dataset: "ingreso_tercero", rows: records.length };
+  return { dataset: "ingreso_tercero", rows: records.length, ...(espejo.aviso ? { aviso: espejo.aviso } : {}) };
 }
+
+// ── Espejo de tablas operacionales por rango ────────────────────────────────
+//
+// `ingreso_tercero` y `viajes_recaudados` solo hacían upsert, así que lo que
+// GEMA rehacía o borraba se quedaba en Gestivo:
+//   - ingreso_tercero: la llave incluye conductor y grupo, y un cierre rehecho
+//     con otro conductor o de INDIVIDUAL a CU quedaba dos veces (26-jul-2026:
+//     150 filas INDIVIDUAL, $32,8 M de bruto de más; bus 542 el 19-oct-2026).
+//   - viajes_recaudados: seis viajes que GEMA anuló seguían en Gestivo (bus 601
+//     el 20-nov-2026, 537 el 3-jul-2026…).
+// Lo encontró el equipo de BI comparando la Data API con su descarga directa de
+// GEMA (22-dic-2026). Correcciones en las migraciones 20261222153345 y
+// 20261222155943. Mismo arreglo que `espejoCierres`.
+
+type FilaGuardada = { id: string | number; key: string };
+
+/**
+ * Las filas de GEMA guardadas con `columnaFecha` en [ini, fin], con su llave.
+ * La fecha tiene que ser la misma por la que filtra el procedimiento de GEMA:
+ * si no, el espejo borraría filas que GEMA sí tiene pero no trajo en el rango.
+ */
+async function leerGuardadas<T>(
+  db: Admin,
+  tabla: string,
+  columnas: string,
+  columnaFecha: string,
+  columnaId: string,
+  llave: (r: T) => string,
+  ini: string,
+  fin: string
+): Promise<FilaGuardada[]> {
+  const out: FilaGuardada[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db
+      .from(tabla)
+      .select(columnas)
+      .eq("source_file", "GEMA")
+      .gte(columnaFecha, ini)
+      .lte(columnaFecha, fin)
+      .order(columnaId, { ascending: true })
+      .range(from, from + 999);
+    if (error) throw new Error(`leer ${tabla} guardado: ${error.message}`);
+    const page = (data ?? []) as unknown as (T & Record<string, string | number>)[];
+    for (const r of page) out.push({ id: r[columnaId], key: llave(r) });
+    if (page.length < 1000) break;
+  }
+  return out;
+}
+
+/**
+ * Borra de `tabla` las filas leídas del rango que GEMA ya no reporta. Con las
+ * guardas de `decidirEspejo`: si GEMA vino corto o habría que borrar
+ * demasiado, no borra y devuelve el aviso.
+ */
+async function aplicarEspejo(
+  db: Admin,
+  tabla: string,
+  columnaId: string,
+  guardadas: FilaGuardada[],
+  vigentes: Set<string>,
+  ini: string,
+  fin: string
+): Promise<{ aviso?: string }> {
+  const plan = decidirEspejo(guardadas.map((g) => g.key), vigentes);
+  if (!plan.ok) return { aviso: `${tabla}: ${plan.motivo}` };
+  if (plan.borrar.length === 0) return {};
+
+  const sobran = new Set(plan.borrar);
+  const ids = guardadas.filter((g) => sobran.has(g.key)).map((g) => g.id);
+  for (let i = 0; i < ids.length; i += BATCH) {
+    const { error } = await db.from(tabla).delete().in(columnaId, ids.slice(i, i + BATCH));
+    if (error) throw new Error(`espejo ${tabla}: ${error.message}`);
+  }
+  console.log(`[gema] ${tabla}: ${ids.length} filas que GEMA ya no reporta borradas (${ini}..${fin})`);
+  return {};
+}
+
+const leerIngresoTerceroGuardado = (db: Admin, ini: string, fin: string) =>
+  leerGuardadas<Parameters<typeof llaveIngresoTercero>[0]>(
+    db, "ingreso_tercero", "id, fecha, codigo_vehiculo, cedula_conductor, ruta, grupo_liquidacion",
+    "fecha", "id", llaveIngresoTercero, ini, fin
+  );
+
+const espejoIngresoTercero = (db: Admin, guardadas: FilaGuardada[], vigentes: Set<string>, ini: string, fin: string) =>
+  aplicarEspejo(db, "ingreso_tercero", "id", guardadas, vigentes, ini, fin);
 
 export async function syncViajesRecaudados(db: Admin, ini: string, fin: string): Promise<SyncResult> {
   const raw = await callProc("pa_ext_get_ViajesRecaudadosByFecha", [ini, fin]);
@@ -888,12 +976,22 @@ export async function syncViajesRecaudados(db: Admin, ini: string, fin: string):
     });
   }
   const records = [...byNumero.values()];
+  // pa_ext_get_ViajesRecaudadosByFecha filtra por fecha del VIAJE (verificado
+  // el 22-dic-2026: de 2.606 viajes de una semana ninguno trae FechaViaje fuera
+  // del rango, aunque haya recaudos de otro día o vacíos). Por eso el espejo
+  // compara por fecha_viaje.
+  const guardadas = await leerGuardadas<{ numero: number }>(
+    db, "viajes_recaudados", "numero", "fecha_viaje", "numero", (r) => String(r.numero), ini, fin
+  );
   await upsertBatched(db, "viajes_recaudados", records, "numero");
+  const espejo = await aplicarEspejo(
+    db, "viajes_recaudados", "numero", guardadas, new Set([...byNumero.keys()].map(String)), ini, fin
+  );
   await setState(db, "viajes_recaudados", {
-    rows_synced: records.length, status: "ok", error: null,
+    rows_synced: records.length, status: "ok", error: espejo.aviso ?? null,
     last_synced_date: maxFecha(records, "fecha_viaje", ini),
   });
-  return { dataset: "viajes_recaudados", rows: records.length };
+  return { dataset: "viajes_recaudados", rows: records.length, ...(espejo.aviso ? { aviso: espejo.aviso } : {}) };
 }
 
 // Umbral de exceso de velocidad reportado por GEMA (mínimo aceptado: 50).
