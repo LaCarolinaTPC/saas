@@ -85,3 +85,26 @@ export function decidirEspejo(guardadas: string[], vigentes: Set<string>): PlanE
 
   return { ok: true, borrar: sobran };
 }
+
+/**
+ * Llave de una fila de `ingreso_tercero`: las cinco columnas de su índice único
+ * (fecha, bus, cédula del conductor, ruta y grupo). Nulo y vacío son lo mismo,
+ * igual que al guardar.
+ *
+ * Como el conductor y el grupo son parte de la llave, cuando GEMA rehace un
+ * cierre cambiándole uno de los dos la fila nueva no pisa a la vieja: queda al
+ * lado. Pasó el 26-jul-2026 (150 cierres INDIVIDUAL rehechos como CU) y con el
+ * bus 542 el 19-oct-2026 (cambio de conductor). El espejo de la sincronización
+ * (`aplicarEspejo` en sync.ts) usa esta llave para borrar la versión que GEMA
+ * ya no reporta.
+ */
+export function llaveIngresoTercero(r: {
+  fecha: unknown;
+  codigo_vehiculo: unknown;
+  cedula_conductor: unknown;
+  ruta: unknown;
+  grupo_liquidacion: unknown;
+}): string {
+  const t = (v: unknown) => (v == null ? "" : String(v));
+  return [r.fecha, r.codigo_vehiculo, r.cedula_conductor, r.ruta, r.grupo_liquidacion].map(t).join("|");
+}

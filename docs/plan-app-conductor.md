@@ -3,6 +3,7 @@
 Plan vivo del proyecto. «Gestivo Ruta» es un nombre de trabajo.
 
 - **Documento para gerencia:** [app-conductor-propuesta-gerencia.pdf](app-conductor-propuesta-gerencia.pdf), generado desde [app-conductor-propuesta-gerencia.html](app-conductor-propuesta-gerencia.html).
+- **Diseño detallado (22-dic-2026):** [gestivo-ruta-diseno.md](gestivo-ruta-diseno.md): tablas, API, pantallas, estructura del código y tareas por etapa.
 - **Estado (15-dic-2026):** propuesta sin presentar, 12 páginas. No hay código de la app.
 - **Cambio de idea del 15-dic:** antes era una tableta fija en 3 buses, con datos móviles, novedades en línea y despacho. Ese plan se quitó; está en git (commit 6031513).
 
