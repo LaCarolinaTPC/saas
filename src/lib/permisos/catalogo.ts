@@ -150,6 +150,15 @@ export const MODULOS: ModuloDef[] = [
     rutas: ["/reconocimiento"],
     acciones: [VER, { clave: "editar", etiqueta: "Registrar rutas, citar al reconocimiento y darlo por terminado", nivel: "editar" }],
   },
+  // Gestivo Ruta (28-dic-2026): la guía con que se aprende cada ruta (puntos de marcación, fotos y,
+  // más adelante, avisos, vista previa y publicación para la tableta). Está en el menú Operativo, con permiso propio.
+  {
+    clave: "guia_rutas",
+    etiqueta: "Guía de rutas (Gestivo Ruta)",
+    inicio: "/guia-rutas",
+    rutas: ["/guia-rutas"],
+    acciones: [VER, { clave: "editar", etiqueta: "Proponer, mover y confirmar puntos de marcación, subir fotos y editar la guía", nivel: "editar" }],
+  },
   { clave: "empleados", etiqueta: "Empleados", inicio: "/empleados", rutas: ["/empleados"], acciones: [VER, { clave: "editar", etiqueta: "Editar, novedades, descargos y observaciones", nivel: "editar" }, ELIMINAR, EXPORTAR] },
   { clave: "conductores", etiqueta: "Conductores", inicio: "/conductores", rutas: ["/conductores"] },
   {
