@@ -8,7 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ESTADOS_EN_CURSO } from "@/lib/contratacion/constants";
 import { causaLabel } from "@/lib/conductores/retiro";
 import {
-  decidirEsquema, evaluarPadrino, evaluarReferido, politicaVigente, sumarDias, sumarMeses,
+  decidirEsquema, evaluarPadrino, evaluarReferido, faltaPadrino, politicaVigente, sumarDias, sumarMeses,
   type DecisionEsquema, type EsquemasPolitica, type HechosPadrino, type HechosReferido, type Validacion,
 } from "./reglas";
 import { PARAMETROS_V2, parametrosDeFila, type ParametrosPolitica } from "./politica";
@@ -486,6 +486,8 @@ export interface ApadrinadoPendiente {
  * (29-dic-2026): al contratar antes de asignar el padrino, o al marcarlo
  * después, desaparecían y nadie lo registraba. Vale para cualquier versión de la
  * política: asignar el padrino es registrar el referido con la versión vigente.
+ * Un contratado cuyo registro de ese mismo proceso se anuló ya se revisó y no
+ * vuelve (faltaPadrino en reglas.ts).
  * Sin la migración 20261121181420 (no existe la columna), lista vacía.
  */
 export async function getApadrinadosPendientes(admin: Admin = createAdminClient()): Promise<ApadrinadoPendiente[]> {
@@ -498,13 +500,13 @@ export async function getApadrinadosPendientes(admin: Admin = createAdminClient(
     .limit(1000);
   if (error || !data?.length) return [];
   const cedulas = [...new Set(data.map((p) => String(p.cedula ?? "").trim()).filter(Boolean))];
-  const conRegistro = new Set<string>();
+  const registros: { cedula_referido: string; proceso_id: string | null; anulado_at: string | null }[] = [];
   for (let i = 0; i < cedulas.length; i += 150) {
-    const { data: refs } = await admin.from("padrino_referidos").select("cedula_referido").in("cedula_referido", cedulas.slice(i, i + 150)).is("anulado_at", null);
-    for (const r of refs ?? []) conRegistro.add(String(r.cedula_referido).trim());
+    const { data: refs } = await admin.from("padrino_referidos").select("cedula_referido, proceso_id, anulado_at").in("cedula_referido", cedulas.slice(i, i + 150));
+    registros.push(...((refs ?? []) as typeof registros));
   }
   return data
-    .filter((p) => !conRegistro.has(String(p.cedula ?? "").trim()))
+    .filter((p) => faltaPadrino({ id: p.id as string, cedula: String(p.cedula ?? "").trim(), estado: p.estado as string }, registros))
     .map((p) => ({
       procesoId: p.id as string,
       cedula: String(p.cedula ?? "").trim(),

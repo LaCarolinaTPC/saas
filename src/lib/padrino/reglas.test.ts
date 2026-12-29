@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  bloqueoPorRecomendado, evaluarPadrino, evaluarReferido, hitosProyectados, padrinoPuedeRegistrar, politicaVigente,
+  bloqueoPorRecomendado, evaluarPadrino, evaluarReferido, faltaPadrino, hitosProyectados, padrinoPuedeRegistrar, politicaVigente,
   resumenValidacion, sumarMeses, totalEsquema, validarDecision,
   type EsquemasPolitica, type HechosPadrino, type HechosReferido, type Validacion,
 } from "./reglas";
@@ -152,4 +152,15 @@ test("decisión de elegibilidad: no cumple exige excepción; revisar exige obser
   assert.match(validarDecision("elegible", conFalla, false, "x") ?? "", /excepción/);
   assert.equal(validarDecision("elegible", conFalla, true, "Autorizado por Gerencia"), null);
   assert.match(validarDecision("no_elegible", limpia, false, " ") ?? "", /por qué/);
+});
+
+test("apadrinados sin padrino: un contratado con el registro anulado no vuelve a salir", () => {
+  const p = { id: "p2", cedula: "1", estado: "contratado" };
+  const anulado = { cedula_referido: "1", proceso_id: "p2", anulado_at: "2026-12-11" };
+  assert.equal(faltaPadrino(p, []), true);
+  assert.equal(faltaPadrino(p, [{ ...anulado, anulado_at: null, proceso_id: "otro" }]), false);
+  assert.equal(faltaPadrino(p, [anulado]), false);
+  assert.equal(faltaPadrino(p, [{ ...anulado, proceso_id: "p1" }]), true); // anulado en un ingreso anterior
+  assert.equal(faltaPadrino({ ...p, estado: "citado" }, [anulado]), true);
+  assert.equal(faltaPadrino(p, [{ ...anulado, cedula_referido: "2" }]), true);
 });

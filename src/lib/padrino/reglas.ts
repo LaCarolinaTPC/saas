@@ -715,3 +715,19 @@ export function politicaVigente<T extends { vigente_desde: string | null; vigent
       .sort((a, b) => b.vigente_desde.localeCompare(a.vigente_desde))[0] ?? null
   );
 }
+
+/**
+ * ¿Sigue en «Apadrinados sin padrino»? No, si tiene un registro vigente. Tampoco
+ * si ya se contrató y el registro de ese mismo proceso se anuló: Gestión Humana
+ * ya lo revisó (soporte, 29-dic-2026: volvía a salir uno anulado porque la
+ * bonificación se pagó en su ingreso anterior). Antes de contratar, anular sí lo
+ * devuelve a la lista, para asignarle otro padrino.
+ */
+export function faltaPadrino(
+  p: { id: string; cedula: string; estado: string },
+  registros: { cedula_referido: string; proceso_id: string | null; anulado_at: string | null }[]
+): boolean {
+  return !registros.some(
+    (r) => String(r.cedula_referido).trim() === p.cedula && (!r.anulado_at || (p.estado === "contratado" && r.proceso_id === p.id))
+  );
+}
