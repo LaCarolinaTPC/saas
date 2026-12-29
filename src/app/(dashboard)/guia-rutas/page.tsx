@@ -75,6 +75,9 @@ export default async function GuiaRutasPage() {
                   <span className={`mt-3 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${a.cls}`}>
                     {a.listo && <Check className="h-3 w-3" />} {a.texto}
                   </span>
+                  {r.publicada != null && (
+                    <span className="ml-1.5 mt-3 inline-flex rounded-full bg-[#EEF2FF] px-2 py-0.5 text-xs font-medium text-[#4338CA]">Publicada v{r.publicada}</span>
+                  )}
                 </>
               );
               return (

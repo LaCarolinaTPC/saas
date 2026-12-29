@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { getCurrentPermissions, tienePermiso } from "@/lib/permissions";
 import { getDatosGuia, type DatosGuia } from "@/lib/ruta/guia-servidor";
 import { getAvisosRuta, type AvisoGuia } from "@/lib/ruta/avisos-servidor";
+import { getPublicaciones, type Publicacion } from "@/lib/ruta/publicar-servidor";
 import { GuiaClient } from "./guia-client";
 
 export const dynamic = "force-dynamic";
@@ -25,17 +26,24 @@ export default async function GuiaRutaPage({ searchParams }: { searchParams: Pro
   let error: string | null = null;
   let avisos: AvisoGuia[] = [];
   let errorAvisos: string | null = null;
+  let publicaciones: Publicacion[] = [];
+  let errorPublicar: string | null = null;
   try {
     // Los avisos tienen su propia migración: si falta, el resto de la guía sigue sirviendo.
-    const [d, a] = await Promise.all([
+    const [d, a, p] = await Promise.all([
       getDatosGuia(ruta),
       getAvisosRuta(ruta).catch((e) => {
         errorAvisos = e instanceof Error ? e.message : String(e);
         return [] as AvisoGuia[];
       }),
+      getPublicaciones(ruta).catch((e) => {
+        errorPublicar = e instanceof Error ? e.message : String(e);
+        return [] as Publicacion[];
+      }),
     ]);
     datos = d;
     avisos = a;
+    publicaciones = p;
   } catch (e) {
     // Sin la migración las tablas no existen: la pantalla lo dice en vez de caerse.
     error = e instanceof Error ? e.message : String(e);
@@ -54,7 +62,7 @@ export default async function GuiaRutaPage({ searchParams }: { searchParams: Pro
             </p>
           </div>
         ) : (
-          <GuiaClient datos={datos} avisos={avisos} errorAvisos={errorAvisos} puedeEditar={perms.isAdmin || tienePermiso(perms, "guia_rutas.editar")} />
+          <GuiaClient datos={datos} avisos={avisos} errorAvisos={errorAvisos} publicaciones={publicaciones} errorPublicar={errorPublicar} puedeEditar={perms.isAdmin || tienePermiso(perms, "guia_rutas.editar")} />
         )}
       </div>
     </div>

@@ -16,6 +16,8 @@ import { Fotos } from "./fotos";
 import { PasosPanel } from "./pasos-panel";
 import { useGuiaRapida } from "./use-guia-rapida";
 import { GirosPanel, LimitesPanel } from "./calles-panel";
+import type { Publicacion } from "@/lib/ruta/publicar-servidor";
+import { VistaPrevia } from "./vista-previa";
 
 const MapaGuia = dynamic(() => import("./mapa-guia"), {
   ssr: false,
@@ -74,15 +76,19 @@ function MinutosPorHora({ planilla }: { planilla: PuntoPlanilla | undefined }) {
   );
 }
 
-export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, puedeEditar }: {
+export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, publicaciones, errorPublicar, puedeEditar }: {
   datos: DatosGuia;
   avisos: AvisoGuia[];
   /** No se pudieron leer los avisos (falta su migración). */
   errorAvisos: string | null;
+  /** De la más nueva a la más vieja. */
+  publicaciones: Publicacion[];
+  /** No se pudieron leer las publicaciones (falta su migración). */
+  errorPublicar: string | null;
   puedeEditar: boolean;
 }) {
   const router = useRouter();
-  const [pestana, setPestana] = useState<"puntos" | "pasos" | "giros" | "limites" | "avisos">("puntos");
+  const [pestana, setPestana] = useState<"puntos" | "pasos" | "giros" | "limites" | "avisos" | "vista">("puntos");
   const [pendiente, iniciar] = useTransition();
   const [ocupado, setOcupado] = useState(false);
   const [seleccionado, setSeleccionado] = useState<string | null>(null);
@@ -197,7 +203,7 @@ export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, puedeEd
           {puntos.length > 0 && sinFoto > 0 && <> · <b className="text-amber-700">{sinFoto} sin foto</b></>}
           {" · "}<b className="text-gray-900">{avisos.length}</b> aviso{avisos.length === 1 ? "" : "s"}
         </p>
-        {puedeEditar && pestana !== "puntos" && pestana !== "pasos" && !errorAvisos && (
+        {puedeEditar && pestana !== "puntos" && pestana !== "pasos" && pestana !== "vista" && !errorAvisos && (
           <button
             type="button"
             className={btnPrimario}
@@ -241,15 +247,15 @@ export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, puedeEd
         </div>
       )}
 
-      <div className="flex gap-1 border-b border-[#E2E8F0]" role="tablist">
-        {([["puntos", "Puntos de marcación"], ["pasos", `Por dónde pasan${porCorregir.length ? ` (${porCorregir.length})` : ""}`], ["giros", `Giros (${giros.length})`], ["limites", "Límites"], ["avisos", `Avisos (${avisos.length})`]] as const).map(([k, texto]) => (
+      <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[#E2E8F0]" role="tablist">
+        {([["puntos", "Puntos de marcación"], ["pasos", `Por dónde pasan${porCorregir.length ? ` (${porCorregir.length})` : ""}`], ["giros", `Giros (${giros.length})`], ["limites", "Límites"], ["avisos", `Avisos (${avisos.length})`], ["vista", "Vista previa y publicar"]] as const).map(([k, texto]) => (
           <button
             key={k}
             type="button"
             role="tab"
             aria-selected={pestana === k}
             onClick={() => setPestana(k)}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${pestana === k ? "border-[#4F46E5] text-[#4F46E5]" : "border-transparent text-gray-600 hover:text-gray-900"}`}
+            className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium ${pestana === k ? "border-[#4F46E5] text-[#4F46E5]" : "border-transparent text-gray-600 hover:text-gray-900"}`}
           >
             {texto}
           </button>
@@ -270,6 +276,10 @@ export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, puedeEd
 
       {pestana === "avisos" && (
         <AvisosPanel ruta={ruta} linea={trazado.linea} puntos={puntosMapa} avisos={avisos} sol={sol} error={errorAvisos} puedeEditar={puedeEditar} cambiar={cambiar} alCambiar={refrescar} />
+      )}
+
+      {pestana === "vista" && (
+        <VistaPrevia datos={datos} giros={giros} limites={limites} avisos={avisos} sol={sol} publicaciones={publicaciones} errorPublicar={errorPublicar} puedeEditar={puedeEditar} guardando={guardando || trabajando} />
       )}
 
       {pestana === "puntos" && (

@@ -13,6 +13,7 @@ import { agregarGiro, calcularConOsm, cambiarGiro, cambiarLimite, quitarGiro, ty
 import { compararConBuses, leerCapaPasos, revisarDiferencia, type ResultadoPasos } from "@/lib/ruta/pasos-servidor";
 import type { CeldaPaso } from "@/lib/ruta/pasos-reglas";
 import { MANIOBRAS, type Maniobra } from "@/lib/ruta/giros-reglas";
+import { publicarRuta, type ResultadoPublicar } from "@/lib/ruta/publicar-servidor";
 import { LIMITES_KPH, type CambiosGiro } from "@/lib/ruta/propuesta-reglas";
 
 type Resultado<T = undefined> = { success: true; data?: T } | { success: false; error: string };
@@ -215,5 +216,13 @@ export async function marcarDiferencia(ruta: string, desdeM: number, hastaM: num
     const perms = await exigirGuia();
     await revisarDiferencia(rutaValida(ruta), metros(desdeM), metros(hastaM), Boolean(revisada), perms.userEmail);
     return undefined;
+  });
+}
+
+/** `huella`: de lo que se recorrió en la vista previa; si ya cambió, no se publica. */
+export async function publicarGuia(ruta: string, huella: string): Promise<Resultado<ResultadoPublicar>> {
+  return correr(async () => {
+    const perms = await exigirGuia();
+    return publicarRuta(rutaValida(ruta), String(huella ?? ""), perms.userEmail);
   });
 }
