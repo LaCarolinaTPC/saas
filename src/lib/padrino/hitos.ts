@@ -119,10 +119,18 @@ export interface OpcionesHito {
 export function evaluarHito(fechaCausacion: string, fechaIngreso: string, hoy: string, h: HechosPermanencia, o: OpcionesHito = {}): ResultadoHito {
   const beneficiario = o.beneficiario ?? "padrino";
   const listaBlanca = (o.modoEmpleados ?? "lista_blanca") === "lista_blanca";
-  if (fechaCausacion > hoy) return { estado: "pendiente", motivo: null };
+  const r = h.referido;
+  if (fechaCausacion > hoy) {
+    // Un referido que ya se retiró no puede causar un hito futuro: se cierra
+    // de una vez, sin esperar la fecha (soporte, 2026-12-29). El retiro del
+    // padrino sí espera: puede seguir vigente por otro vínculo a esa fecha.
+    if (r && r.estado !== "ACTIVO" && r.fechaRetiro && r.fechaRetiro >= fechaIngreso && r.fechaRetiro <= hoy) {
+      return { estado: "no_causado", motivo: `El referido se retiró el ${fmt(r.fechaRetiro)}, antes de la fecha de causación.`, cancelaSiguientes: true };
+    }
+    return { estado: "pendiente", motivo: null };
+  }
 
   // (a) Permanencia efectiva del referido a la fecha de causación.
-  const r = h.referido;
   if (!r) return { estado: "pendiente", motivo: "GEMA todavía no tiene al referido como conductor." };
   if (r.estado !== "ACTIVO") {
     if (!r.fechaRetiro || r.fechaRetiro < fechaIngreso) {
@@ -338,7 +346,8 @@ export type ResultadoProyeccion = "se_paga" | "no_causado" | "cancelado" | "pend
 /**
  * Proyecta hitos con `evaluarHito`, la misma función de la evaluación diaria:
  * en orden de causación, un retiro del referido cancela los siguientes. Los
- * que todavía no llegan a su fecha (respecto de `hoy`) quedan «pendiente».
+ * que todavía no llegan a su fecha (respecto de `hoy`) quedan «pendiente»,
+ * salvo que el referido ya se haya retirado.
  */
 export function proyectarHitos<T extends { numero: number; beneficiario: "padrino" | "referido"; fechaCausacion: string }>(
   hitos: T[],

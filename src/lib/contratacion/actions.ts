@@ -7,7 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { soloLoCambiado } from "./solo-lo-cambiado";
 import { firmarMedios } from "@/lib/comunicaciones/medios";
 import { getCurrentPermissions, mensajeSinPermiso, canAccess, puedeEditarEn, tienePermiso } from "@/lib/permissions";
-import { CAUSA_ANTECEDENTES, ESTADOS_REVISION_REINGRESO, FILTRO_ANTECEDENTES, FILTRO_APADRINADOS, FILTRO_REINGRESOS, campoFecha, type ProcesoContratacion } from "@/lib/contratacion/constants";
+import { CAUSA_ANTECEDENTES, ESTADOS_REVISION_REINGRESO, FALTA_RECOMENDADO, FILTRO_ANTECEDENTES, FILTRO_APADRINADOS, FILTRO_REINGRESOS, campoFecha, type ProcesoContratacion } from "@/lib/contratacion/constants";
 import { idsApadrinadosSinPadrino } from "@/lib/padrino/datos";
 import { vinculoConEmpresa } from "@/lib/seleccion/vinculo-servidor";
 import type { VinculoEmpresa } from "@/lib/seleccion/vinculo";
@@ -88,14 +88,16 @@ export interface ProcesoInput {
 const PERMISO_RECOMENDADO = "candidatos.padrino_aprobacion.editar";
 /**
  * Sin chat (creado a mano, 1-dic-2026), nadie más lo responde: también puede
- * marcarlo quien registra en el Plan Padrino, al crear el proceso o en uno manual.
+ * corregirlo quien registra en el Plan Padrino, en un proceso manual.
  */
 const PERMISO_RECOMENDADO_MANUAL = "candidatos.padrino_registro.editar";
 
 /** ¿Puede marcar «viene recomendado» en este proceso? (`antes` null: lo está creando). */
 function puedeMarcarRecomendado(perms: Awaited<ReturnType<typeof getCurrentPermissions>>, antes: Record<string, unknown> | null): boolean {
+  // Al crearlo es obligatorio (29-dic-2026): lo responde quien crea, aunque no tenga permisos del Plan Padrino.
+  if (antes == null) return true;
   if (tienePermiso(perms, PERMISO_RECOMENDADO)) return true;
-  const manual = antes == null || antes.origen === "manual" || antes.origen == null;
+  const manual = antes.origen === "manual" || antes.origen == null;
   return manual && tienePermiso(perms, PERMISO_RECOMENDADO_MANUAL);
 }
 
@@ -283,6 +285,7 @@ async function crearProceso(input: ProcesoInput): Promise<{ id: string; aviso?: 
   }
   const sinCelular = errorCelular(input.celular);
   if (sinCelular) throw new Error(sinCelular);
+  if (typeof input.recomendado !== "boolean") throw new Error(FALTA_RECOMENDADO);
   const row = sanitize(input);
   const malFecha = errorFechas({ ...row });
   if (malFecha) throw new Error(malFecha);

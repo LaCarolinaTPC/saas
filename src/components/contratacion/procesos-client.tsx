@@ -806,8 +806,8 @@ export function ProcesoFormDialog({
   // 1-dic-2026: las funciones del catálogo van con su acción (`.editar`); sin ella nadie lo podía corregir.
   // Sin chat (al crearlo a mano o en un proceso manual) también lo marca quien registra en el Plan Padrino.
   const sinChat = !proceso || proceso.origen === "manual" || !proceso.origen;
-  const puedeCorregirRecomendado = permisos("candidatos.padrino_aprobacion.editar") || (sinChat && permisos("candidatos.padrino_registro.editar"));
-  // Al crear no hay nada que corregir: no se pide el motivo.
+  const puedeCorregirRecomendado = !proceso || permisos("candidatos.padrino_aprobacion.editar") || (sinChat && permisos("candidatos.padrino_registro.editar"));
+  // Al crear es obligatorio y lo responde quien crea (29-dic-2026); no hay nada que corregir: no se pide el motivo.
   const cambiaRecomendado = !!proceso && puedeCorregirRecomendado && (form.recomendado ?? null) !== (proceso.recomendado ?? null);
   // 1-dic-2026 (GH): ya contratado, cambiar la fecha de contratación pide la causa (queda en el historial).
   const cambiaFechaContrato = proceso?.estado === "contratado" && (form.fecha_contrato || "") !== (proceso?.fecha_contrato || "");
@@ -1257,15 +1257,16 @@ export function ProcesoFormDialog({
 
           <Grupo icono={HeartHandshake} titulo="Plan Padrino">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="¿Viene recomendado? (Plan Padrino)">
+              <Field label={proceso ? "¿Viene recomendado? (Plan Padrino)" : "¿Viene recomendado? (Plan Padrino) *"}>
                 <select
+                  required={!proceso}
                   value={form.recomendado == null ? "" : form.recomendado ? "si" : "no"}
                   onChange={(e) => set("recomendado", e.target.value === "" ? null : e.target.value === "si")}
                   disabled={!puedeCorregirRecomendado}
                   title={puedeCorregirRecomendado ? undefined : "Lo responde el candidato en el chat. Lo corrige quien tiene «Plan Padrino · aprobación» (en un candidato creado a mano, también «Plan Padrino · registro»)."}
                   className={inputCls}
                 >
-                  <option value="">Sin respuesta</option>
+                  <option value="">{proceso ? "Sin respuesta" : "Elija sí o no"}</option>
                   <option value="si">Sí, viene recomendado</option>
                   <option value="no">No</option>
                 </select>

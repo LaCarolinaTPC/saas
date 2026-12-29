@@ -7,7 +7,7 @@ import {
 } from "./reglas";
 
 test("apadrinados: quien dijo «no» en el chat no puede tener padrino; sin respuesta sí (transición)", () => {
-  assert.match(bloqueoPorRecomendado(false) ?? "", /dijo que no venía recomendado.*Plan Padrino · aprobación/);
+  assert.match(bloqueoPorRecomendado(false) ?? "", /marcado que no viene recomendado.*Plan Padrino · aprobación/);
   assert.equal(bloqueoPorRecomendado(true), null);
   assert.equal(bloqueoPorRecomendado(null), null);
 });

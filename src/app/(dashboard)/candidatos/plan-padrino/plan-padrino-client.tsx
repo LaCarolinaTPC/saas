@@ -211,7 +211,7 @@ export function PlanPadrinoClient({
               <div className="border-b border-[#FCE7F3] bg-[#FDF2F8] px-4 py-3">
                 <h2 className="text-sm font-semibold text-[#9D174D]">Apadrinados sin padrino ({pendientes.length})</h2>
                 <p className="mt-0.5 text-xs text-[#9D174D]/80">
-                  Dijeron venir recomendados por alguien de la empresa. Asígneles el padrino: como fecha de registro cuenta el día en que lo dijeron.
+                  Vienen recomendados por alguien de la empresa. Asígneles el padrino: como fecha de registro cuenta el día en que lo dijeron o en que se marcó en Candidatos.
                 </p>
               </div>
               <ul className="max-h-72 divide-y divide-[#F1F5F9] overflow-y-auto min-[1800px]:max-h-[calc(100vh-14rem)]">
@@ -226,6 +226,9 @@ export function PlanPadrinoClient({
                         {p.recomendadoPor ? <>Lo recomendó <span className="font-medium">{p.recomendadoPor}</span></> : "No dijo quién lo recomendó"}
                         {p.recomendadoEl ? ` · ${formatDateBogota(p.recomendadoEl)}` : ""}
                       </p>
+                      {p.contratadoEl && p.recomendadoEl && p.recomendadoEl > p.contratadoEl && (
+                        <p className="text-xs text-amber-700">Se marcó después de contratarlo ({formatDateBogota(p.contratadoEl)}): puede quedar como registro tardío.</p>
+                      )}
                     </div>
                     {puedeRegistrar && (
                       <button
@@ -451,11 +454,11 @@ function RegistroDialog({
             )}
             {apadrinado ? (
               <p className="mt-1 text-[11px] text-[#9D174D]">
-                Dijo por WhatsApp que venía recomendado{apadrinado.recomendadoPor ? ` por ${apadrinado.recomendadoPor}` : ""}
+                Quedó marcado como recomendado{apadrinado.recomendadoPor ? ` por ${apadrinado.recomendadoPor}` : ""}
                 {apadrinado.recomendadoEl ? ` el ${formatDateBogota(apadrinado.recomendadoEl)}` : ""}: ese día cuenta como fecha de registro (R13).
               </p>
             ) : (
-              <p className="mt-1 text-[11px] text-amber-700">Si el proceso empezó antes de hoy, la política v3 lo marca como registro tardío (R13).</p>
+              <p className="mt-1 text-[11px] text-amber-700">Si ya lo contrataron, puede quedar como registro tardío (R13): la fecha de registro es la de hoy.</p>
             )}
           </div>
           )}

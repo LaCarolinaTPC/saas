@@ -26,6 +26,20 @@ test("referido retirado antes de la causación: no causado y cancela los siguien
   assert.match(r.motivo ?? "", /10\/11\/2026/);
 });
 
+test("referido ya retirado: el hito futuro se cierra sin esperar su fecha", () => {
+  const con = (fechaRetiro: string | null, estado = "RETIRADO") => evaluarHito(HITO, INGRESO, "2026-11-01", { ...ok, referido: { estado, fechaRetiro } });
+  const r = con("2026-10-28");
+  assert.equal(r.estado, "no_causado");
+  assert.equal(r.estado === "no_causado" && r.cancelaSiguientes, true);
+  // Sin fecha, con un retiro de otra vinculación o con uno que aún no llega, se espera.
+  assert.equal(con(null).estado, "pendiente");
+  assert.equal(con("2025-03-01").estado, "pendiente");
+  assert.equal(con("2026-11-10").estado, "pendiente");
+  assert.equal(con("2060-01-01", "ACTIVO").estado, "pendiente");
+  // El retiro del padrino no cierra el hito antes de su fecha.
+  assert.equal(evaluarHito(HITO, INGRESO, "2026-11-01", { ...ok, padrinoConductor: { estado: "RETIRADO", fechaRetiro: "2026-10-28" } }).estado, "pendiente");
+});
+
 test("retiro el mismo día de la causación tampoco causa; uno posterior sí", () => {
   assert.equal(evaluarHito(HITO, INGRESO, "2026-11-20", { ...ok, referido: { estado: "RETIRADO", fechaRetiro: HITO } }).estado, "no_causado");
   assert.equal(evaluarHito(HITO, INGRESO, "2026-11-20", { ...ok, referido: { estado: "RETIRADO", fechaRetiro: "2026-11-18" } }).estado, "por_aprobar");

@@ -110,9 +110,13 @@ Migraciones `20261121181420_seleccion_pregunta_recomendado_y_apadrinados.sql`,
   `registrarReferido` no deja registrarle padrino (`bloqueoPorRecomendado` en `reglas.ts`). Solo quien
   tiene el permiso **Plan Padrino · aprobación** puede corregirlo en el formulario del proceso
   (Candidatos), con un motivo obligatorio; la corrección queda en el historial con quién la hizo. Los
-  procesos sin respuesta (creados a mano o anteriores) no se bloquean.
+  procesos sin respuesta (creados a mano antes del 29-dic-2026 o anteriores) no se bloquean.
 - En `/candidatos/plan-padrino` aparece el bloque **«Apadrinados sin padrino»**: candidatos en curso
-  que vienen recomendados y no tienen registro vigente en el plan (`getApadrinadosPendientes`).
+  o ya contratados que vienen recomendados y no tienen registro vigente en el plan
+  (`getApadrinadosPendientes`). Los creados a mano entran igual: se marcan en el formulario del
+  proceso o en el paso 1 de «Inscribir a mano», y cuenta el día en que se marcaron.
+  Al crear a mano la respuesta es **obligatoria** (29-dic-2026) y la da quien crea, aunque no tenga
+  permisos del Plan Padrino; corregirla después sí los exige.
   «Asignar padrino» abre el registro de siempre con ese proceso ya elegido. En Candidatos están el
   filtro del mismo nombre y la etiqueta, que enlaza al registro.
 - Asignar el padrino es `registrarReferido`: se aplica la versión de la política vigente ese día y
@@ -342,10 +346,19 @@ El esquema depende del **certificado de experiencia validado** por la coordinado
 
 Un hito se causa en su fecha (ingreso + N meses) solo si en esa fecha:
 
-1. **(a)** El referido conserva **permanencia efectiva** (ACTIVO en GEMA, o retiro posterior a la causación). Retiro antes de la fecha → hito `no_causado` **y se cancelan los siguientes**.
+1. **(a)** El referido conserva **permanencia efectiva** (ACTIVO en GEMA, o retiro posterior a la causación). Retiro antes de la fecha → hito `no_causado` **y se cancelan los siguientes**. Se cierra en la primera evaluación después del retiro, sin esperar la fecha de causación.
 2. **(b)** El padrino mantiene **contrato vigente** a esa fecha, por **cualquiera de sus vínculos** (conductor o empleado autorizado): un conductor que pasó a empleado autorizado no pierde el hito. La autorización del empleado se evalúa **a la fecha de causación**: una revocación posterior no tumba un hito ya causado. Si no hay vínculo vigente → `no_causado`, pero no cancela los siguientes.
 
 Datos de GEMA sincronizados a diario (cron 3:00 a. m.).
+
+### Aviso por correo de los pagos por aprobar (29-dic-2026)
+
+Después de evaluar (cron `sync-gema`, «Evaluar ahora» y la aplicación retroactiva), los hitos `por_aprobar` que no se han avisado salen en **un solo correo** a los destinatarios de **Hitos y pagos › Avisos por correo** (`app_settings.padrino_aprobacion_correos`; lo configura quien administra la política). Cada pago lleva un botón que abre su aprobación (`…/hitos?hito=<id>`); si no hay sesión, pasa por el inicio de sesión y vuelve ahí.
+
+- El enlace **no aprueba por sí solo**: los filtros de correo abren los enlaces. Se aprueba con el botón «Aprobar», con sesión, permiso y segregación de funciones.
+- Cada hito se avisa una vez (evento `hito_aviso_aprobacion` en `padrino_eventos`). Si el correo no sale, no queda el evento y se reintenta en la siguiente evaluación. «Enviar ahora lo pendiente» reenvía todo lo que sigue por aprobar.
+- **En copia, para seguimiento** (`app_settings.padrino_aprobacion_copia`): van en copia del aviso anterior y reciben otro correo cuando el pago **se aprueba** (quién, cuándo y enlace a «Aprobados por pagar»). Un rechazo no se avisa. Queda el evento `hito_aviso_aprobado`; si no salió, el cron lo reintenta durante 3 días mientras no se haya pagado.
+- Reglas en `src/lib/padrino/aviso-aprobacion.ts`; envío en `aviso-aprobacion-servidor.ts`.
 
 ### Controles (RQ-07/08)
 

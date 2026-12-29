@@ -3,6 +3,7 @@
 import { randomBytes } from "crypto";
 import { ESTADOS_EN_CURSO } from "@/lib/contratacion/constants";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canAccessSub, getCurrentPermissions, puedeAdministrarPoliticaPadrino, tienePermiso } from "@/lib/permissions";
 import {
@@ -10,6 +11,10 @@ import {
 } from "./datos";
 import { esquemasLegadoDe, parsearParametros, siguienteVersion, totalesEsquema, validarPublicacion } from "./politica";
 import { actualizarEstadoReferido, bitacora, bitacoraHito, bitacoraHitosLote, evaluarHitos, sincronizarIncentivos } from "./servidor";
+import { avisarHitosAprobados, avisarHitosPorAprobar, type ResultadoAviso } from "./aviso-aprobacion-servidor";
+import { CLAVE_CORREOS_APROBACION, CLAVE_CORREOS_COPIA } from "./aviso-aprobacion";
+import { leerCorreos } from "@/lib/sincronizacion/aviso";
+import { setSettingValue } from "@/lib/settings";
 import { CERT_MAX, CERT_MIMES, firmaCoincide } from "./archivos";
 import ExcelJS from "exceljs";
 import { leerTablaHistorico, resumenLectura, tablaDeCsv } from "./historico";
@@ -415,12 +420,42 @@ export async function anularReferido(id: string, motivo: string, cancelarAprobad
 // ── Hitos (fase 2: RQ-05 y RQ-06) ───────────────────────────────────────────
 
 /** Corre a mano el cálculo diario (el cron lo hace después del sync de GEMA). */
-export async function evaluarHitosAhora(): Promise<Resultado<{ resumen: Awaited<ReturnType<typeof evaluarHitos>> }>> {
+export async function evaluarHitosAhora(): Promise<Resultado<{ resumen: Awaited<ReturnType<typeof evaluarHitos>>; aviso: ResultadoAviso }>> {
   try {
     const { perms } = await exigir("padrino_aprobacion", { editar: true });
     const resumen = await evaluarHitos(hoyBogota(), perms);
+    const aviso = await avisarHitosPorAprobar(perms);
     revalidatePath(`${RUTA}/hitos`);
-    return ok({ resumen });
+    return ok({ resumen, aviso });
+  } catch (e) {
+    return falla(e);
+  }
+}
+
+/** Quién aprueba (recibe los pagos por aprobar) y quién va en copia (y se entera cuando se aprueban). */
+export async function guardarCorreosAprobacion(texto: string, textoCopia: string): Promise<Resultado<{ para: string[]; copia: string[] }>> {
+  try {
+    const perms = await exigirAdmin();
+    const para = leerCorreos(String(texto ?? "").slice(0, 1000));
+    const copia = leerCorreos(String(textoCopia ?? "").slice(0, 1000));
+    const malos = [...para.malos, ...copia.malos];
+    if (malos.length) throw new Error(`No es un correo: ${malos.join(", ")}`);
+    await setSettingValue(CLAVE_CORREOS_APROBACION, para.correos.join(", "), perms.userId ?? undefined);
+    await setSettingValue(CLAVE_CORREOS_COPIA, copia.correos.join(", "), perms.userId ?? undefined);
+    revalidatePath(`${RUTA}/hitos`);
+    return ok({ para: para.correos, copia: copia.correos });
+  } catch (e) {
+    return falla(e);
+  }
+}
+
+/** Vuelve a enviar todo lo que sigue por aprobar, aunque ya se haya avisado. */
+export async function reenviarAvisoAprobacion(): Promise<Resultado<{ aviso: ResultadoAviso }>> {
+  try {
+    const perms = await exigirAdmin();
+    const aviso = await avisarHitosPorAprobar(perms, { reenviar: true });
+    if (aviso.error) throw new Error(aviso.error);
+    return ok({ aviso });
   } catch (e) {
     return falla(e);
   }
@@ -505,6 +540,8 @@ export async function decidirHito(input: { id: string; aprobar: boolean; observa
     if (!upd?.length) throw new Error("Otro usuario ya decidió este hito.");
     await bitacoraHito(h.referido_id as string, input.id, input.aprobar ? "hito_aprobado" : "hito_rechazado", { numero: h.numero, observacion: input.observacion.trim() || null, desempeno_satisfactorio: h.requiere_desempeno ? input.desempenoSatisfactorio : undefined }, perms);
     await actualizarEstadoReferido(h.referido_id as string, perms);
+    // Aviso a quien sigue el pago, sin demorar a quien aprueba; si falla, lo reintenta el cron.
+    if (input.aprobar) after(() => avisarHitosAprobados({ userId: perms.userId, userEmail: perms.userEmail }, input.id));
     revalidatePath(`${RUTA}/hitos`);
     revalidatePath(`${RUTA}/${h.referido_id}`);
     return ok();
@@ -789,6 +826,7 @@ export async function reaplicarRetroactivo(politicaId: string): Promise<Resultad
     const politica = (await getPoliticas(createAdminClient())).find((p) => p.id === politicaId);
     if (!politica?.vigente_desde) throw new Error("Esa versión no está publicada.");
     const r = await aplicarRetroactivo(politica, politica.vigente_desde, hoyBogota(), perms);
+    await avisarHitosPorAprobar(perms); // aplicar también causa hitos; no lanza
     return ok({ aplicados: r.aplicados, fallidos: r.fallidos });
   } catch (e) {
     return falla(e);
