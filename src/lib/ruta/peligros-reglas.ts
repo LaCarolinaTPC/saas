@@ -9,7 +9,7 @@ import type { IconoAviso, TipoAviso } from "./avisos-reglas";
 import type { TramoCalle } from "./calles-reglas";
 import { quiebres, tramosGlorieta } from "./giros-reglas";
 
-export const FUENTES_AUTO = ["osm_colegio", "osm_camara", "osm_reductor", "osm_glorieta", "osm_puente", "osm_angosta", "geo_giro_cerrado"] as const;
+export const FUENTES_AUTO = ["osm_colegio", "osm_camara", "osm_reductor", "osm_glorieta", "osm_puente", "osm_angosta", "geo_giro_cerrado", "vel_zona"] as const;
 export type FuenteAuto = (typeof FUENTES_AUTO)[number];
 
 /** Un colegio, una cámara o un reductor de OSM. */
@@ -31,6 +31,8 @@ export interface AvisoPropuesto {
   apagado: boolean;
   /** Cada pasada de la ruta donde suena. */
   avancesM: number[];
+  /** Solo en los tramos: dónde termina (van en una sola pasada). */
+  finM?: number;
 }
 
 const RADIO_M = { colegio: 70, camara: 15, reductor: 15 } as const;

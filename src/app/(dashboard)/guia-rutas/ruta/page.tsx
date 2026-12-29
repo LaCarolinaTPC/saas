@@ -49,8 +49,8 @@ export default async function GuiaRutaPage({ searchParams }: { searchParams: Pro
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
             No se pudo leer la guía de esta ruta: {error}
             <p className="mt-1 text-xs">
-              Si dice que falta una tabla o una función, falta aplicar la migración
-              20261228162150_gestivo_ruta_guia_puntos_de_marcacion_y_fotos.sql.
+              Si dice que falta una tabla, una columna o una función, falta aplicar una de las migraciones «gestivo_ruta» (la última es
+              20261229221717_gestivo_ruta_fotos_de_los_avisos_y_zonas_de_velocidad.sql).
             </p>
           </div>
         ) : (

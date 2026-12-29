@@ -8,19 +8,21 @@ import type { Coord } from "@/lib/operativo/rutas-kml-reglas";
 import type { EstadoAviso } from "@/lib/ruta/avisos-reglas";
 import type { AvisoGuia } from "@/lib/ruta/avisos-servidor";
 import { aplicarGiro, corregirLimite, type CambiosGiro, type GiroGuia, type LimiteGuia } from "@/lib/ruta/propuesta-reglas";
-import { cambiarEstadoDeAviso, eliminarGiro, guardarGiro, guardarLimite } from "./actions";
+import { cambiarEstadoDeAviso, eliminarGiro, guardarGiro, guardarLimite, guardarSol } from "./actions";
 
 /** Un cambio de un clic: se ve de inmediato y se guarda por detrás. */
 export type CambioRapido =
   | { que: "giro"; id: string; cambios: CambiosGiro }
   | { que: "quitar_giro"; id: string }
   | { que: "limite"; desdeM: number; hastaM: number; kph: number | null }
-  | { que: "aviso"; id: string; estado: EstadoAviso };
+  | { que: "aviso"; id: string; estado: EstadoAviso }
+  | { que: "sol"; encendido: boolean };
 
 export interface GuiaRapida {
   giros: GiroGuia[];
   limites: LimiteGuia[];
   avisos: AvisoGuia[];
+  sol: boolean;
   /** `updated_at` de la guía: dice qué copia es más nueva. */
   sello: string | null;
 }
@@ -50,6 +52,7 @@ export function useGuiaRapida(ruta: string, trazado: Coord[] | null, deServidor:
       if (c.que === "giro") return { ...g, giros: aplicarGiro(g.giros, c.id, c.cambios) };
       if (c.que === "quitar_giro") return { ...g, giros: g.giros.filter((x) => x.id !== c.id) };
       if (c.que === "limite") return { ...g, limites: (idx && corregirLimite(g.limites, c.desdeM, c.hastaM, c.kph, idx)) || g.limites };
+      if (c.que === "sol") return { ...g, sol: c.encendido };
       return { ...g, avisos: g.avisos.map((a) => (a.id === c.id ? { ...a, estado: c.estado } : a)) };
     },
     [idx]
@@ -94,6 +97,7 @@ export function useGuiaRapida(ruta: string, trazado: Coord[] | null, deServidor:
           c.que === "giro" ? await guardarGiro(ruta, c.id, c.cambios)
           : c.que === "quitar_giro" ? await eliminarGiro(ruta, c.id)
           : c.que === "limite" ? await guardarLimite(ruta, c.desdeM, c.hastaM, c.kph)
+          : c.que === "sol" ? await guardarSol(ruta, c.encendido)
           : await cambiarEstadoDeAviso(c.id, ruta, c.estado);
         if (r.success) {
           const sello = r.data ?? null;

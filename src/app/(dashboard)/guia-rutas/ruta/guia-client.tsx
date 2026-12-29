@@ -1,18 +1,18 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Camera, Check, Loader2, Map as MapaIcono, MapPin, RefreshCw, Trash2, TriangleAlert, Undo2 } from "lucide-react";
+import { Check, Loader2, Map as MapaIcono, MapPin, RefreshCw, TriangleAlert, Undo2 } from "lucide-react";
 import { confirmar } from "@/components/ui/confirmar";
 import { validarOrden, type PuntoPlanilla } from "@/lib/ruta/marcacion-reglas";
-import { reducirFoto } from "@/lib/ruta/fotos-navegador";
-import type { DatosGuia, FotoGuia, PuntoMarcacion, TiempoAviso } from "@/lib/ruta/guia-servidor";
-import { calcularGuiaConMapa, cambiarRadio, confirmarPunto, guardarAjustes, moverPunto, proponerPuntosDesdeGema, quitarFoto } from "./actions";
+import type { DatosGuia, PuntoMarcacion, TiempoAviso } from "@/lib/ruta/guia-servidor";
+import { calcularGuiaConMapa, cambiarRadio, confirmarPunto, guardarAjustes, moverPunto, proponerPuntosDesdeGema } from "./actions";
 import type { PuntoMapa } from "./mapa-guia";
 import type { AvisoGuia } from "@/lib/ruta/avisos-servidor";
 import { AvisosPanel } from "./avisos-panel";
+import { Fotos } from "./fotos";
 import { PasosPanel } from "./pasos-panel";
 import { useGuiaRapida } from "./use-guia-rapida";
 import { GirosPanel, LimitesPanel } from "./calles-panel";
@@ -46,104 +46,6 @@ const TIEMPO: Record<TiempoAviso, string> = {
   solo_tarde: "Avisa solo si va tarde",
   apagado: "No avisa",
 };
-
-/** Fotos de un punto o de la salida: ver, subir (se reducen aquí) y quitar. */
-function Fotos({ fotos, destino, puedeEditar, alCambiar }: {
-  fotos: FotoGuia[];
-  destino: { puntoId: string } | { salidaRuta: string };
-  puedeEditar: boolean;
-  alCambiar: () => void;
-}) {
-  const entrada = useRef<HTMLInputElement>(null);
-  const [ocupado, setOcupado] = useState(false);
-
-  const subir = async (archivo: File) => {
-    setOcupado(true);
-    try {
-      const f = await reducirFoto(archivo);
-      const form = new FormData();
-      form.set("archivo", f.blob, "foto");
-      form.set("ancho", String(f.ancho));
-      form.set("alto", String(f.alto));
-      if (f.tomadaAt) form.set("tomada_at", f.tomadaAt);
-      if ("puntoId" in destino) form.set("punto_id", destino.puntoId);
-      else form.set("salida_ruta", destino.salidaRuta);
-      const res = await fetch("/api/guia-rutas/fotos", { method: "POST", body: form });
-      const json = (await res.json().catch(() => null)) as { ok: boolean; error?: string } | null;
-      if (!res.ok || !json?.ok) throw new Error(json?.error ?? "No se pudo subir la foto.");
-      toast.success("Foto guardada");
-      alCambiar();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setOcupado(false);
-      if (entrada.current) entrada.current.value = "";
-    }
-  };
-
-  const quitar = async (id: string) => {
-    if (!(await confirmar("¿Quitar esta foto? Se borra de Gestivo."))) return;
-    setOcupado(true);
-    const r = await quitarFoto(id);
-    setOcupado(false);
-    if (!r.success) toast.error(r.error);
-    else alCambiar();
-  };
-
-  return (
-    <div className="flex flex-wrap items-start gap-2">
-      {fotos.map((f) => (
-        <figure key={f.id} className="w-36">
-          <div className="relative overflow-hidden rounded-lg border border-[#E2E8F0] bg-[#F1F5F9]">
-            {f.url ? (
-              // URL firmada de Storage, de una hora: no pasa por el optimizador de imágenes.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={f.url} alt="Foto del sitio" className="h-24 w-36 object-cover" />
-            ) : (
-              <div className="flex h-24 w-36 items-center justify-center text-xs text-gray-500">No se pudo cargar</div>
-            )}
-            {puedeEditar && (
-              <button
-                type="button"
-                onClick={() => quitar(f.id)}
-                disabled={ocupado}
-                className="absolute top-1 right-1 rounded-md bg-white/90 p-1 text-red-600 hover:bg-white disabled:opacity-50"
-                title="Quitar la foto"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-          <figcaption className="mt-0.5 text-[11px] text-gray-500">{fecha(f.tomada_at)}</figcaption>
-        </figure>
-      ))}
-      {puedeEditar && fotos.length < FOTOS_MAX && (
-        <>
-          <input
-            ref={entrada}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => {
-              const a = e.target.files?.[0];
-              if (a) void subir(a);
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => entrada.current?.click()}
-            disabled={ocupado}
-            className="flex h-24 w-36 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[#CBD5E1] bg-white text-xs text-gray-600 hover:bg-[#F8FAFC] disabled:opacity-50"
-          >
-            {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
-            {ocupado ? "Subiendo…" : "Subir foto"}
-          </button>
-        </>
-      )}
-      {!fotos.length && !puedeEditar && <p className="text-xs text-gray-500">Sin fotos.</p>}
-    </div>
-  );
-}
 
 function MinutosPorHora({ planilla }: { planilla: PuntoPlanilla | undefined }) {
   if (!planilla) return <p className="text-xs text-amber-700">Este punto ya no sale en la planilla de GEMA de los últimos 30 días.</p>;
@@ -190,10 +92,10 @@ export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, puedeEd
 
   const { ruta, trazado, guia, puntos, fotos, planilla } = datos;
   const deServidor = useMemo(
-    () => ({ giros: datos.guia?.giros ?? [], limites: datos.guia?.limites ?? [], avisos: avisosServidor, sello: datos.guia?.updated_at ?? null }),
+    () => ({ giros: datos.guia?.giros ?? [], limites: datos.guia?.limites ?? [], avisos: avisosServidor, sol: datos.guia?.sol_aviso ?? true, sello: datos.guia?.updated_at ?? null }),
     [datos, avisosServidor]
   );
-  const { giros, limites, avisos, guardando, cambiar } = useGuiaRapida(ruta, trazado?.linea ?? null, deServidor);
+  const { giros, limites, avisos, sol, guardando, cambiar } = useGuiaRapida(ruta, trazado?.linea ?? null, deServidor);
   const pasos = guia?.pasos_diferencias ?? null;
   /** Tramos del trazado por donde no pasan los buses, sin revisar. */
   const porCorregir = pasos && pasos.kml_id === trazado?.id ? pasos.diferencias.filter((d) => !d.revisada) : [];
@@ -301,7 +203,7 @@ export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, puedeEd
             className={btnPrimario}
             onClick={calcular}
             disabled={calculando || trabajando || guardando}
-            title="Saca los giros, los límites y los avisos de colegios, cámaras, glorietas y puentes de OpenStreetMap"
+            title="Saca los giros, los límites y los avisos de colegios, cámaras, glorietas y puentes de OpenStreetMap, y las zonas donde los buses suelen pasar de 60 km/h"
           >
             {calculando ? <Loader2 className="h-4 w-4 animate-spin" /> : <MapaIcono className="h-4 w-4" />}
             {calculando ? "Calculando… (unos 15 segundos)" : "Calcular con el mapa"}
@@ -367,7 +269,7 @@ export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, puedeEd
       )}
 
       {pestana === "avisos" && (
-        <AvisosPanel ruta={ruta} linea={trazado.linea} puntos={puntosMapa} avisos={avisos} error={errorAvisos} puedeEditar={puedeEditar} cambiar={cambiar} alCambiar={refrescar} />
+        <AvisosPanel ruta={ruta} linea={trazado.linea} puntos={puntosMapa} avisos={avisos} sol={sol} error={errorAvisos} puedeEditar={puedeEditar} cambiar={cambiar} alCambiar={refrescar} />
       )}
 
       {pestana === "puntos" && (
@@ -385,7 +287,7 @@ export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, puedeEd
               disabled={!puedeEditar}
               onChange={(e) => setSalidaTexto(e.target.value)}
             />
-            <Fotos fotos={fotosSalida} destino={{ salidaRuta: ruta }} puedeEditar={puedeEditar} alCambiar={refrescar} />
+            <Fotos fotos={fotosSalida} destino={{ salidaRuta: ruta }} maximo={FOTOS_MAX} puedeEditar={puedeEditar} alCambiar={refrescar} />
           </section>
 
           {/* ── Puntos ── */}
@@ -440,7 +342,7 @@ export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, puedeEd
                           <MinutosPorHora planilla={pl} />
                           <div>
                             <p className="mb-1 text-xs font-medium text-gray-700">Fotos del sitio (hasta {FOTOS_MAX})</p>
-                            <Fotos fotos={fotosDe(p.id)} destino={{ puntoId: p.id }} puedeEditar={puedeEditar} alCambiar={refrescar} />
+                            <Fotos fotos={fotosDe(p.id)} destino={{ puntoId: p.id }} maximo={FOTOS_MAX} puedeEditar={puedeEditar} alCambiar={refrescar} />
                           </div>
                           {puedeEditar && (
                             <div className="flex flex-wrap items-end gap-2">

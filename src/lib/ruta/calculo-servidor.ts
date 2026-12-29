@@ -17,6 +17,7 @@ import { asignarCalles, limitesDeTramos } from "./calles-reglas";
 import { proponerGiros, type Maniobra } from "./giros-reglas";
 import { bajarOsm, leerOsm } from "./osm-servidor";
 import { proponerAvisos, zonasEscolares, type AvisoPropuesto } from "./peligros-reglas";
+import { avisosDeVelocidad, zonasVelocidad, type ExcesoSitio } from "./velocidad-zonas-reglas";
 import { aplicarGiro, corregirLimite, unirGiros, unirLimites, type CambiosGiro, type GiroGuia, type LimiteGuia } from "./propuesta-reglas";
 
 export interface ResultadoCalculo {
@@ -90,8 +91,10 @@ async function guardarAvisosAuto(ruta: string, linea: LineaIndexada, kmlId: numb
       .insert(
         nuevos.map((a) => {
           const [lon, lat] = puntoEnAvance(linea, a.avancesM[0]);
+          const fin = a.finM == null ? null : puntoEnAvance(linea, a.finM);
           return {
             origen: "auto", fuente: a.fuente, fuente_ref: a.ref, critico: a.critico, tipo: a.tipo, icono: a.icono, texto: a.texto, lat, lon,
+            lat_fin: fin ? fin[1] : null, lon_fin: fin ? fin[0] : null,
             limite_kph: a.fuente === "osm_colegio" ? 30 : null, estado: a.apagado ? "apagado" : "publicado",
           };
         })
@@ -112,7 +115,7 @@ async function guardarAvisosAuto(ruta: string, linea: LineaIndexada, kmlId: numb
   const quitar = anclas.filter((x) => !quietos.has(x.aviso_id) && !enRevision.has(x.id));
   const poner = propuestos.flatMap((a) => {
     const aviso_id = idDe.get(llave(a))!;
-    return quietos.has(aviso_id) ? [] : a.avancesM.map((avance_m) => ({ aviso_id, ruta, avance_m, kml_id: kmlId }));
+    return quietos.has(aviso_id) ? [] : a.avancesM.map((avance_m) => ({ aviso_id, ruta, avance_m, avance_fin_m: a.finM ?? null, kml_id: kmlId }));
   });
   // Primero se ponen las nuevas: si algo falla, no queda la ruta sin avisos.
   if (poner.length) {
@@ -142,15 +145,38 @@ async function guardarAvisosAuto(ruta: string, linea: LineaIndexada, kmlId: numb
   return { nuevos: nuevos.length, total: propuestos.length };
 }
 
+/** Dónde corren de más los buses, en el rectángulo del trazado, y las zonas que la ruta ya tenía. */
+async function propuestasDeVelocidad(ruta: string, linea: LineaIndexada): Promise<AvisoPropuesto[]> {
+  const db = createAdminClient();
+  const [xs, ys] = [linea.coords.map((c) => c[0]), linea.coords.map((c) => c[1])];
+  const [excesos, previas] = await Promise.all([
+    db.rpc("ruta_excesos_velocidad", {
+      p_lon_min: Math.min(...xs) - 0.001, p_lat_min: Math.min(...ys) - 0.001, p_lon_max: Math.max(...xs) + 0.001, p_lat_max: Math.max(...ys) + 0.001,
+    }),
+    db.from("ruta_avisos_anclas").select("avance_m, ruta_avisos!inner(fuente, fuente_ref)").eq("ruta", ruta).eq("ruta_avisos.fuente", "vel_zona"),
+  ]);
+  if (excesos.error) throw new Error(`ruta_excesos_velocidad: ${excesos.error.message}`);
+  if (previas.error) throw new Error(`ruta_avisos_anclas: ${previas.error.message}`);
+  const previos = ((previas.data ?? []) as unknown as { avance_m: number | string; ruta_avisos: { fuente_ref: string } }[]).map((x) => ({
+    ref: x.ruta_avisos.fuente_ref,
+    avanceM: Number(x.avance_m),
+  }));
+  return avisosDeVelocidad(ruta, zonasVelocidad(linea, (excesos.data ?? []) as ExcesoSitio[]), previos);
+}
+
 export async function calcularConOsm(ruta: string, email: string | null): Promise<ResultadoCalculo> {
   const antes = await leerEstado(ruta);
   const { linea, kmlId } = antes;
-  const { calles, sitios } = leerOsm(await bajarOsm(linea.coords));
+  const [osm, velocidad] = await Promise.all([bajarOsm(linea.coords), propuestasDeVelocidad(ruta, linea)]);
+  const { calles, sitios } = leerOsm(osm);
   const tramos = asignarCalles(linea, calles);
   const g = unirGiros(antes.giros, proponerGiros(linea, tramos, calles), linea, kmlId, randomUUID);
   const l = unirLimites(antes.limites, limitesDeTramos(tramos, zonasEscolares(linea, sitios)), linea);
   // El giro cerrado sale del trazado de esta ruta: su llave lleva la ruta.
-  const propuestos = proponerAvisos(linea, tramos, sitios).map((a) => (a.fuente === "geo_giro_cerrado" ? { ...a, ref: `${ruta}|${a.ref}` } : a));
+  const propuestos = [
+    ...proponerAvisos(linea, tramos, sitios).map((a) => (a.fuente === "geo_giro_cerrado" ? { ...a, ref: `${ruta}|${a.ref}` } : a)),
+    ...velocidad,
+  ];
   await guardarListas(ruta, antes, { giros: g.giros, limites: l.limites }, email);
   const a = await guardarAvisosAuto(ruta, linea, kmlId, propuestos);
   return { giros: g.giros.length, limites: l.limites.length, avisos: a.total, avisosNuevos: a.nuevos, perdidos: g.perdidos + l.perdidos };

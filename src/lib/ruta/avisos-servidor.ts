@@ -11,6 +11,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { indexarLinea } from "@/lib/operativo/rutas-gps-reglas";
 import type { Coord } from "@/lib/operativo/rutas-kml-reglas";
 import { longitudDe, puntoEnAvance } from "./avance-reglas";
+import { COLS_FOTO, borrarArchivosDeFotos, firmarFotos, type FilaFoto, type FotoGuia } from "./guia-servidor";
 import {
   AUDIO_MAX_BYTES, AUDIO_MAX_SEG, AUDIO_TOLERANCIA_SEG, formatoDeAudio, validarAviso,
   type EntradaAviso, type EstadoAviso, type IconoAviso, type TipoAviso, type VozModo,
@@ -47,6 +48,8 @@ export interface AvisoGuia {
   lon: number;
   /** Dónde suena en esta ruta, en orden de avance. */
   anclas: AnclaGuia[];
+  /** Del sitio, para reconocerlo. */
+  fotos: FotoGuia[];
   updated_by: string | null;
   updated_at: string;
 }
@@ -76,9 +79,16 @@ export async function getAvisosRuta(ruta: string): Promise<AvisoGuia[]> {
   }
   if (!anclasDe.size) return [];
 
-  const { data: filas, error } = await db.from("ruta_avisos").select(COLS_AVISO).in("id", [...anclasDe.keys()]);
+  const { data: filas, error } = await db.from("ruta_avisos").select(`${COLS_AVISO}, ruta_fotos(${COLS_FOTO}, estado)` as "*").in("id", [...anclasDe.keys()]);
   if (error) throw new Error(`ruta_avisos: ${error.message}`);
   const audios = (filas ?? []).map((f) => f.voz_audio as string | null).filter((a): a is string => Boolean(a));
+  type ConFotos = { ruta_fotos: (FilaFoto & { estado: string })[] };
+  const fotos = await firmarFotos(
+    (filas ?? [])
+      .flatMap((f) => (f as unknown as ConFotos).ruta_fotos)
+      .filter((f) => f.estado === "activa")
+      .sort((a, b) => a.orden - b.orden)
+  );
   const urls = new Map<string, string>();
   if (audios.length) {
     const { data: firmadas, error: eFirma } = await db.storage.from(BUCKET_AUDIOS).createSignedUrls(audios, URL_FIRMADA_SEG);
@@ -87,10 +97,12 @@ export async function getAvisosRuta(ruta: string): Promise<AvisoGuia[]> {
   }
   return (filas ?? [])
     .map(({ voz_audio, voz_audio_seg, ...f }) => ({
-      ...(f as Omit<AvisoGuia, "audioUrl" | "anclas" | "voz_audio_seg">),
+      ...(f as Omit<AvisoGuia, "audioUrl" | "anclas" | "fotos" | "voz_audio_seg">),
       audioUrl: voz_audio ? urls.get(voz_audio as string) ?? null : null,
       voz_audio_seg: voz_audio_seg == null ? null : Number(voz_audio_seg),
       anclas: anclasDe.get(f.id as string) ?? [],
+      fotos: fotos.filter((x) => x.aviso_id === f.id),
+      ruta_fotos: undefined,
     }))
     .sort((a, b) => (a.anclas[0]?.avance_m ?? 0) - (b.anclas[0]?.avance_m ?? 0));
 }
@@ -243,13 +255,18 @@ export async function cambiarEstadoAviso(id: string, ruta: string, estado: Estad
   return tocarGuia(ruta, email);
 }
 
-/** Borra un aviso propio, con su grabación. */
+/** Borra un aviso propio, con su grabación y sus fotos. */
 export async function quitarAviso(id: string, ruta: string, email: string | null): Promise<void> {
   const previo = await avisoDeRuta(id, ruta);
   // Borrado volvería a salir al recalcular.
   if (previo.origen !== "manual") throw new Error("Este aviso sale del mapa: apáguelo en vez de eliminarlo.");
-  const { error } = await createAdminClient().from("ruta_avisos").delete().eq("id", id);
+  const db = createAdminClient();
+  // Las filas de las fotos se van con el aviso; los archivos hay que borrarlos.
+  const { data: fotos, error: eFotos } = await db.from("ruta_fotos").select("archivo").eq("aviso_id", id);
+  if (eFotos) throw new Error(`ruta_fotos: ${eFotos.message}`);
+  const { error } = await db.from("ruta_avisos").delete().eq("id", id);
   if (error) throw new Error(error.message);
+  await borrarArchivosDeFotos((fotos ?? []).map((f) => f.archivo as string));
   await borrarAudio(previo.voz_audio);
   await tocarGuia(ruta, email);
 }

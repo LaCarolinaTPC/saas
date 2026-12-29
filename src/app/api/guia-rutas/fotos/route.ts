@@ -9,11 +9,11 @@ export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Foto de un punto de marcación o de la salida de una ruta (Gestivo Ruta).
+ * Foto de un punto de marcación, de la salida de una ruta o de un aviso (Gestivo Ruta).
  * Va por ruta y no por server action, como el KML: es un archivo.
  *
  * multipart/form-data: archivo (ya reducido en el navegador, WebP o JPEG) y
- * uno de punto_id o salida_ruta; opcionales ancho, alto y tomada_at.
+ * uno de punto_id, salida_ruta o aviso_id; opcionales ancho, alto y tomada_at.
  */
 export async function POST(req: NextRequest) {
   const perms = await getCurrentPermissions();
@@ -29,8 +29,9 @@ export async function POST(req: NextRequest) {
   }
   const puntoId = String(form.get("punto_id") ?? "").trim();
   const salidaRuta = String(form.get("salida_ruta") ?? "").trim();
-  if ((puntoId ? 1 : 0) + (salidaRuta ? 1 : 0) !== 1 || (puntoId && !UUID.test(puntoId)) || salidaRuta.length > 120) {
-    return NextResponse.json({ ok: false, error: "Indique el punto o la salida a la que pertenece la foto." }, { status: 400 });
+  const avisoId = String(form.get("aviso_id") ?? "").trim();
+  if ([puntoId, salidaRuta, avisoId].filter(Boolean).length !== 1 || (puntoId && !UUID.test(puntoId)) || (avisoId && !UUID.test(avisoId)) || salidaRuta.length > 120) {
+    return NextResponse.json({ ok: false, error: "Indique el punto, la salida o el aviso de la foto." }, { status: 400 });
   }
   const archivo = form.get("archivo");
   if (!(archivo instanceof File) || archivo.size === 0) {
@@ -47,7 +48,7 @@ export async function POST(req: NextRequest) {
 
   try {
     await subirFotoGuia({
-      destino: puntoId ? { puntoId } : { salidaRuta },
+      destino: puntoId ? { puntoId } : avisoId ? { avisoId } : { salidaRuta },
       archivo: Buffer.from(await archivo.arrayBuffer()),
       ancho: entero("ancho"),
       alto: entero("alto"),

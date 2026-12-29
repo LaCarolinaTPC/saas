@@ -25,7 +25,8 @@ const URL_FIRMADA_SEG = 60 * 60;
 const DIAS_PLANILLA = 30;
 /** Días de geocercas vistas en GEMA. */
 const DIAS_GEOCERCAS = 14;
-export const FOTOS_POR_PUNTO = 2;
+/** Hasta cuántas fotos lleva cada cosa. */
+const FOTOS_MAX = { punto: 2, salida: 2, aviso: 3 } as const;
 export const FOTO_MAX_BYTES = 600 * 1024;
 export const TIEMPO_AVISOS = ["tarde_y_adelanto", "solo_tarde", "apagado"] as const;
 export type TiempoAviso = (typeof TIEMPO_AVISOS)[number];
@@ -36,6 +37,8 @@ export interface GuiaRuta {
   salida_texto: string | null;
   tiempo_aviso: TiempoAviso;
   tiempo_margen_min: number;
+  /** La tableta avisa cuando el sol da de frente. */
+  sol_aviso: boolean;
   estado: string;
   giros: GiroGuia[];
   limites: LimiteGuia[];
@@ -65,6 +68,7 @@ export interface FotoGuia {
   id: string;
   punto_id: string | null;
   salida_ruta: string | null;
+  aviso_id: string | null;
   orden: number;
   /** URL firmada de una hora; null si no se pudo firmar. */
   url: string | null;
@@ -92,12 +96,30 @@ export interface DatosGuia {
   planilla: PuntoPlanilla[];
 }
 
-const COLS_GUIA = "ruta, kml_id, salida_texto, tiempo_aviso, tiempo_margen_min, estado, giros, limites, pasos_diferencias, updated_by, updated_at";
+const COLS_GUIA = "ruta, kml_id, salida_texto, tiempo_aviso, tiempo_margen_min, sol_aviso, estado, giros, limites, pasos_diferencias, updated_by, updated_at";
 const COLS_PUNTO = "id, ruta, abreviatura, nombre, orden, lat, lon, radio_m, avance_m, origen, confirmado, confirmado_por, confirmado_at";
-const COLS_FOTO = "id, punto_id, salida_ruta, orden, archivo, ancho, alto, tomada_at, created_by, created_at";
+export const COLS_FOTO = "id, punto_id, salida_ruta, aviso_id, orden, archivo, ancho, alto, tomada_at, created_by, created_at";
 
 type FilaPunto = Omit<PuntoMarcacion, "avance_m"> & { avance_m: number | string };
 const aPunto = (p: FilaPunto): PuntoMarcacion => ({ ...p, avance_m: Number(p.avance_m) });
+
+export type FilaFoto = Omit<FotoGuia, "url"> & { archivo: string };
+
+/** Cambia el nombre del archivo por una URL firmada de una hora. */
+export async function firmarFotos(filas: FilaFoto[]): Promise<FotoGuia[]> {
+  if (!filas.length) return [];
+  const urls = new Map<string, string>();
+  const { data, error } = await createAdminClient().storage.from(BUCKET_FOTOS).createSignedUrls(filas.map((f) => f.archivo), URL_FIRMADA_SEG);
+  if (error) console.error("storage ruta-fotos (firmar):", error.message);
+  for (const f of data ?? []) if (f.path && f.signedUrl) urls.set(f.path, f.signedUrl);
+  return filas.map(({ archivo, ...f }) => ({ ...f, url: urls.get(archivo) ?? null }));
+}
+
+export async function borrarArchivosDeFotos(archivos: string[]): Promise<void> {
+  if (!archivos.length) return;
+  const { error } = await createAdminClient().storage.from(BUCKET_FOTOS).remove(archivos);
+  if (error) console.error("storage ruta-fotos (borrar):", error.message);
+}
 
 async function trazadoVigente(ruta: string): Promise<TrazadoGuia | null> {
   const { data, error } = await createAdminClient()
@@ -145,24 +167,19 @@ export async function getDatosGuia(ruta: string): Promise<DatosGuia> {
   consulta = filtro ? consulta.or(filtro) : consulta.eq("salida_ruta", ruta);
   const { data: filasFotos, error: eFotos } = await consulta;
   if (eFotos) throw new Error(`ruta_fotos: ${eFotos.message}`);
-  const urls = new Map<string, string>();
-  const archivos = (filasFotos ?? []).map((f) => f.archivo as string);
-  if (archivos.length) {
-    const { data: firmadas, error: eFirma } = await db.storage.from(BUCKET_FOTOS).createSignedUrls(archivos, URL_FIRMADA_SEG);
-    if (eFirma) console.error("storage ruta-fotos (firmar):", eFirma.message);
-    for (const f of firmadas ?? []) if (f.path && f.signedUrl) urls.set(f.path, f.signedUrl);
-  }
-  const fotos: FotoGuia[] = (filasFotos ?? []).map(({ archivo, ...f }) => ({ ...(f as Omit<FotoGuia, "url">), url: urls.get(archivo as string) ?? null }));
+  const fotos = await firmarFotos((filasFotos ?? []) as FilaFoto[]);
 
   return { ruta, trazado, guia: (guiaRes.data as GuiaRuta | null) ?? null, puntos, fotos, planilla };
 }
 
 /** Crea la fila de la guía si no existe y anota quién la tocó. */
-async function tocarGuia(ruta: string, email: string | null, cambios: Record<string, unknown> = {}): Promise<void> {
+async function tocarGuia(ruta: string, email: string | null, cambios: Record<string, unknown> = {}): Promise<string> {
+  const ahora = new Date().toISOString();
   const { error } = await createAdminClient()
     .from("ruta_guias")
-    .upsert({ ruta, ...cambios, updated_by: email, updated_at: new Date().toISOString() }, { onConflict: "ruta" });
+    .upsert({ ruta, ...cambios, updated_by: email, updated_at: ahora }, { onConflict: "ruta" });
   if (error) throw new Error(`ruta_guias: ${error.message}`);
+  return ahora;
 }
 
 export interface ResultadoProponer {
@@ -329,15 +346,25 @@ export async function guardarAjustesGuia(
   });
 }
 
+export const cambiarSolAviso = (ruta: string, encendido: boolean, email: string | null): Promise<string> => tocarGuia(ruta, email, { sol_aviso: encendido });
+
+/** Las rutas donde suena un aviso. */
+async function rutasDelAviso(id: string): Promise<string[]> {
+  const { data, error } = await createAdminClient().from("ruta_avisos_anclas").select("ruta").eq("aviso_id", id);
+  if (error) throw new Error(`ruta_avisos_anclas: ${error.message}`);
+  return [...new Set((data ?? []).map((a) => a.ruta as string))];
+}
+
 const esWebp = (b: Buffer) => b.length > 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP";
 const esJpeg = (b: Buffer) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
 
 /**
  * Guarda una foto ya reducida en el navegador. `destino` es un punto de
- * marcación o la salida de una ruta. Si la fila falla, el archivo se borra.
+ * marcación, la salida de una ruta o un aviso. Si la fila falla, el archivo
+ * se borra.
  */
 export async function subirFotoGuia(input: {
-  destino: { puntoId: string } | { salidaRuta: string };
+  destino: { puntoId: string } | { salidaRuta: string } | { avisoId: string };
   archivo: Buffer;
   ancho: number | null;
   alto: number | null;
@@ -349,18 +376,27 @@ export async function subirFotoGuia(input: {
   if (!webp && !esJpeg(input.archivo)) throw new Error("La foto debe ser una imagen WebP o JPEG.");
   if (input.archivo.length > FOTO_MAX_BYTES) throw new Error("La foto pesa demasiado después de reducirla.");
 
-  let ruta: string;
-  let consulta = db.from("ruta_fotos").select("orden").eq("estado", "activa");
-  if ("puntoId" in input.destino) {
-    ruta = (await puntoPorId(input.destino.puntoId)).ruta;
-    consulta = consulta.eq("punto_id", input.destino.puntoId);
+  const d = input.destino;
+  let rutas: string[];
+  let dueno: { punto_id: string } | { salida_ruta: string } | { aviso_id: string };
+  let maximo: number;
+  if ("puntoId" in d) {
+    rutas = [(await puntoPorId(d.puntoId)).ruta];
+    dueno = { punto_id: d.puntoId };
+    maximo = FOTOS_MAX.punto;
+  } else if ("avisoId" in d) {
+    rutas = await rutasDelAviso(d.avisoId);
+    if (!rutas.length) throw new Error("El aviso ya no existe: recargue la página.");
+    dueno = { aviso_id: d.avisoId };
+    maximo = FOTOS_MAX.aviso;
   } else {
-    ruta = input.destino.salidaRuta;
-    consulta = consulta.eq("salida_ruta", ruta);
+    rutas = [d.salidaRuta];
+    dueno = { salida_ruta: d.salidaRuta };
+    maximo = FOTOS_MAX.salida;
   }
-  const { data: previas, error: ePrevias } = await consulta;
+  const { data: previas, error: ePrevias } = await db.from("ruta_fotos").select("orden").eq("estado", "activa").match(dueno);
   if (ePrevias) throw new Error(ePrevias.message);
-  if ((previas?.length ?? 0) >= FOTOS_POR_PUNTO) throw new Error(`Ya tiene ${FOTOS_POR_PUNTO} fotos: quite una para subir otra.`);
+  if ((previas?.length ?? 0) >= maximo) throw new Error(`Ya tiene ${maximo} fotos: quite una para subir otra.`);
 
   const archivo = `${randomUUID()}.${webp ? "webp" : "jpg"}`;
   const { error: eSubir } = await db.storage
@@ -369,7 +405,7 @@ export async function subirFotoGuia(input: {
   if (eSubir) throw new Error(`No se pudo guardar la foto: ${eSubir.message}`);
 
   const { error } = await db.from("ruta_fotos").insert({
-    ...("puntoId" in input.destino ? { punto_id: input.destino.puntoId } : { salida_ruta: ruta }),
+    ...dueno,
     orden: Math.max(0, ...(previas ?? []).map((p) => p.orden as number)) + 1,
     archivo,
     sha256: createHash("sha256").update(input.archivo).digest("hex"),
@@ -380,19 +416,23 @@ export async function subirFotoGuia(input: {
     created_by: input.email,
   });
   if (error) {
-    await db.storage.from(BUCKET_FOTOS).remove([archivo]);
+    await borrarArchivosDeFotos([archivo]);
     throw new Error(error.message);
   }
-  await tocarGuia(ruta, input.email);
+  if ("avisoId" in d) {
+    // Con foto, un aviso del mapa ya es de una persona: el cálculo no lo borra.
+    const { error: eAviso } = await db.from("ruta_avisos").update({ updated_by: input.email, updated_at: new Date().toISOString() }).eq("id", d.avisoId);
+    if (eAviso) throw new Error(`ruta_avisos: ${eAviso.message}`);
+  }
+  for (const r of rutas) await tocarGuia(r, input.email);
 }
 
 export async function quitarFotoGuia(id: string, email: string | null): Promise<void> {
   const db = createAdminClient();
-  const { data, error } = await db.from("ruta_fotos").delete().eq("id", id).select("archivo, punto_id, salida_ruta").maybeSingle();
+  const { data, error } = await db.from("ruta_fotos").delete().eq("id", id).select("archivo, punto_id, salida_ruta, aviso_id").maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new Error("La foto no existe.");
-  const { error: eBorrar } = await db.storage.from(BUCKET_FOTOS).remove([data.archivo]);
-  if (eBorrar) console.error("storage ruta-fotos (borrar):", eBorrar.message);
-  const ruta = data.salida_ruta ?? (data.punto_id ? (await puntoPorId(data.punto_id)).ruta : null);
-  if (ruta) await tocarGuia(ruta, email);
+  await borrarArchivosDeFotos([data.archivo]);
+  const rutas = data.aviso_id ? await rutasDelAviso(data.aviso_id) : [data.salida_ruta ?? (await puntoPorId(data.punto_id)).ruta];
+  for (const r of rutas) await tocarGuia(r, email);
 }

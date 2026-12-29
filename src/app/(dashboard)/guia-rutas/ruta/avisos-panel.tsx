@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
-import { CloudRain, ExternalLink, Loader2, MapPin, Mic, Plus, Square, Trash2, TriangleAlert, Upload, Volume2, VolumeX, X } from "lucide-react";
+import { Camera, CloudRain, ExternalLink, Loader2, MapPin, Mic, Plus, Square, Trash2, TriangleAlert, Upload, Volume2, VolumeX, X } from "lucide-react";
 import { confirmar } from "@/components/ui/confirmar";
 import { indexarLinea } from "@/lib/operativo/rutas-gps-reglas";
 import type { Coord } from "@/lib/operativo/rutas-kml-reglas";
@@ -17,6 +17,7 @@ import { grabar, leerEnVozAlta, prepararAudio, type AudioListo, type Grabacion }
 import type { AvisoGuia } from "@/lib/ruta/avisos-servidor";
 import { streetViewEnAvance } from "@/lib/ruta/street-view";
 import { quitarAvisoDeRuta } from "./actions";
+import { Fotos } from "./fotos";
 import type { CambioRapido } from "./use-guia-rapida";
 import type { AvisoMapa, PuntoMapa } from "./mapa-guia";
 
@@ -39,6 +40,7 @@ const TIPO_CLS: Record<TipoAviso, string> = {
 };
 
 const km = (m: number) => (m / 1000).toLocaleString("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const FOTOS_AVISO_MAX = 3;
 const seg = (s: number) => s.toLocaleString("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 type Filtro = "todos" | "propios" | "automaticos" | "apagados";
@@ -114,12 +116,14 @@ function sitio(anclas: { avance_m: number; avance_fin_m: number | null }[]): str
  * la tableta y se escoge cómo suena (la voz lee, una grabación o nada). La
  * grabación se hace aquí con el micrófono o se sube como archivo.
  */
-export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, cambiar: cambiarRapido, alCambiar }: {
+export function AvisosPanel({ ruta, linea, puntos, avisos, sol, error, puedeEditar, cambiar: cambiarRapido, alCambiar }: {
   ruta: string;
   linea: Coord[];
   /** Puntos de marcación, para ubicarse en el mapa. */
   puntos: PuntoMapa[];
   avisos: AvisoGuia[];
+  /** La tableta avisa si el sol da de frente. */
+  sol: boolean;
   error: string | null;
   puedeEditar: boolean;
   cambiar: (c: CambioRapido) => void;
@@ -302,7 +306,7 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, c
 
   const eliminar = async () => {
     if (!form?.id) return;
-    if (!(await confirmar(`¿Eliminar el aviso «${form.texto}»?${form.audioGuardado ? " Su grabación también se borra." : ""}`))) return;
+    if (!(await confirmar(`¿Eliminar el aviso «${form.texto}»?${form.audioGuardado ? " Su grabación también se borra." : ""}${avisos.find((a) => a.id === form.id)?.fotos.length ? " Sus fotos también se borran." : ""}`))) return;
     setOcupado(true);
     const r = await quitarAvisoDeRuta(form.id, ruta);
     setOcupado(false);
@@ -351,6 +355,19 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, c
                 </button>
               )}
             </div>
+            <label className="flex items-start gap-2 border-b border-[#F1F5F9] px-3 py-2 text-sm text-gray-700">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={sol}
+                disabled={!puedeEditar}
+                onChange={(e) => cambiarRapido({ que: "sol", encendido: e.target.checked })}
+              />
+              <span>
+                Avisar cuando el sol dé de frente
+                <span className="block text-xs text-gray-500">La tableta lo calcula sola con la hora y hacia dónde va la calle.</span>
+              </span>
+            </label>
             {!avisos.length ? (
               <p className="p-4 text-sm text-gray-600">
                 Esta ruta todavía no tiene avisos.{puedeEditar ? " Use «Nuevo aviso» y marque el sitio en el mapa." : ""}
@@ -388,6 +405,7 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, c
                         </span>
                       </span>
                       <span className="flex shrink-0 items-center gap-1.5 pt-0.5 text-gray-500">
+                        {a.fotos.length > 0 && <span title={`${a.fotos.length} foto${a.fotos.length === 1 ? "" : "s"}`}><Camera className="h-4 w-4" /></span>}
                         {a.solo_con_lluvia && <span title="Solo suena si llueve"><CloudRain className="h-4 w-4 text-blue-600" /></span>}
                         {a.voz_modo === "grabada" ? (
                           <span title={`Grabación de ${seg(a.voz_audio_seg ?? 0)} s`}><Mic className="h-4 w-4 text-[#4F46E5]" /></span>
@@ -420,7 +438,7 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, c
 
             {form.automatico && (
               <p className="rounded-lg bg-[#F1F5F9] p-2 text-xs text-gray-600">
-                Este aviso salió del mapa. Si otra ruta pasa por el mismo sitio, también cambia allá. Al guardarlo, «Calcular con el mapa» ya no lo toca.
+                Este aviso lo propuso Gestivo. Si otra ruta pasa por el mismo sitio, también cambia allá. Al guardarlo, «Calcular con el mapa» ya no lo toca.
               </p>
             )}
 
@@ -666,6 +684,22 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, c
                         Hasta {AUDIO_MAX_SEG} segundos. Óigala antes de guardar. Como archivo sirve una nota de voz de WhatsApp, un MP3 o un M4A.
                       </p>
                     </div>
+                  )}
+                </div>
+
+                {/* ── Fotos ── */}
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-gray-700">4. Fotos del sitio (hasta {FOTOS_AVISO_MAX})</p>
+                  {form.id ? (
+                    <Fotos
+                      fotos={avisos.find((a) => a.id === form.id)?.fotos ?? []}
+                      destino={{ avisoId: form.id }}
+                      maximo={FOTOS_AVISO_MAX}
+                      puedeEditar={puedeEditar && !ocupado}
+                      alCambiar={alCambiar}
+                    />
+                  ) : (
+                    <p className="text-xs text-gray-500">Guarde el aviso y ábralo de nuevo para ponerle fotos.</p>
                   )}
                 </div>
 

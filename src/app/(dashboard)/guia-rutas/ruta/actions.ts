@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentPermissions, mensajeSinPermiso, tienePermiso } from "@/lib/permissions";
 import {
-  TIEMPO_AVISOS, cambiarRadioPunto, confirmarPuntoMarcacion, guardarAjustesGuia, moverPuntoMarcacion, proponerDesdeGema,
+  TIEMPO_AVISOS, cambiarRadioPunto, cambiarSolAviso, confirmarPuntoMarcacion, guardarAjustesGuia, moverPuntoMarcacion, proponerDesdeGema,
   quitarFotoGuia, type PuntoMarcacion, type ResultadoProponer, type TiempoAviso,
 } from "@/lib/ruta/guia-servidor";
 
@@ -115,6 +115,13 @@ export async function cambiarEstadoDeAviso(id: string, ruta: string, estado: Est
     const perms = await exigirGuia();
     if (!ESTADOS_AVISO.includes(estado)) throw new Error("Estado no válido.");
     return cambiarEstadoAviso(idValido(id), rutaValida(ruta), estado, perms.userEmail);
+  }, false);
+}
+
+export async function guardarSol(ruta: string, encendido: boolean): Promise<Resultado<string>> {
+  return correr(async () => {
+    const perms = await exigirGuia();
+    return cambiarSolAviso(rutaValida(ruta), Boolean(encendido), perms.userEmail);
   }, false);
 }
 

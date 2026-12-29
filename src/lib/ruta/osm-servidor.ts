@@ -13,12 +13,28 @@ const ESPERA_MS = 45_000;
 
 export type ElementoOsm = Parameters<typeof calleDeOsm>[0] & { lat?: number; lon?: number; center?: { lat: number; lon: number } };
 
+const VIAS = 'way[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|busway|road)(_link)?$"];';
+
+interface RespuestaOsm {
+  elements: ElementoOsm[];
+  osm3s?: { timestamp_osm_base?: string };
+}
+
 export async function bajarOsm(linea: Coord[]): Promise<ElementoOsm[]> {
   const [xs, ys] = [linea.map((c) => c[0]), linea.map((c) => c[1])];
   const zona = [Math.min(...ys) - MARGEN_GRADOS, Math.min(...xs) - MARGEN_GRADOS, Math.max(...ys) + MARGEN_GRADOS, Math.max(...xs) + MARGEN_GRADOS]
     .map((x) => x.toFixed(5))
     .join(",");
-  const consulta = `[out:json][timeout:40][bbox:${zona}];way[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|busway|road)(_link)?$"];out body geom;(node[highway=speed_camera];node[traffic_calming];nwr[amenity~"^(school|kindergarten)$"];);out tags center;`;
+  const consulta = `[out:json][timeout:40][bbox:${zona}];${VIAS}out body geom;(node[highway=speed_camera];node[traffic_calming];nwr[amenity~"^(school|kindergarten)$"];);out tags center;`;
+  return (await consultar(consulta, ESPERA_MS)).elements;
+}
+
+/** Calles y giros prohibidos de un rectángulo [oeste, sur, este, norte], para la red de la tableta. */
+export function bajarZona([oeste, sur, este, norte]: [number, number, number, number]): Promise<RespuestaOsm> {
+  return consultar(`[out:json][timeout:90][bbox:${sur},${oeste},${norte},${este}];(${VIAS}relation[type=restriction];);out body geom;`, 100_000);
+}
+
+async function consultar(consulta: string, esperaMs: number): Promise<RespuestaOsm> {
   let fallo = "";
   for (const url of SERVIDORES) {
     try {
@@ -27,13 +43,13 @@ export async function bajarOsm(linea: Coord[]): Promise<ElementoOsm[]> {
         headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "osm-route-prep/1.0" },
         body: `data=${encodeURIComponent(consulta)}`,
         cache: "no-store",
-        signal: AbortSignal.timeout(ESPERA_MS),
+        signal: AbortSignal.timeout(esperaMs),
       });
       if (!r.ok) throw new Error(`respondió ${r.status}`);
-      const j = (await r.json()) as { elements?: ElementoOsm[]; remark?: string };
+      const j = (await r.json()) as Partial<RespuestaOsm> & { remark?: string };
       // Con «remark» la respuesta quedó cortada: con calles a medias los giros saldrían mal.
       if (j.remark || !j.elements?.some((e) => e.type === "way")) throw new Error(j.remark ?? "no entregó calles");
-      return j.elements;
+      return { elements: j.elements, osm3s: j.osm3s };
     } catch (e) {
       fallo = e instanceof Error ? e.message : String(e);
       console.error(`overpass ${url}:`, fallo);

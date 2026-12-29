@@ -20,7 +20,7 @@ export const ETIQUETA_TIPO: Record<TipoAviso, string> = {
 };
 
 export const ICONOS_AVISO = [
-  "otro", "arroyo", "colegio", "curva", "giro", "carril", "accidente", "camara", "confuso", "glorieta", "reductor", "puente", "angosta",
+  "otro", "arroyo", "colegio", "curva", "giro", "carril", "accidente", "camara", "confuso", "glorieta", "reductor", "puente", "angosta", "velocidad",
 ] as const;
 export type IconoAviso = (typeof ICONOS_AVISO)[number];
 export const ETIQUETA_ICONO: Record<IconoAviso, string> = {
@@ -37,6 +37,7 @@ export const ETIQUETA_ICONO: Record<IconoAviso, string> = {
   reductor: "Reductor",
   puente: "Puente",
   angosta: "Calle angosta",
+  velocidad: "Velocidad",
 };
 
 export const VOZ_MODOS = ["igual", "otro", "grabada", "ninguna"] as const;
