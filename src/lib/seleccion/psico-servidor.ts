@@ -11,7 +11,7 @@
  *    (apto, apto con observaciones o no apto), con el PDF en su carpeta.
  */
 import ExcelJS from "exceljs";
-import * as XLSX from "xlsx";
+import { leerHojasResultados } from "./psico-hojas";
 import { extractText, getDocumentProxy } from "unpdf";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ActorProceso } from "@/lib/contratacion/servidor";
@@ -245,10 +245,9 @@ export async function vistaResultados(archivos: ArchivoSubido[]): Promise<{ fila
         if (!r.cedula && !r.resultado) errores.push(`«${a.nombre}»: no se encontró la cédula ni el resultado en el PDF (¿es una imagen escaneada?).`);
         informes.push({ ...r, archivo: i });
       } else if (esHoja(a)) {
-        const wb = XLSX.read(a.buffer, { type: "buffer", cellDates: true });
         let algo = false;
-        for (const nombreHoja of wb.SheetNames) {
-          const filas = leerFilasResultados(XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[nombreHoja], { header: 1, raw: true, defval: null, blankrows: false }));
+        for (const hoja of leerHojasResultados(a)) {
+          const filas = leerFilasResultados(hoja);
           if (!filas) continue;
           algo = true;
           crudas.push(...filas.map((f) => ({ ...f, archivo: i, archivos: [], detalle: null, deducido: false, alertas: [] })));
