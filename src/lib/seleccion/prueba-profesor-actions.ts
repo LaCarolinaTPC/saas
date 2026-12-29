@@ -712,6 +712,7 @@ export async function citarTodosReconocimientoPrueba(
 
 export async function llegadaReconocimientoPrueba(citaId: string, llego: boolean): Promise<ResultadoReconocimientoPrueba> {
   try {
+    await exigirPrueba(); // antes de buscar la cita: sin permiso no se dice si existe
     const cita = await exigirCitaDePrueba(String(citaId));
     return await reconocimientoDePrueba(cita.proceso_id, (actor) => llegadaReconocimiento(cita.id, llego === true, actor));
   } catch (e) {

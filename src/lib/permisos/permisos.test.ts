@@ -201,6 +201,11 @@ const SIN_GUARDIA_JUSTIFICADO: Record<string, string> = {
   "src/app/(dashboard)/incapacidades/[id]/actions.ts#accionAceptarSugerencia": "delega en accionCompletar (exigirEdicion)",
   "src/app/(dashboard)/mantenimiento/actions.ts#crearReporteMantenimiento": "requireRegistroDano",
   "src/app/(dashboard)/disciplinarios/actions.ts#crearProceso": "delega en crearProcesos (assertDisciplinarios(\"crear\"))",
+  "src/lib/seleccion/prueba-profesor-actions.ts#rutasReconocimientoPrueba": "delega en reconocimientoDePrueba (exigirPrueba)",
+  "src/lib/seleccion/prueba-profesor-actions.ts#citarReconocimientoPrueba": "delega en reconocimientoDePrueba (exigirPrueba)",
+  "src/lib/seleccion/prueba-profesor-actions.ts#finalizarReconocimientoPrueba": "delega en reconocimientoDePrueba (exigirPrueba)",
+  "src/lib/seleccion/prueba-profesor-actions.ts#reabrirReconocimientoPrueba": "delega en reconocimientoDePrueba (exigirPrueba)",
+  "src/lib/seleccion/prueba-profesor-actions.ts#noContinuaReconocimientoPrueba": "delega en reconocimientoDePrueba (exigirPrueba)",
 };
 
 const GUARDIA =
