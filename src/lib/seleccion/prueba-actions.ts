@@ -200,6 +200,7 @@ async function contexto(op: OpcionesPrueba, esAdmin: boolean): Promise<ContextoS
     nombreAsistente: ctx.nombreAsistente,
     respuestas: ctx.respuestas,
     requisitos: ctx.requisitos,
+    confirmarEdad: ctx.confirmarEdad,
     reglas,
     nombreContacto: seguimiento.nombre ?? "Aspirante de prueba",
     preguntaExamen: sigue ? seguimiento.preguntaExamen : null,

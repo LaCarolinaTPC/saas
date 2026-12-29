@@ -54,3 +54,31 @@ test("prometePersona: lo normal del proceso no cuenta", () => {
   ])
     assert.equal(prometePersona(t), false, t);
 });
+
+test("limpiarTextoInterno: correcciones a sí mismo a media frase (28-dic-2026)", () => {
+  const casos: [string, string][] = [
+    ["Gracias por contarme, Angie lo anota... no, perdón: sé que vives en Medellín.", "Gracias por contarme. Sé que vives en Medellín."],
+    ["Gracias por contarme, Angie no... corrijo: ¡con gusto! 😊", "Gracias por contarme. ¡Con gusto! 😊"],
+    ["Gracias por contarme, Angie lo anota... (no, sin tercera persona). Gracias por contarme. Para este cargo…", "Gracias por contarme. Para este cargo…"],
+    ["Gracias por contármelo, Angie lo anota... (no, sin repetir nombre). Entiendo.", "Gracias por contármelo. Entiendo."],
+    ["Gracias por contarme, Angie lo anota... (no, corrijo: gracias por avisarme).", "Gracias por contarme."],
+    ["Gracias, Angie lo anota... no, eso ya lo dije antes; ahora voy directo al punto.\n\nTienes licencia C2.", "Gracias.\n\nTienes licencia C2."],
+    ["Gracias por escribir, Angie te escribe... no, ya me presenté, así que sigo.\n\nSobre la licencia: es C2.", "Gracias por escribir.\n\nSobre la licencia: es C2."],
+    ["Entiendo, Carlos... (no sé tu nombre aún, así que no lo uso). Gracias por contarlo.", "Entiendo. Gracias por contarlo."],
+    ["Gracias por decírmelo, Hugo...\n\nEspera, no tengo tu nombre aún, así que no lo uso. Te explico: es C2.", "Gracias por decírmelo.\n\nTe explico: es C2."],
+    ["Gracias, Juan... perdón, no sé su nombre.\n\nRespuesta correcta:\n\nGracias por contarme. ¿Dónde vives?", "Gracias por contarme. ¿Dónde vives?"],
+    ["Gracias por contarme, Angie lo anota. Para este cargo se necesita C2.", "Gracias por contarme. Para este cargo se necesita C2."],
+  ];
+  for (const [antes, despues] of casos) assert.equal(limpiarTextoInterno(antes, "", "Angie"), despues);
+});
+
+test("limpiarTextoInterno: lo que sí es para la persona se queda", () => {
+  for (const t of [
+    "¡Hola! Soy Angie, de Transportes La Carolina. ¿En qué ciudad vives?",
+    "Entiendo, Angie no está apurando nada. Solo necesito una idea aproximada.",
+    "Escríbemelo y lo corrijo. Lo anotamos (no es obligatorio).",
+    "Antes de seguir, corrijo mi mensaje anterior: el salario no lo puedo informar.",
+    "Tómate tu tiempo... Cuando puedas, envíame la foto.",
+  ])
+    assert.equal(limpiarTextoInterno(t, "", "Angie"), t);
+});

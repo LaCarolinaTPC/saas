@@ -10,12 +10,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { turno, type Consulta } from "@/lib/comunicaciones/leer-todo";
 import { mesActualBogota, rangoDeMes } from "@/lib/contratacion/tablero-servidor";
 import { fuentesApagadas } from "@/lib/verificacion/fuentes-apagadas-servidor";
-import type { Cita } from "./agenda";
+import { ajustesAgenda, type Cita } from "./agenda";
 import { COLUMNAS_CHAT_PROPUESTA, enviosDeEventos, planDePropuesta, propuestaDeEventos, type EventoPropuesta } from "./agenda-servidor";
 import { FUENTES_ANTECEDENTES, evaluarAntecedentes, permiteSeguir, reglasDeAjustes, type ConsultaGuardada } from "./antecedentes";
 import { condicionesDeProceso } from "./contratacion-servidor";
 import { resumirEnQueVa, type DatosEnQueVa, type UltimaConsulta } from "./en-que-va";
-import { antecedentesDeEvaluacion, datosDeExamenes, entradaAEtapa, partida, preguntaConPlan, seCierraSolo, ultimaCita } from "./en-que-va-servidor";
+import { antecedentesDeEvaluacion, datosDeExamenes, entradaAEtapa, otraFechaDeCita, partida, preguntaConPlan, seCierraSolo, ultimaCita } from "./en-que-va-servidor";
 import type { DatosPrefiltro } from "./extraccion";
 import { pendienteAMano } from "./fases";
 import { MES_TODOS, type FilaResumen, type ResumenMes } from "./resumen-mes";
@@ -142,7 +142,7 @@ export async function datosDeVarios(procesos: Proceso[], ahora: Date): Promise<M
         .from("procesos_contratacion_eventos")
         .select("id, proceso_id, tipo, actor, estado_anterior, estado_nuevo, detalle, created_at")
         .in("proceso_id", l)
-        .or("tipo.in.(estado,cita),detalle->>reiniciado.eq.true,detalle->>reingreso_aprobado.eq.true,detalle->>decision_antecedentes.eq.aprobado")
+        .or("tipo.in.(estado,cita),detalle->>reiniciado.eq.true,detalle->>reingreso_aprobado.eq.true,detalle->>decision_antecedentes.eq.aprobado,detalle->>insiste_licencia.eq.true")
         .order("created_at", { ascending: false })
         .order("id")
     ),
@@ -176,6 +176,7 @@ export async function datosDeVarios(procesos: Proceso[], ahora: Date): Promise<M
   const examenesDe = porProceso(examenes);
   const reglas = reglasDeAjustes(ajustes);
   const opcionales = opcionalesDeAjustes(ajustes);
+  const { otraFechaActiva } = ajustesAgenda(ajustes);
 
   const salida = new Map<string, { d: DatosEnQueVa; desde: string | null }>();
   const conPropuesta: (() => Promise<void>)[] = [];
@@ -209,7 +210,8 @@ export async function datosDeVarios(procesos: Proceso[], ahora: Date): Promise<M
       d.croma = croma;
       d.runt = ultima("runt");
       d.simit = ultima("simit");
-      d.cierraSolo = estado === "pendiente" && seCierraSolo((p.origen as string | null) ?? null, d.preseleccion?.incumplido ?? null, ajustes);
+      d.insisteLicencia = estado === "pendiente" && d.preseleccion?.incumplido === "licencia" && evs.some((e) => String(e.detalle?.insiste_licencia) === "true" && e.created_at >= inicio);
+      d.cierraSolo = estado === "pendiente" && !d.insisteLicencia && seCierraSolo((p.origen as string | null) ?? null, d.preseleccion?.incumplido ?? null, ajustes);
       d.faltan = faltasDelProceso(p, {
         estado,
         delChat: conv?.prefiltro ?? null,
@@ -226,7 +228,9 @@ export async function datosDeVarios(procesos: Proceso[], ahora: Date): Promise<M
         if (prop) conPropuesta.push(async () => void (d.pregunta = preguntaConPlan(prop, await turno(() => planDePropuesta(prop, enviosDeEventos(deCita), conv, ahora)), p.origen)));
       }
     } else if (estado === "citado") {
-      d.citaPrueba = ultimaCita(citasDe(id), "prueba_manejo");
+      const ultima = ultimaCita(citasDe(id), "prueba_manejo");
+      d.citaPrueba = ultima;
+      d.otraFecha = otraFechaDeCita(ultima, otraFechaActiva, d.hoy);
     } else if (estado === "prueba_manejo" || estado === "en_escuela") {
       d.prueba = (pruebasDe(id)[0]?.resultado as DatosEnQueVa["prueba"]) ?? null;
       const c = clasesDe(id);

@@ -22,7 +22,7 @@ import { consultarRuntProceso, consultarSimitProceso, datosNombreDeProceso, nomb
 import type { ResumenRunt } from "@/lib/verificacion/proveedores";
 import { motivoRegreso } from "./proceso-desde-chat";
 import { evaluarAntecedentesProceso, faltaParaCitar, marcarListoParaCitar, reevaluarPreseleccion } from "./servidor";
-import { citarAutomaticamente, propuestaPendiente, repetirPropuesta } from "./agenda-servidor";
+import { citarAutomaticamente, esperandoLlegada, propuestaPendiente, repetirPropuesta } from "./agenda-servidor";
 import { CLAVE_CHATS_POR_RETOMAR, anotar, disponibles, leerLista, type ListaRecuperar } from "./recuperar-lista";
 
 /** Cada uno puede llevar dos consultas y una respuesta de la IA: el resto sigue en la próxima vuelta. */
@@ -83,6 +83,11 @@ async function proponerDeNuevo(conversacionId: string, procesoId: string, noCump
   // «Listo para citar» propone la cita; si ya estaba marcado, se propone aquí.
   else if (!(await marcarListoParaCitar(procesoId)) || !(await propuestaPendiente(procesoId))) await citarAutomaticamente(procesoId);
   const prop = await propuestaPendiente(procesoId);
+  // Vive lejos y falta que diga cuándo llega (28-dic-2026): se le preguntó eso, no hay nada que revisar.
+  if (!prop && (await esperandoLlegada(conversacionId, ahora))) {
+    await db.from("wa_conversaciones").update(SIN_PAUSA).eq("id", conversacionId);
+    return listo("Vive lejos: se le preguntó qué día llega, para proponerle la cita.");
+  }
   if (!prop || prop.at === antes?.at) {
     await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conversacionId);
     return listo("No se pudo proponer la cita: revisarlo a mano.");

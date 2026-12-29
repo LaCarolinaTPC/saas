@@ -45,6 +45,12 @@ export interface Cita {
   inasistencia_at: string | null;
   /** Cuándo se atendió el aviso para reprogramar (15-dic-2026); sin la migración no viene. */
   aviso_inasistencia_at?: string | null;
+  /** Cuándo se le recordó la tarde anterior (28-dic-2026); sin la migración no viene. */
+  recordatorio_vispera_at?: string | null;
+  /** Otra fecha ofrecida a quien faltó o pidió cambio (28-dic-2026, ./otra-fecha); sin la migración no vienen. */
+  oferta_paso?: number;
+  oferta_at?: string | null;
+  oferta_fecha?: string | null;
   creada_por: string | null;
   created_at: string;
   /** Dónde (entrega 4; la psicotécnica puede ser en una IPS). Vacío = la sede. */
@@ -53,6 +59,19 @@ export interface Cita {
 
 /** Estados en que la cita sigue en pie (se espera al aspirante). */
 export const ESTADOS_CITA_VIGENTE: EstadoCita[] = ["programada", "confirmada", "pide_otra_fecha"];
+/** Una hora después de la cita ya se da por pasada (puede llegar tarde o seguir allá). */
+const MINUTOS_PASADA = 60;
+
+/** ¿Es hoy, mañana o ya pasó? null: más adelante. `hoy` y `hora`, en Bogotá. */
+export function cuandoEs(c: Pick<Cita, "fecha" | "hora">, hoy: string, hora: string): "hoy" | "mañana" | "pasada" | null {
+  if (c.fecha < hoy) return "pasada";
+  if (c.fecha === hoy) {
+    const min = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
+    return min(hora) >= min(c.hora) + MINUTOS_PASADA ? "pasada" : "hoy";
+  }
+  return c.fecha === sumarDias(hoy, 1) ? "mañana" : null;
+}
+
 export const citaVigente = (c: Pick<Cita, "estado">) => ESTADOS_CITA_VIGENTE.includes(c.estado);
 
 export const ESTADO_CITA_LABEL: Record<EstadoCita, string> = {
@@ -95,7 +114,29 @@ export interface AjustesAgenda {
    */
   recordatorioExamenF2Activo: boolean;
   recordatorioExamenF2Hora: string;
+  /**
+   * Recordatorio de la prueba de manejo la tarde anterior (28-dic-2026): el del
+   * mismo día no alcanza a salir para la prueba del sábado a las 8:00.
+   */
+  recordatorioVispera: ModoVispera;
+  recordatorioVisperaHora: string;
+  /** Ofrecerle otra fecha a quien no asistió o pidió cambio (28-dic-2026, ./otra-fecha). */
+  otraFechaActiva: boolean;
+  otraFechaHora: string;
+  otraFechaIntentos: number;
+  otraFechaHoras: number;
+  /** A qué hora se le escribe a quien tiene fecha en «Volver a contactar el…». */
+  volverAContactarHora: string;
+  /** Horas esperando a una persona en el chat para entrar en «Por llamar». */
+  porLlamarHoras: number;
+  /** Quien vive lejos: no se le propone fecha hasta saber qué día llega; cada cuántos días y cuántas veces se le pregunta. */
+  lejosEsperaLlegada: boolean;
+  lejosPreguntarDias: number;
+  lejosPreguntarVeces: number;
 }
+
+/** A quién se le recuerda la prueba la tarde anterior: a todos, solo si es en la mañana, o a nadie. */
+export type ModoVispera = "siempre" | "manana" | "no";
 
 /** Valores de la reunión con GH (2026-11-10); se cambian en seleccion_ajustes. */
 export const AJUSTES_AGENDA_POR_DEFECTO: AjustesAgenda = {
@@ -105,7 +146,8 @@ export const AJUSTES_AGENDA_POR_DEFECTO: AjustesAgenda = {
   recordatorioCitaHora: "08:00",
   alertaNoConfirmoHora: "11:00",
   toleranciaInasistenciaMinutos: 30,
-  avisoInasistenciaMinutos: 180,
+  // 28-dic-2026: eran 180. El profesor registra la prueba de la 1:00 entre las 3:48 y las 4:45 p. m.
+  avisoInasistenciaMinutos: 300,
   reprogramacionesMax: 2,
   recordatorioEscuelaHora: "07:30",
   // Salud Ocupacional, 21-nov-2026: a todos a las 6:30, por orden de llegada.
@@ -115,6 +157,17 @@ export const AJUSTES_AGENDA_POR_DEFECTO: AjustesAgenda = {
   cambioMismoDiaMinutos: 120,
   recordatorioExamenF2Activo: true,
   recordatorioExamenF2Hora: "18:00",
+  recordatorioVispera: "siempre",
+  recordatorioVisperaHora: "18:00",
+  otraFechaActiva: true,
+  otraFechaHora: "09:00",
+  otraFechaIntentos: 2,
+  otraFechaHoras: 48,
+  volverAContactarHora: "09:00",
+  porLlamarHoras: 24,
+  lejosEsperaLlegada: true,
+  lejosPreguntarDias: 7,
+  lejosPreguntarVeces: 2,
 };
 
 const HORA_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -151,7 +204,48 @@ export function ajustesAgenda(filas: { clave: string; valor: unknown }[]): Ajust
     cambioMismoDiaMinutos: num("cambio_mismo_dia_minutos", d.cambioMismoDiaMinutos),
     recordatorioExamenF2Activo: m.get("recordatorio_examen_f2_activo") !== false && m.get("recordatorio_examen_f2_activo") !== "false",
     recordatorioExamenF2Hora: hora("recordatorio_examen_f2_hora", d.recordatorioExamenF2Hora),
+    recordatorioVispera: (["siempre", "manana", "no"] as const).find((x) => x === m.get("recordatorio_vispera")) ?? d.recordatorioVispera,
+    recordatorioVisperaHora: hora("recordatorio_vispera_hora", d.recordatorioVisperaHora),
+    otraFechaActiva: m.get("otra_fecha_activa") !== false && m.get("otra_fecha_activa") !== "false",
+    otraFechaHora: hora("otra_fecha_hora", d.otraFechaHora),
+    otraFechaIntentos: num("otra_fecha_intentos", d.otraFechaIntentos),
+    otraFechaHoras: num("otra_fecha_horas", d.otraFechaHoras) || d.otraFechaHoras,
+    volverAContactarHora: hora("volver_a_contactar_hora", d.volverAContactarHora),
+    porLlamarHoras: num("por_llamar_horas", d.porLlamarHoras) || d.porLlamarHoras,
+    lejosEsperaLlegada: m.get("lejos_espera_llegada") !== false && m.get("lejos_espera_llegada") !== "false",
+    lejosPreguntarDias: num("lejos_preguntar_dias", d.lejosPreguntarDias) || d.lejosPreguntarDias,
+    lejosPreguntarVeces: num("lejos_preguntar_veces", d.lejosPreguntarVeces) || d.lejosPreguntarVeces,
   };
+}
+
+/**
+ * ¿Toca recordarle la prueba de manejo la tarde anterior? (28-dic-2026). La
+ * cita es mañana, ya es la hora del ajuste, sigue en pie, no pidió otra fecha y
+ * no se le ha recordado. Si la cita se creó hace menos de 6 horas no se repite:
+ * la citación es reciente.
+ */
+export function tocaRecordatorioVispera(
+  c: Pick<Cita, "tipo" | "fecha" | "hora" | "estado" | "recordatorio_vispera_at"> & { created_at?: string | null },
+  ahora: Date,
+  a: Pick<AjustesAgenda, "recordatorioVispera" | "recordatorioVisperaHora">
+): boolean {
+  if (a.recordatorioVispera === "no" || c.tipo !== "prueba_manejo" || c.recordatorio_vispera_at) return false;
+  if (a.recordatorioVispera === "manana" && hhmm(c.hora) >= "12:00") return false;
+  if (c.estado !== "programada" && c.estado !== "confirmada") return false;
+  if (c.fecha !== sumarDias(fechaBogota(ahora.toISOString()), 1) || horaBogota(ahora) < a.recordatorioVisperaHora) return false;
+  return !(c.created_at && ahora.getTime() - Date.parse(c.created_at) < 6 * 3_600_000);
+}
+
+/**
+ * La cita que corresponde a una prueba de manejo registrada: la que sigue en
+ * pie o, si no hay, la de ese mismo día que había quedado en «No asistió»
+ * (28-dic-2026: el cron la marca a la media hora y el profesor registra la
+ * prueba horas después; quedaba como inasistencia y le salía «te esperábamos
+ * hoy»). `citas`: de la más reciente a la más vieja.
+ */
+export function citaDeLaPrueba(citas: Cita[], fecha: string): Cita | null {
+  const deManejo = citas.filter((c) => c.tipo === "prueba_manejo");
+  return deManejo.find((c) => citaVigente(c)) ?? deManejo.find((c) => c.estado === "no_asistio" && c.fecha === fecha) ?? null;
 }
 
 /**
@@ -317,6 +411,89 @@ export function siguienteDiaHabil(fecha: string): string {
 const CERCA = ["malambo", "galapa", "puerto colombia", "sabanagrande", "santo tomas", "palmar de varela", "baranoa", "polonuevo", "tubara", "juan de acosta", "ponedera", "sabanalarga", "sitio nuevo", "sitionuevo"];
 /** Días que se le dan a quien viene de lejos y no dijo cuándo llega. */
 export const DIAS_DESDE_LEJOS = 3;
+/** Más lejos que esto no se le propone todavía una fecha: se espera a que se acerque. */
+export const DIAS_PROPUESTA_LEJOS = 45;
+const NUMEROS: Record<string, number> = { un: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, diez: 10, quince: 15, veinte: 20, treinta: 30 };
+
+/** «Cualquier día», «cuando ustedes digan»: viene cuando se le cite. No «cuando me salga el trabajo». */
+const CUANDO_DIGAN_RE = /\b(cualquier (dia|fecha|momento)|cuando (ustedes|usted|tu|me) (quieran?|digan?|digas|citen?|avisen?|llamen?|indiquen?)|a la fecha que|(el|la) (dia|fecha) que (me|ustedes|usted|tu)|lo (antes|mas pronto) posible|de una|de inmediato|inmediat[oa](mente)?|disponibilidad inmediata)\b/;
+
+/** El día que dijo que llega (AAAA-MM-DD), «ya» si ya está, «cuando_digan» si viene cuando se le cite, o null si no se entiende. */
+export function fechaDeLlegada(texto: string | null | undefined, hoy: string): string | "ya" | "cuando_digan" | null {
+  const t = normalizar(texto ?? "");
+  if (!t) return null;
+  if (/\bya (estoy|vivo|llegue|me mude|me traslade|ando|me encuentro)\b|\b(estoy|vivo) (aqui|aca|ya) (en|mismo)\b/.test(t)) return "ya";
+  const existe = (anio: number, mes: number, dia: number) => {
+    const f = `${anio}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+    return dia >= 1 && dia <= 31 && new Date(`${f}T12:00:00Z`).getUTCDate() === dia ? f : null;
+  };
+  const anioHoy = Number(hoy.slice(0, 4));
+  const mesHoy = Number(hoy.slice(5, 7));
+  /** El año que deja la fecha más cerca de hoy; hasta cuatro meses atrás cuenta como que ya pasó. */
+  const enMes = (mes: number, dia: number) => {
+    const deEste = existe(anioHoy, mes, dia);
+    return deEste && deEste >= sumarDias(hoy, -120) ? deEste : existe(anioHoy + 1, mes, dia);
+  };
+  const conDia = /\b(\d{1,2})o? (?:del? (?:mes de )?)?([a-z]+)\b/g;
+  for (const m of t.matchAll(conDia)) {
+    const mes = m[2] === "setiembre" ? 8 : MESES.indexOf(m[2]);
+    if (mes < 0) continue;
+    const f = enMes(mes + 1, Number(m[1]));
+    return !f ? null : f <= hoy ? "ya" : f;
+  }
+  const dentroDe = /\b(?:en |dentro de )?(?:unos |unas |como )?(\d{1,2}|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince|veinte|treinta) (dias?|semanas?|mes|meses)\b/.exec(t);
+  if (dentroDe && !/\bhace\b/.test(t)) {
+    const n = NUMEROS[dentroDe[1]] ?? Number(dentroDe[1]);
+    return sumarDias(hoy, dentroDe[2].startsWith("semana") ? n * 7 : dentroDe[2].startsWith("mes") ? n * 30 : n);
+  }
+  const lunes = sumarDias(hoy, 8 - diaIso(hoy));
+  if (/\b(proxima|otra|siguiente) semana\b|\bsemana (que viene|entrante|siguiente)\b/.test(t)) return lunes;
+  if (/\bpasado manana\b/.test(t)) return sumarDias(hoy, 2);
+  if (/\b(manana mismo|(?:para|desde|a partir de|llego|viajo|salgo|estaria|estare) manana)\b|^manana$/.test(t)) return sumarDias(hoy, 1);
+  if (/\bhoy( mismo)?\b/.test(t)) return sumarDias(hoy, 1);
+  // «El viernes»: el que sigue (16-dic-2026).
+  const dia = DIAS.findIndex((x) => new RegExp(`\\b${normalizar(x)}\\b`).test(t));
+  if (dia >= 0) return sumarDias(hoy, (dia - (diaIso(hoy) % 7) + 7) % 7 || 7);
+  // «El 15», «desde el 5»: el próximo día con ese número.
+  const suelto = /\b(?:el|al|del) (?:dia )?(\d{1,2})\b(?! ?(?:de|del|a|am|pm|:|horas?)\b)/.exec(t);
+  if (suelto) {
+    for (let i = 0; i <= 2; i++) {
+      const f = existe(anioHoy + Math.floor((mesHoy - 1 + i) / 12), ((mesHoy - 1 + i) % 12) + 1, Number(suelto[1]));
+      if (f && f > hoy) return f;
+    }
+  }
+  const mes = MESES.findIndex((m) => new RegExp(`\\b${m}\\b`).test(t));
+  if (mes >= 0 && mes + 1 !== mesHoy) {
+    const f = enMes(mes + 1, /\b(mediados|mitad)\b/.test(t) ? 15 : /\b(finales|fin|final)\b/.test(t) ? 25 : 1);
+    if (f) return f <= hoy ? "ya" : f;
+  }
+  if (/\b(mediados|mitad) de(l)? mes\b/.test(t)) return hoy.slice(8) < "15" ? `${hoy.slice(0, 7)}-15` : null;
+  if (/\b(proximo|otro) mes\b|\bmes (que viene|entrante)\b/.test(t)) return existe(mesHoy === 12 ? anioHoy + 1 : anioHoy, (mesHoy % 12) + 1, 1);
+  if (CUANDO_DIGAN_RE.test(t)) return "cuando_digan";
+  return null;
+}
+
+/**
+ * Lo que se guarda en `llegada_ciudad` (28-dic-2026): «en 15 días» queda como «en
+ * 15 días (hacia el 12 de enero)». Sin la fecha, leído una semana después corría una semana más.
+ */
+export function llegadaConFecha(texto: string, hoy: string): string {
+  const f = fechaDeLlegada(texto, hoy);
+  if (!f || f === "ya" || f === "cuando_digan" || new RegExp(`\\b\\d{1,2}o? (?:del? )?(?:${MESES.join("|")})\\b`).test(normalizar(texto))) return texto;
+  return `${texto} (hacia el ${Number(f.slice(8))} de ${MESES[Number(f.slice(5, 7)) - 1]})`;
+}
+
+export type LlegadaLejos = { estado: "no_aplica" | "ya" | "cuando_digan" | "no_se_sabe" } | { estado: "fecha"; fecha: string };
+
+/** ¿Se sabe cuándo llega quien vive lejos? «no_aplica»: vive en la ciudad o en un municipio vecino. */
+export function llegadaLejos(p: { viveFuera: boolean; ciudad: string | null | undefined; llegada: string | null | undefined }, hoy: string): LlegadaLejos {
+  if (!p.viveFuera) return { estado: "no_aplica" };
+  const f = fechaDeLlegada(p.llegada, hoy);
+  if (f === "ya" || f === "cuando_digan") return { estado: f };
+  if (f) return { estado: "fecha", fecha: f };
+  const ciudad = normalizar(p.ciudad ?? "");
+  return { estado: CERCA.some((c) => ciudad.includes(c)) ? "no_aplica" : "no_se_sabe" };
+}
 
 /**
  * Desde qué día se puede citar a quien vive fuera (15-dic-2026): se le proponía
@@ -325,36 +502,38 @@ export const DIAS_DESDE_LEJOS = 3;
  * semana», «en 15 días»); si no se entiende, `DIAS_DESDE_LEJOS` días. null: sin límite.
  */
 export function noCitarAntesDe(p: { viveFuera: boolean; ciudad: string | null | undefined; llegada: string | null | undefined }, hoy: string): string | null {
-  if (!p.viveFuera) return null;
-  const ciudad = normalizar(p.ciudad ?? "");
-  const t = normalizar(p.llegada ?? "");
-  if (/\bya (estoy|vivo|llegue|me mude)\b/.test(t)) return null;
-  const tope = sumarDias(hoy, 45);
-  const dentro = (f: string) => (f > hoy && f <= tope ? f : null);
-  const [anio, mesHoy] = hoy.split("-").map(Number);
-  const enMes = (mes: number, dia: number) => dentro(`${mes < mesHoy ? anio + 1 : anio}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`);
-  const conDia = /\b(\d{1,2}) (?:de )?([a-z]+)\b/.exec(t);
-  if (conDia && MESES.includes(conDia[2]) && Number(conDia[1]) >= 1 && Number(conDia[1]) <= 28) {
-    const f = enMes(MESES.indexOf(conDia[2]) + 1, Number(conDia[1]));
-    if (f) return f;
-  }
-  const enDias = /\ben (?:unos |unas |como )?(\d{1,2}|una|dos|tres|quince|ocho) (dia|dias|semana|semanas)\b/.exec(t);
-  if (enDias) {
-    const n = { una: 1, dos: 2, tres: 3, ocho: 8, quince: 15 }[enDias[1] as "una"] ?? Number(enDias[1]);
-    const f = dentro(sumarDias(hoy, enDias[2].startsWith("semana") ? n * 7 : n));
-    if (f) return f;
-  }
-  if (/\b(proxima|otra|siguiente) semana\b|\bsemana (que viene|entrante|siguiente)\b/.test(t)) return sumarDias(hoy, 8 - diaIso(hoy));
-  // «El viernes»: el que sigue (16-dic-2026).
-  const dia = DIAS.findIndex((x) => new RegExp(`\\b${normalizar(x)}\\b`).test(t));
-  if (dia >= 0) return sumarDias(hoy, (dia - (diaIso(hoy) % 7) + 7) % 7 || 7);
-  const mes = MESES.findIndex((m) => new RegExp(`\\b${m}\\b`).test(t));
-  if (mes >= 0 && mes + 1 !== mesHoy) {
-    const f = enMes(mes + 1, 1);
-    if (f) return f;
-  }
-  if (CERCA.some((c) => ciudad.includes(c))) return null;
-  return sumarDias(hoy, DIAS_DESDE_LEJOS);
+  const l = llegadaLejos(p, hoy);
+  if (l.estado === "no_aplica" || l.estado === "ya") return null;
+  return l.estado === "fecha" && l.fecha <= sumarDias(hoy, DIAS_PROPUESTA_LEJOS) ? l.fecha : sumarDias(hoy, DIAS_DESDE_LEJOS);
+}
+
+/**
+ * Qué hacer con quien vive lejos y ya está listo para citar (28-dic-2026: de 26
+ * citados que viven lejos llegaron pocos). `preguntas`: cuándo se le preguntó, de la más nueva.
+ *  - proponer: se sabe cuándo llega y está cerca, o la opción está apagada;
+ *  - esperar: dijo una fecha lejana, o hace poco se le preguntó;
+ *  - preguntar: no se sabe y ya toca; - llamar: no contestó ninguna.
+ */
+export function pasoLlegada(
+  l: LlegadaLejos,
+  preguntas: readonly string[],
+  a: Pick<AjustesAgenda, "lejosEsperaLlegada" | "lejosPreguntarDias" | "lejosPreguntarVeces">,
+  ahora: Date
+): "proponer" | "esperar" | "preguntar" | "llamar" {
+  if (!a.lejosEsperaLlegada || l.estado === "no_aplica" || l.estado === "ya" || l.estado === "cuando_digan") return "proponer";
+  if (l.estado === "fecha") return l.fecha <= sumarDias(fechaBogota(ahora.toISOString()), DIAS_PROPUESTA_LEJOS) ? "proponer" : "esperar";
+  if (!preguntas.length) return "preguntar";
+  if (ahora.getTime() - Date.parse(preguntas[0]) < a.lejosPreguntarDias * 86_400_000) return "esperar";
+  return preguntas.length < a.lejosPreguntarVeces ? "preguntar" : "llamar";
+}
+
+/** ¿Lo que escribió dice cuándo llega? Solo mensajes claros: «mañana te aviso» o una pregunta no cuentan. */
+export function respondeLlegada(texto: string | null | undefined, hoy: string): ReturnType<typeof fechaDeLlegada> {
+  const t = normalizar(texto ?? "");
+  if (!t || t.length > 220 || /\?/.test(texto ?? "")) return null;
+  if (/\b(aviso|avisare|confirmo|confirmare|escribo|escribire|llamo|llamare|digo|dire|cuento|contare)\b/.test(t)) return null;
+  if (/\b(no se|no estoy segur[oa]|todavia no|aun no|no puedo|no voy|no me traslado|no sabria|no tengo (fecha|claro))\b/.test(t)) return null;
+  return fechaDeLlegada(texto, hoy);
 }
 
 const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];

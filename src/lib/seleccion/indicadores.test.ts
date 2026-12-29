@@ -97,6 +97,26 @@ test("tiempo en cada etapa: de su entrada a la de la siguiente alcanzada", () =>
   assert.equal(t.citado, null);
 });
 
+test("28-dic-2026: quien presentó la prueba asistió, y el creado ya contratado no mide los días", () => {
+  const ind = calcularIndicadoresSeleccion(
+    entrada({
+      procesos: [proceso("a"), proceso("b")],
+      citas: [
+        { proceso_id: "a", tipo: "prueba_manejo", estado: "no_asistio", fecha: "2026-11-17" },
+        { proceso_id: "b", tipo: "prueba_manejo", estado: "no_asistio", fecha: "2026-11-17" },
+      ],
+      pruebas: [{ proceso_id: "a", fecha: "2026-11-17" }, { proceso_id: "b", fecha: "2026-11-19" }],
+      contrataciones: [
+        { proceso_id: "a", inicio: "2026-11-10T12:00:00Z", contratado_at: "2026-11-19T12:00:00Z" },
+        { proceso_id: "b", inicio: "2026-11-19T12:00:00Z", contratado_at: "2026-11-19T12:00:00Z", sinRecorrido: true },
+      ],
+    })
+  );
+  assert.deepEqual([ind.clave.asistencia.asistieron, ind.clave.asistencia.noAsistieron], [1, 1]);
+  assert.equal(ind.contratadosEnPeriodo, 2);
+  assert.deepEqual([ind.clave.diasHastaContratar.n, ind.clave.diasHastaContratar.mediana], [1, 9 * 24 * H]);
+});
+
 test("los cinco indicadores de la junta", () => {
   const ind = calcularIndicadoresSeleccion(
     entrada({
@@ -135,9 +155,10 @@ test("los cinco indicadores de la junta", () => {
   // Asistencia: 1 de 2 con registro; la programada del 19 queda sin registrar.
   assert.deepEqual([k.asistencia.citas, k.asistencia.asistieron, k.asistencia.noAsistieron, k.asistencia.sinRegistrar, k.asistencia.pct], [3, 1, 1, 1, 50]);
   assert.equal(k.diasHastaContratar.mediana, 9 * 24 * H);
-  // Antecedentes: 2 automáticas + 1 reutilizada de 5 (sin la simulada).
-  assert.equal(k.antecedentes.total, 5);
-  assert.equal(k.antecedentes.pctAutomaticas, 60);
+  // Antecedentes: 2 automáticas + 1 reutilizada de 4 respondidas (sin la simulada; la que falló, aparte).
+  assert.equal(k.antecedentes.total, 4);
+  assert.equal(k.antecedentes.pctAutomaticas, 75);
+  assert.deepEqual([k.antecedentes.fallidas, k.antecedentes.enCurso], [1, 0]);
   // Costo: 0,75 USD + 2 consultas cobradas × 2.000 COP = 3.000 + 4.000.
   assert.equal(k.costo.consultasCroma, 2);
   assert.equal(k.costo.totalCop, 7000);

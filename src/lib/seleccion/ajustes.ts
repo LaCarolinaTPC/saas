@@ -45,6 +45,13 @@ const RANGOS: Record<string, [number, number]> = {
   ant_contraloria_anios_tolerado: [0, 50],
   ant_rnmc_max_toleradas: [0, 50],
   trm: [500, 20_000],
+  // 28-dic-2026: reintentos de las fuentes y quien vive lejos.
+  fuente_reintento1_minutos: [5, 1440],
+  fuente_reintento2_minutos: [5, 1440],
+  fuente_reintento3_minutos: [5, 1440],
+  fuente_reintento_despues_horas: [1, 72],
+  lejos_preguntar_dias: [1, 60],
+  lejos_preguntar_veces: [1, 5],
 };
 
 const RANGO_UNIDAD: Record<string, [number, number]> = {
@@ -79,7 +86,14 @@ const ACCIONES_REQUISITO: Record<string, string> = {
   descarta: "Propone cierre (cierra solo a los 30 min)",
   revision: "Revisión manual (no se cierra solo)",
 };
+/** Recordatorio de la prueba de manejo la tarde anterior (28-dic-2026). */
+const MODOS_VISPERA: Record<string, string> = {
+  siempre: "A todos los citados",
+  manana: "Solo si la prueba es en la mañana",
+  no: "No enviarlo",
+};
 export const OPCIONES_AJUSTE: Record<string, Record<string, string>> = {
+  recordatorio_vispera: MODOS_VISPERA,
   ant_policia_sin_respuesta: ACCIONES_SIN_RESPUESTA,
   ant_procuraduria_sin_respuesta: ACCIONES_SIN_RESPUESTA,
   ant_contraloria_sin_respuesta: ACCIONES_SIN_RESPUESTA,
@@ -109,7 +123,7 @@ export const OPCIONES_AJUSTE: Record<string, Record<string, string>> = {
 };
 
 /** Listas que pueden quedar vacías (lo normal es que una lista vacía sea un error). */
-const LISTAS_OPCIONALES = new Set(["notif_defecto_correos", "notif_defecto_copia", "notif_examenes_correos", "notif_examenes_copia", "notif_laboratorio_correos", "notif_laboratorio_copia", "notif_documentos_correos", "notif_documentos_copia", "notif_chats_correos", "notif_chats_copia", "notif_listo_copia", "antecedentes_alerta_correos", "antecedentes_alerta_copia", "reporte_diario_correos", "reporte_diario_copia", "ant_rnmc_palabras_revision", "ant_rnmc_palabras_toleradas", "ant_policia_palabras_revision", "ant_procuraduria_palabras_revision", "ant_contraloria_palabras_revision", "whatsapp_prueba_desarrollo", "alerta_servicios_correos", "alerta_servicios_copia", "listo_contratar_correos"]);
+const LISTAS_OPCIONALES = new Set(["causas_cierre_propias", "notif_defecto_correos", "notif_defecto_copia", "notif_examenes_correos", "notif_examenes_copia", "notif_laboratorio_correos", "notif_laboratorio_copia", "notif_documentos_correos", "notif_documentos_copia", "notif_chats_correos", "notif_chats_copia", "notif_listo_copia", "antecedentes_alerta_correos", "antecedentes_alerta_copia", "reporte_diario_correos", "reporte_diario_copia", "ant_rnmc_palabras_revision", "ant_rnmc_palabras_toleradas", "ant_policia_palabras_revision", "ant_procuraduria_palabras_revision", "ant_contraloria_palabras_revision", "whatsapp_prueba_desarrollo", "alerta_servicios_correos", "alerta_servicios_copia", "listo_contratar_correos"]);
 
 export type ValidacionAjuste = { ok: true; valor: unknown } | { ok: false; error: string };
 
@@ -189,6 +203,7 @@ export function validarAjuste(a: Pick<AjusteSeleccion, "clave" | "unidad" | "nom
         if (malos.length) return { ok: false, error: `Correos no válidos: ${malos.join(", ")}.` };
         return { ok: true, valor: [...new Set(lista.map((l) => l.toLowerCase()))] };
       }
+      if (a.clave === "causas_cierre_propias" && lista.some((l) => l.length > 100)) return { ok: false, error: `${a.nombre}: cada causa, hasta 100 caracteres.` };
       return { ok: true, valor: [...new Set(lista)] };
     }
     case "texto": {
@@ -237,7 +252,7 @@ export function mostrarValor(unidad: string, valor: unknown): string {
   switch (unidad) {
     case "opcion":
       // Las opciones de hoy comparten textos; una clave nueva con otros textos cae en el valor tal cual.
-      return ACCIONES_HALLAZGO[String(valor)] ?? ACCIONES_SIN_RESPUESTA[String(valor)] ?? (MODOS_PEDIR as Record<string, string>)[String(valor)] ?? String(valor);
+      return ACCIONES_HALLAZGO[String(valor)] ?? ACCIONES_SIN_RESPUESTA[String(valor)] ?? (MODOS_PEDIR as Record<string, string>)[String(valor)] ?? MODOS_VISPERA[String(valor)] ?? String(valor);
     case "si_no":
       return valor === true || valor === "true" ? "Sí" : "No";
     case "horas":

@@ -312,7 +312,7 @@ function CincoIndicadores({ ind }: P) {
         <Cifra
           etiqueta="Antecedentes automáticos"
           valor={pctTxt(k.antecedentes.pctAutomaticas)}
-          nota={k.antecedentes.total ? `${fmt(k.antecedentes.automaticas + k.antecedentes.reutilizadas)} de ${fmt(k.antecedentes.total)} consultas sin intervención` : "Sin consultas en este periodo"}
+          nota={k.antecedentes.total ? `${fmt(k.antecedentes.automaticas + k.antecedentes.reutilizadas)} de ${fmt(k.antecedentes.total)} consultas respondidas sin intervención${k.antecedentes.fallidas ? `; ${fmt(k.antecedentes.fallidas)} fallaron` : ""}` : "Sin consultas en este periodo"}
         />
         <Cifra
           etiqueta="Costo por aspirante"
@@ -483,6 +483,11 @@ function Recordatorios({ r }: R) {
       <div>
         <Subtitulo>Recordatorio de cita ({fmt(c.recordadas)} citas)</Subtitulo>
         <BarrasConPorcentaje filas={citas} total={c.recordadas} unidad="citas" anchoEtiqueta={200} />
+        {c.personasOtraFecha > 0 && (
+          <p className="mt-2 text-xs text-text-tertiary">
+            En total, {fmt(c.personasOtraFecha)} {c.personasOtraFecha === 1 ? "persona pidió" : "personas pidieron"} otra fecha, con o sin recordatorio.
+          </p>
+        )}
         {c.asistenciaConfirmadas.citas + c.asistenciaSinConfirmar.citas > 0 && (
           <p className="mt-2 text-xs text-text-tertiary">
             Asistieron {pctTxt(c.asistenciaConfirmadas.pct) ?? "—"} de las que confirmaron ({fmt(c.asistenciaConfirmadas.asistieron)} de {fmt(c.asistenciaConfirmadas.citas)}) y{" "}
@@ -748,6 +753,12 @@ function Antecedentes({ ind }: P) {
   return (
     <Seccion encabezado="Antecedentes y citas" ayuda="Consultas de antecedentes del periodo, sin las simuladas del chat de prueba.">
       <BarrasConPorcentaje filas={filas} total={ind.clave.antecedentes.total} unidad="consultas" anchoEtiqueta={200} />
+      {ind.clave.antecedentes.fallidas + ind.clave.antecedentes.enCurso > 0 && (
+        <p className="text-xs text-text-tertiary">
+          Aparte: {fmt(ind.clave.antecedentes.fallidas)} consultas fallaron (la fuente no respondió)
+          {ind.clave.antecedentes.enCurso > 0 ? ` y ${fmt(ind.clave.antecedentes.enCurso)} siguen en curso` : ""}. No cuentan en los porcentajes.
+        </p>
+      )}
       {asistencia.length > 0 && (
         <div>
           <Subtitulo>Asistencia por tipo de cita (citas ya pasadas)</Subtitulo>

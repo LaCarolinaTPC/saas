@@ -22,7 +22,7 @@ import {
 import { generarRespuesta, generarRespuestaLocal, type RespuestaModelo } from "@/lib/comunicaciones/agente/proveedores";
 import { notaRevision, type RespuestaConfigurada, type MotivoRegreso, type CitaAsistente, type FechaRechazada, type LicenciaVerificada, type ReglasSeleccion, type TurnoModelo } from "@/lib/comunicaciones/agente/motor";
 import { SISTEMA_EXTRACCION, interpretarExtraccion, transcribir, type DatosPrefiltro } from "../extraccion";
-import { corregirDatos, notasDeLoEscrito } from "../datos-escritos";
+import { corregirDatos, notasDeLoEscrito, yaConfirmamosLaEdad } from "../datos-escritos";
 import type { ReglasPreseleccion } from "../preseleccion";
 import { simularPreseleccion, type MensajeSimulado, type ResultadoConversacion } from "../simulacion";
 import type { TurnoCaso } from "./casos";
@@ -61,6 +61,8 @@ export interface ContextoSimulacion {
   regreso?: MotivoRegreso | null;
   /** Edad que ya se sabe (de lo leído del chat). */
   edad?: number | null;
+  /** Preguntar la edad para confirmarla antes de decirle que no cumple (ajuste «confirmar_edad»). */
+  confirmarEdad?: boolean;
   /** Saludo del catálogo de mensajes; el asistente lo usa en su primera respuesta. */
   bienvenida?: string;
   /** Nombre con el que se presenta el asistente. */
@@ -148,6 +150,7 @@ export async function responderSimulado(
       nombreAsistente: ctx.nombreAsistente ?? "",
       respuestas: ctx.respuestas ?? [],
       edad: ctx.edad ?? null,
+      confirmarEdad: !ctx.confirmarEdad ? null : yaConfirmamosLaEdad(historial.filter((m) => m.direccion === "saliente").map((m) => m.contenido)) ? "preguntada" : "preguntar",
       // Como el chat real: las fechas y los números que acaba de escribir, ya revisados.
       notasDatos: ctx.seguimientoRevision ? [] : notasDeLoEscrito(textoReciente(historial), HOY_BOGOTA(ctx.ahora ?? new Date()), ctx.requisitos ? { min: ctx.requisitos.edadMinima, max: ctx.requisitos.edadMaxima } : null),
     }
@@ -159,7 +162,7 @@ export async function responderSimulado(
     turnos.push({ role: "user", content: notaRevision(ctx.fechaRechazada, ctx.verificacionDemorada ?? false, ctx.licenciaVerificada, ctx.requisitos?.licencias) });
   }
   const r = await llamar(ctx.config, ctx.claves, sistema, turnos, ctx.local);
-  const { texto, motivo, reprogramar } = decidirRespuesta(r, ctx.autorizacion);
+  const { texto, motivo, reprogramar } = decidirRespuesta(r, ctx.autorizacion, "", ctx.nombreAsistente);
   return {
     texto,
     motivo,

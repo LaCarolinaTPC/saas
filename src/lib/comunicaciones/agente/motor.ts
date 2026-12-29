@@ -134,6 +134,8 @@ export interface ReglasSeleccion {
    * (GH, 1-dic-2026): se le pregunta antes que nada.
    */
   esperaTraslado?: string | null;
+  /** Vive lejos: se le preguntó qué día llega para proponerle la prueba y no ha contestado (28-dic-2026). */
+  esperaLlegada?: boolean;
   /**
    * El RUNT no respondió (Croma caído o en pausa) y no tenemos su licencia:
    * el asistente le pide la categoría y una foto de la licencia (24-nov-2026).
@@ -179,6 +181,11 @@ export interface ReglasSeleccion {
   edad?: number | null;
   /** Revisión por código de las fechas y los números que acaba de escribir (notasDeLoEscrito). */
   notasDatos?: string[];
+  /**
+   * Edad fuera del rango (28-dic-2026): «preguntar» = confirmarla antes de
+   * decirle que no cumple; «preguntada» = ya se le pidió confirmarla en este chat.
+   */
+  confirmarEdad?: "preguntar" | "preguntada" | null;
 }
 
 export type MotivoRegreso = "incomunicado" | "residencia" | "licencia" | "edad" | "autorizacion" | "desistimiento";
@@ -193,13 +200,19 @@ export interface ExamenAsistente {
   hora: string;
   /** Laboratorio y dirección. */
   lugar: string | null;
-  /** Si es hoy o mañana (el modelo se confundía con la fecha: «como la fecha ya pasó»). */
-  cuando: "hoy" | "mañana" | null;
+  /** Si es hoy o mañana (el modelo se confundía con la fecha: «como la fecha ya pasó»); «pasada», la de hoy que ya fue. */
+  cuando: "hoy" | "mañana" | "pasada" | null;
 }
 
 /** Lo que sabe el asistente de la cita de exámenes (27-nov-2026). */
 export function reglasExamen(e: ExamenAsistente | null | undefined): string[] {
   if (!e) return [];
+  if (e.cuando === "pasada")
+    return [
+      "",
+      "Cita de exámenes médicos:",
+      `- Tenía la ${e.fase === 1 ? "primera" : "segunda"} fase de exámenes médicos hoy, ${e.fecha}, a las ${e.hora}${e.lugar ? ` en ${e.lugar}` : ""}, y esa hora ya pasó. No le digas que lo esperan ni que la cita es hoy. Si fue, agradécele y dile que Gestión Humana le escribe cuando lleguen los resultados. Si no pudo ir, dile que Gestión Humana le da otra fecha.`,
+    ];
   const dia = e.cuando ? `${e.cuando}, ${e.fecha},` : `el ${e.fecha}`;
   return [
     "",
@@ -306,6 +319,8 @@ export interface CitaAsistente {
   citacionAparte?: boolean;
   /** AAAA-MM-DD de la cita (o de la propuesta). */
   fechaIso?: string;
+  /** Hoy, mañana o ya pasada (28-dic-2026: dijo «mañana, miércoles 16» el jueves 17). */
+  cuando?: "hoy" | "mañana" | "pasada" | null;
   /** Vive fuera y dijo que se traslada: el traslado corre por su cuenta (GH, 1-dic-2026). */
   trasladoPorSuCuenta?: boolean;
 }
@@ -353,11 +368,16 @@ function reglasCita(c: CitaAsistente | null | undefined): string[] {
       ]
     : [];
   if (c.propuesta) return reglasPropuesta(c, que, lugar, siguiente, traslado);
+  // Ya pasó y nadie ha registrado si vino: no se le anuncia como si faltara.
+  const pasada = c.cuando === "pasada" && !c.noAsistio;
+  const dia = c.cuando === "hoy" || c.cuando === "mañana" ? `${c.cuando}, ${c.fecha},` : `el ${c.fecha}`;
   const mover =
     c.puedeReprogramar && siguiente
       ? [
           c.noAsistio
             ? `- Si escribe, primero pregúntale con amabilidad qué pasó, por qué no pudo llegar. No le ofrezcas fechas antes de saberlo.`
+            : pasada
+              ? `- Solo si dice que no pudo ir: pregúntale con amabilidad qué pasó antes de ofrecerle otra fecha.`
             : `- Solo si la persona dice que no puede ir, que ya no puede (aunque antes haya confirmado) o pide otra fecha u otra hora: no pases la conversación a una persona ni le ofrezcas otra fecha todavía. Primero pregúntale con amabilidad por qué no puede ir.`,
           c.noAsistio
             ? `- Cuando te cuente, muéstrale que lo entiendes y anímala a seguir en el proceso.`
@@ -366,14 +386,16 @@ function reglasCita(c: CitaAsistente | null | undefined): string[] {
           `- Si acepta ese día, confírmale el día y la hora nuevos, recuérdale el lugar y termina el mensaje con la marca [[REPROGRAMAR:${siguiente.fecha}]]. El sistema quita la marca y mueve la cita: nunca digas que quedó reprogramada sin escribir la marca, y escríbela una sola vez. No uses la marca con ninguna otra fecha.`,
           `- Si propone por su cuenta otro día (más lejano, un fin de semana) u otra hora, explícale con amabilidad que, para que su proceso avance sin demoras, la cita solo se puede mover al siguiente día disponible, ${siguiente.texto} a las ${siguiente.hora}, y pregúntale si puede ese. No inventes otros motivos (como que no hay cupo o que el profesor no puede).`,
           `- Si ese día tampoco puede, no propongas más fechas: dile que una persona de Gestión Humana le escribirá para acordarlo y termina el mensaje con ${MARCA_TRANSFERIR}.`,
-          ...(c.noAsistio ? [] : ["- Nunca ofrezcas cambiar la fecha ni escribas la marca si la persona no ha dicho que no puede: si confirma, pregunta algo o solo saluda, la cita se queda como está."]),
+          ...(c.noAsistio || pasada ? [] : ["- Nunca ofrezcas cambiar la fecha ni escribas la marca si la persona no ha dicho que no puede: si confirma, pregunta algo o solo saluda, la cita se queda como está."]),
         ]
       : [
           `- Si dice que no puede ir o pide otra fecha, pregúntale con amabilidad por qué; luego dile que una persona de Gestión Humana le escribirá para acordar la nueva fecha (${c.puedeReprogramar ? "no hay días disponibles para ofrecerle" : "ya cambió la cita varias veces"}) y termina el mensaje con ${MARCA_TRANSFERIR}. No propongas fechas tú.`,
         ];
   const estado = c.noAsistio
     ? `- Esta persona estaba citada a ${que} el ${c.fecha} a las ${c.hora}${lugar}, pero no llegó. No la regañes.`
-    : `- Esta persona está citada a ${que} el ${c.fecha} a las ${c.hora}${lugar}. ${
+    : pasada
+      ? `- Esta persona estaba citada a ${que} el ${c.fecha} a las ${c.hora}${lugar}. Esa fecha y hora ya pasaron y todavía no está registrado si vino. No le digas que lo esperamos, ni que la cita es hoy o mañana, ni le pidas que confirme. Si cuenta que ya la hizo, agradécele y dile que Gestión Humana le escribe con los siguientes pasos; si no lo ha dicho, pregúntale si pudo venir.`
+      : `- Esta persona está citada a ${que} ${dia} a las ${c.hora}${lugar}. ${
         c.pideOtraFecha
           ? "Dijo que no puede y todavía no se ha movido la cita: si no sabes por qué, pregúntale el motivo antes de ofrecerle otro día."
           : c.confirmada
@@ -388,10 +410,20 @@ function reglasCita(c: CitaAsistente | null | undefined): string[] {
     ruta
       ? "- Si pregunta cuándo, a qué hora o dónde es, respóndele con esos datos exactos. En la salida va con el profesor de manejo a aprender las rutas."
       : "- Si pregunta cuándo, a qué hora o dónde es, respóndele con esos datos exactos. Si pregunta qué debe llevar: zapatos cerrados y la hoja de vida impresa, y los lentes si su licencia los exige.",
-    ...(c.noAsistio ? [] : ["- Si confirma que viene, agradécele y dile que lo esperamos ese día. Si todavía no ha confirmado y escribe por otra cosa, respóndele y pregúntale al final si nos confirma que viene."]),
+    ...(c.noAsistio || pasada ? [] : ["- Si confirma que viene, agradécele y dile que lo esperamos ese día. Si todavía no ha confirmado y escribe por otra cosa, respóndele y pregúntale al final si nos confirma que viene."]),
     ...traslado,
     ...mover,
     "- Si dice que ya no le interesa, agradécele con amabilidad y dile que dejamos registrada su decisión.",
+  ];
+}
+
+/** Vive lejos y no ha dicho qué día llega (28-dic-2026, ajuste `lejos_espera_llegada`). */
+function reglasEsperaLlegada(espera: boolean | undefined): string[] {
+  if (!espera) return [];
+  return [
+    "",
+    "Falta saber qué día llega:",
+    "- Ya puede presentar la prueba de manejo, pero vive lejos: le preguntamos qué día estaría en Barranquilla o Soledad para proponerle una fecha. Responde lo que pregunte y, si todavía no lo ha dicho, pídele un día aproximado. Si dice que no sabe, dile que nos escriba cuando lo tenga claro y no se lo repitas. No propongas tú fechas ni horas para la prueba.",
   ];
 }
 
@@ -552,6 +584,7 @@ export function resultadoLicenciaSeguimiento(lv: LicenciaVerificada | null | und
   const motivo = lv.motivo.replace(/\.$/, "");
   switch (lv.estado) {
     case "no_cumple":
+      if (lv.insiste) return "Resultado: en el RUNT todavía no aparece la licencia que dice tener. Díselo con amabilidad, dile que una persona de Gestión Humana la va a revisar y, si no la ha mandado, pídele una foto de la licencia por ambos lados. No le digas que no fue preseleccionado y no le hagas otras preguntas en este mensaje.";
       return lv.auditiva
         ? "Resultado: su licencia tiene una restricción que no permite este cargo. Dile con amabilidad que por ahora no fue preseleccionado porque las restricciones de su licencia no lo permiten (sin mencionar diagnósticos ni salud), agradécele el interés y despídete. No le hagas más preguntas ni le pidas documentos."
         : `Resultado: según el RUNT su licencia no sirve para el cargo (${motivo}). Dile con amabilidad que por ahora no fue preseleccionado, explícale en palabras sencillas que el cargo pide licencia ${enLista(licencias)} vigente, ${despedida}`;
@@ -595,6 +628,8 @@ export interface LicenciaVerificada {
   lentes?: boolean;
   /** No cumple por una restricción de pérdida auditiva: no se le menciona el diagnóstico. */
   auditiva?: boolean;
+  /** No cumple, pero insiste en que sí la tiene: la revisa una persona (28-dic-2026). */
+  insiste?: boolean;
 }
 
 /** Reglas según lo que dijo el RUNT de la licencia (pedido de GH del 17-nov-2026). */
@@ -627,6 +662,12 @@ function reglasLicencia(lv: LicenciaVerificada | null | undefined, licencias: st
             categoria,
           ];
     case "no_cumple":
+      if (lv.insiste) {
+        return [
+          "- En el RUNT no aparece la licencia que pide el cargo, pero esta persona dice que sí la tiene (el RUNT puede demorarse en mostrar una licencia recién sacada o renovada). Dile con amabilidad que en el RUNT todavía no nos aparece y que una persona de Gestión Humana la va a revisar. No le digas que no fue preseleccionado, ni que cumple, ni cuándo le van a responder.",
+          "- Si todavía no ha mandado la foto de la licencia, pídesela una sola vez, por ambos lados. Si ya la mandó o ya se la pediste, no se la pidas otra vez. No le pidas más datos ni documentos mientras se revisa.",
+        ];
+      }
       return [
         lv.auditiva
           ? `- Gestión Humana ya verificó la licencia de esta persona en el RUNT y tiene una restricción que no permite este cargo. En tu próximo mensaje ${noPreseleccionado} porque las restricciones de su licencia no lo permiten. No menciones diagnósticos ni detalles de salud, ${despedida}`
@@ -703,6 +744,24 @@ export function reglasSeleccion(
     fechaRechazada,
     verificacionDemorada,
   };
+}
+
+/**
+ * Edad fuera del rango (28-dic-2026: a cuatro personas se les dijo que no por
+ * una fecha mal leída, casi siempre la de expedición de la cédula).
+ */
+function reglasConfirmarEdad(modo: "preguntar" | "preguntada" | null | undefined): string[] {
+  if (modo === "preguntar") {
+    return [
+      "- Edad fuera del rango: antes de decirle que no cumple, confírmala, aunque la regla anterior diga que se lo digas. Hazle una sola pregunta que empiece por «Para confirmar:» y repita la fecha completa o la edad que entendiste, por ejemplo «Para confirmar: ¿naciste el 5 de marzo de 1965?» o «Para confirmar: ¿tienes 61 años?». Muchas veces esa fecha es la de expedición de la cédula o quedó mal escrita. En ese mensaje no le digas que no cumple, no le digas qué edad pide el cargo ni le preguntes otra cosa.",
+    ];
+  }
+  if (modo === "preguntada") {
+    return [
+      "- Edad: ya le pediste que la confirmara. Si la confirmó y queda fuera del rango, díselo con amabilidad como en la regla anterior. Si la corrigió, vale la nueva: con ella dentro del rango sigue con el proceso. Si no contestó a esa pregunta, repítesela en vez de decirle que no cumple.",
+    ];
+  }
+  return [];
 }
 
 /** Pregunta de la lista sobre si ya trabajó en la empresa (se revisa con la cédula, no se pregunta). */
@@ -844,6 +903,7 @@ export function construirSistema(
     : [
         `- Requisitos del cargo: tener entre ${requisitos.edadMinima} y ${requisitos.edadMaxima} años; vivir en ${enLista(requisitos.ciudades)}, o estar dispuesto a trasladarse por sus propios medios (si lo acepta, cumple: no lo trates como caso especial); licencia de categoría ${enLista(requisitos.licencias)} (no importa desde cuándo la tiene).`,
         "- Si por lo que dijo es claro que no cumple uno de esos requisitos (edad fuera del rango, otra categoría de licencia, dice que no tiene licencia de conducción —si la tiene en trámite, sí sigue—, o vive fuera y sigue sin querer trasladarse después de los intentos que se explican abajo), díselo con amabilidad: que por ahora no fue preseleccionado para el cargo, qué pide el cargo, agradécele el interés e invítalo a escribirnos cuando lo cumpla. No le pidas ningún dato (ni la cédula, ni documentos, ni la autorización), aunque te falten y aunque otras instrucciones digan que los pidas, ni le digas que queda registrado; y no pases la conversación a una persona. Si después cambia o corrige esa respuesta (por ejemplo, ahora sí acepta trasladarse o aclara su edad o su licencia) y con eso cumple, agradécele y sigue con el proceso normalmente desde donde quedó, sin repetir lo que ya respondió. Si escribe otra cosa, respóndele con amabilidad y despídete. Nunca uses palabras como «descartado» o «rechazado».",
+        ...reglasConfirmarEdad(seleccion.confirmarEdad),
         "- Las multas, la experiencia o la disponibilidad no son motivo para decirle que no cumple: eso lo revisa Gestión Humana. La vigencia de la licencia solo cuenta según lo que diga el RUNT (ver abajo).",
         "- No preguntes la fecha de vencimiento de la licencia ni el valor de las multas (tampoco si un número que mandó es esa fecha): Gestión Humana los consulta directamente. Si la persona los cuenta por su cuenta, agradécele y sigue con lo que falte.",
         "- No le digas que cumple todos los requisitos mientras no sepas su fecha de nacimiento (o su edad), dónde vive (o si aceptó trasladarse por su cuenta) y la categoría de su licencia.",
@@ -966,7 +1026,7 @@ export function construirSistema(
       ];
 
   const cita = reglasCita(seleccion.cita);
-  const traslado = seleccion.cita ? [] : reglasEsperaTraslado(seleccion.esperaTraslado);
+  const traslado = seleccion.cita ? [] : [...reglasEsperaTraslado(seleccion.esperaTraslado), ...reglasEsperaLlegada(seleccion.esperaLlegada)];
   const regreso = reglasRegreso(seleccion.regreso, requisitos?.ciudades ?? [], requisitos?.licencias ?? []);
   const saludo = reglasBienvenida(hayProceso && !seleccion.regreso && !seleccion.seguimientoRevision ? seleccion.bienvenida : "", nombre);
 
@@ -1139,7 +1199,9 @@ export function decidirRespuesta(
   r: { texto: string; rechazo: boolean },
   autorizacion = "",
   /** Nombre de pila, si se sabe: rellena un hueco como «{{nombre}}». */
-  nombre = ""
+  nombre = "",
+  /** Cómo se llama el asistente: para quitar «Angie lo anota... no, perdón: …». */
+  asistente = ""
 ): {
   texto: string;
   motivo: MotivoTransferencia | null;
@@ -1152,7 +1214,7 @@ export function decidirRespuesta(
   const siNo = tieneMarcaSiNo(sinMarca.texto);
   const { texto: completo, transferir } = interpretarRespuesta(sinMarca.texto, autorizacion);
   // Lo interno que se le escapó al modelo no sale (15-dic-2026). Si no queda nada, pasa a una persona.
-  const texto = limpiarTextoInterno(completo, nombre);
+  const texto = limpiarTextoInterno(completo, nombre, asistente);
   const motivo: MotivoTransferencia | null = r.rechazo ? "rechazo" : transferir ? "marca" : !texto ? "vacio" : null;
   // Con la autorización en el mismo mensaje un «Sí» sería ambiguo: va como texto.
   const conLegal = Boolean(autorizacion.trim()) && completo.includes(autorizacion.trim());

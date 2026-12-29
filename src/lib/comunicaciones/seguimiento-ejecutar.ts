@@ -27,10 +27,11 @@ import {
 } from "./seguimiento";
 import { PREFILTRO_VACIO, datosDelChatCompletos, type DatosPrefiltro } from "@/lib/seleccion/extraccion";
 import type { ReglasPreseleccion } from "@/lib/seleccion/preseleccion";
-import { diceQueNoSigue, leDijimosQueNoSigue, requisitoIncumplido } from "@/lib/seleccion/a-quien-escribir";
+import { diceQueNoSigue, requisitoIncumplido, yaLeDijimosQueNo } from "@/lib/seleccion/a-quien-escribir";
 import { nombreParaSaludar } from "@/lib/seleccion/nombres-pila";
 import { leerReglas } from "@/lib/seleccion/servidor";
 import { topeAlcanzado } from "@/lib/seleccion/consumos-servidor";
+import { procesosEnEspera } from "@/lib/seleccion/volver-a-contactar-servidor";
 import { conversacionesDeLaboratorio } from "@/lib/seleccion/laboratorio-servidor";
 
 /** Tope de recordatorios por corrida (la siguiente, en 15 min, sigue con el resto). */
@@ -91,6 +92,7 @@ export async function escribirConfigSeguimiento(c: ConfigSeguimiento, email: str
 
 type Fila = {
   id: string;
+  proceso_id?: string | null;
   estado: string | null;
   ultimo_mensaje_at: string;
   ultimo_entrante_at: string | null;
@@ -104,7 +106,7 @@ type Fila = {
 };
 
 const SELECT_BASE =
-  "id, estado, ultimo_mensaje_at, ultimo_entrante_at, seguimiento_enviado_at, seguimiento_escalado_at, requiere_humano, prefiltro, wa_contactos(telefono, nombre), procesos_contratacion(estado, nombre, preseleccion)";
+  "id, proceso_id, estado, ultimo_mensaje_at, ultimo_entrante_at, seguimiento_enviado_at, seguimiento_escalado_at, requiere_humano, prefiltro, wa_contactos(telefono, nombre), procesos_contratacion(estado, nombre, preseleccion)";
 const SELECT = `${SELECT_BASE}, seguimiento_conteo`;
 
 /** ¿Falta la columna seguimiento_conteo? (migración 20261119145413 sin aplicar) */
@@ -193,10 +195,12 @@ export async function ejecutarSeguimiento(ahora: Date = new Date()): Promise<Res
   // Los laboratorios no son aspirantes: nunca se les recuerda ni se marcan para GH.
   const laboratorios = await conversacionesDeLaboratorio(((candidatas ?? []) as unknown as Fila[]).map((f) => f.id));
 
+  // Con fecha en «Volver a contactar el…» (28-dic-2026) no se les recuerda.
+  const enEspera = sinEnvios ? new Set<string>() : await procesosEnEspera(ahora);
   const tocan = sinEnvios
     ? []
     : ((candidatas ?? []) as unknown as Fila[])
-        .filter((f) => !laboratorios.has(f.id))
+        .filter((f) => !laboratorios.has(f.id) && !(f.proceso_id && enEspera.has(f.proceso_id)))
         .map((f) => ({ f, conv: aConversacion(f, reglas, ahora) }))
         .filter(({ conv }) => debeRecordar(conv, ahora, cfgRecordar));
   // Cuántas veces se le ha insistido esta semana, conteste o no (16-dic-2026).
@@ -209,7 +213,7 @@ export async function ejecutarSeguimiento(ahora: Date = new Date()): Promise<Res
     if (!contacto) continue;
     // Lo último que se habló (15-dic-2026): a quien dijo que no, o a quien le dijimos que no, no se le insiste.
     const ultimos = await ultimosTextos(f.id);
-    if (diceQueNoSigue(ultimos.entrante) || leDijimosQueNoSigue(ultimos.nuestro)) continue;
+    if (diceQueNoSigue(ultimos.entrante) || yaLeDijimosQueNo(ultimos.nuestros)) continue;
     // Se reserva antes de enviar: si otra corrida la tomó primero, no se repite.
     const cambios: Record<string, unknown> = { seguimiento_enviado_at: ahora.toISOString() };
     if (conConteo) cambios.seguimiento_conteo = recordatoriosEnviados(conv) + 1;

@@ -20,7 +20,7 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ActorProceso } from "@/lib/contratacion/servidor";
 import { confirmarAviso, descartarAviso, leerYGuardarAvisos, procesarMensajeLaboratorio } from "@/lib/seleccion/laboratorio-lectura";
-import { asignarLaboratorio, enviarOrdenAlCitar, hiloLaboratorio, leerLaboratorios } from "@/lib/seleccion/laboratorios-servidor";
+import { asignarLaboratorio, enviarOrdenAlCitar, enviarOrdenLaboratorio, hiloLaboratorio, leerLaboratorios } from "@/lib/seleccion/laboratorios-servidor";
 import { cerrarPorExamenes, decidirNoApto, examenesPorRevisar, registrarExamen } from "@/lib/seleccion/examenes-servidor";
 import { crearCitaSimple } from "@/lib/seleccion/agenda-servidor";
 import { cambiarEstadoProceso } from "@/lib/contratacion/servidor";
@@ -32,6 +32,7 @@ import { atiende } from "@/lib/seleccion/laboratorios";
 import { horaEnTexto } from "@/lib/seleccion/agenda";
 import { horaBogota } from "@/lib/comunicaciones/seguimiento";
 import { fechaBogota } from "@/lib/tesoreria/recobros";
+import { esFestivo } from "@/lib/tesoreria/calendario-pago";
 import { preguntaExamenDeConversacion, procesarRespuestaExamenes } from "@/lib/seleccion/respuestas-examenes-servidor";
 
 if (process.env.GESTIVO_ENTORNO !== "desarrollo") throw new Error("Solo en desarrollo (WhatsApp simulado).");
@@ -198,8 +199,12 @@ try {
   if (rescate) {
     const antes = await enviarAExamenes(fp.id, actor, { fecha: hoyB, hora: "00:01", laboratorioId: rescate.id });
     revisar("no deja una hora anterior a este momento", !antes.ok && /anteriores/.test(antes.error ?? ""), antes);
-    const festivo = await enviarAExamenes(fp.id, actor, { fecha: "2026-12-08", hora: "07:00", laboratorioId: rescate.id });
-    revisar("no deja un festivo (8 de diciembre)", !festivo.ok && /festivo/.test(festivo.error ?? ""), festivo);
+    // El siguiente festivo que no sea domingo (era una fecha fija y ya pasó).
+    const f = new Date(`${hoyB}T12:00:00Z`);
+    do f.setUTCDate(f.getUTCDate() + 1); while (f.getUTCDay() === 0 || !esFestivo(f.toISOString().slice(0, 10)));
+    const diaFestivo = f.toISOString().slice(0, 10);
+    const festivo = await enviarAExamenes(fp.id, actor, { fecha: diaFestivo, hora: "07:00", laboratorioId: rescate.id });
+    revisar(`no deja un festivo (${diaFestivo})`, !festivo.ok && /festivo/.test(festivo.error ?? ""), festivo);
     // El próximo miércoles, de la otra semana (era una fecha fija y ya pasó): ese laboratorio solo atiende los domingos.
     const miercoles = new Date(`${hoyB}T12:00:00Z`);
     miercoles.setUTCDate(miercoles.getUTCDate() + 7 + ((3 - miercoles.getUTCDay() + 7) % 7));
@@ -245,6 +250,15 @@ try {
     const citaId = await crearCitaSimple(o.id, "examen_f1", { fecha, hora: "06:30" }, actor);
     const c = { id: citaId };
     await enviarOrdenAlCitar(c!.id as string, actor);
+    if (lab.canal === "correo") {
+      // Por correo la orden no sale al citar: va con las demás en el correo del día. Aquí solo se simula, para no escribirle al laboratorio.
+      const { data: espera } = await db.from("seleccion_citas").select("orden_laboratorio_at").eq("id", c!.id).single();
+      const { count: antes } = await db.from("seleccion_envios_laboratorio").select("id", { count: "exact", head: true }).contains("proceso_ids", [o.id]);
+      revisar(`${lab.nombre} (correo): al citar no sale, espera el correo del día`, asig.ok && !espera?.orden_laboratorio_at && antes === 0, { asig, espera, antes });
+      const sim = await enviarOrdenLaboratorio(lab.id, fecha, actor, { citaIds: [c!.id as string], simular: true });
+      revisar(`${lab.nombre} (correo): la orden de ese día lo lleva (simulada)`, sim.ok && sim.simulado && sim.vista?.aspirantes.length === 1, { ok: sim.ok, error: sim.error, detalle: sim.detalle });
+      continue;
+    }
     const { data: c2 } = await db.from("seleccion_citas").select("orden_laboratorio_at").eq("id", c!.id).single();
     const { data: envs } = await db.from("seleccion_envios_laboratorio").select("canal, resultado, proceso_ids").contains("proceso_ids", [o.id]);
     // Con el laboratorio apuntando a un destino de prueba sale de verdad («enviado»); si no, simulada.

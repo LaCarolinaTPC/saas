@@ -10,7 +10,7 @@ import { cromaPausado, siCromaActivo } from "./pausa";
 import { encenderLasQueVolvieron, fuenteApagada, frenada, frenadas, mensajeApagada } from "./fuentes-apagadas-servidor";
 import { esperarConsulta, hayConsultaEnCurso, tomarConsulta, unaALaVez } from "./en-curso";
 import { apellidoEnNombre } from "./nombres";
-import { porQueNoConsultarRnmc, quedaTiempo, tocaReintentar, type FallaFuente } from "./reintentos";
+import { esperasFuente, pasoFuente, porQueNoConsultarRnmc, quedaTiempo, tocaReintentar, type EsperasFuente, type FallaFuente } from "./reintentos";
 import { completarConductaRnmc, proveedorRnmcPortal } from "./rnmc-portal";
 
 /** ¿Se usa el portal de la Policía cuando Croma no responde? Ajuste `rnmc_respaldo_portal` (sin él, sí). */
@@ -1637,7 +1637,55 @@ async function consultarFuenteAntecedentes(procesoId: string, cedula: string, fu
     .limit(1)
     .maybeSingle();
   if (previa && !forzar) return;
+  // Viene fallando: se espera cada vez más, también cuando escribe en el chat (28-dic-2026).
+  if (!forzar && !(await pasoDeFuente(procesoId, cedula, fuente)).consultar) return;
   await unaALaVez<void>(procesoId, fuente, () => consultarFuenteAhora(procesoId, cedula, fuente, proveedor, actor), undefined);
+}
+
+/** Procuraduría y Contraloría: las que fallan por ratos largos. */
+const FUENTES_CON_ESPERA = ["procuraduria", "contraloria"] as const;
+
+async function leerEsperas(): Promise<EsperasFuente> {
+  const { data } = await createAdminClient().from("seleccion_ajustes").select("clave, valor").like("clave", "fuente_reintento%");
+  return esperasFuente(data ?? []);
+}
+
+/** Las fallas seguidas de esa fuente con esa cédula (hasta la última respuesta buena o revisión a mano) y qué toca. */
+async function pasoDeFuente(procesoId: string, cedula: string, fuente: string, esperas?: EsperasFuente): Promise<{ consultar: boolean; agotada: boolean }> {
+  const [{ data }, e] = await Promise.all([
+    createAdminClient()
+      .from("verificaciones_externas")
+      .select("estado, error, created_at")
+      .eq("proceso_id", procesoId)
+      .eq("fuente", fuente)
+      .eq("cedula", cedula)
+      .neq("estado", "reiniciada")
+      .order("created_at", { ascending: false })
+      .limit(12),
+    esperas ?? leerEsperas(),
+  ]);
+  const filas = (data ?? []) as { estado: string; error: string | null; created_at: string }[];
+  const hasta = filas.findIndex((f) => f.estado !== "error");
+  return pasoFuente((hasta < 0 ? filas : filas.slice(0, hasta)).filter((f) => errorDeCroma(f.error)), e);
+}
+
+/**
+ * Las que ya fallaron después de todas las esperas quedan para que una persona las
+ * revise a mano: aviso y correo una sola vez por proceso (28-dic-2026). Gestivo
+ * sigue probando cada tantas horas; si la fuente responde, vale esa respuesta.
+ */
+async function avisarFuentesAgotadas(procesoId: string, ev: EvaluacionAntecedentes | null): Promise<void> {
+  const faltan = (ev?.fuentes ?? []).filter((f) => f.estado === "sin_consultar" || f.estado === "error").map((f) => f.fuente as string);
+  const candidatas = FUENTES_CON_ESPERA.filter((f) => faltan.includes(f));
+  if (!candidatas.length) return;
+  const cedula = await cedulaDeProceso(procesoId);
+  if (!cedula) return;
+  const esperas = await leerEsperas();
+  const agotadas: string[] = [];
+  for (const f of candidatas) if ((await pasoDeFuente(procesoId, cedula, f, esperas)).agotada) agotadas.push(f);
+  if (!agotadas.length) return;
+  const { alertarAntecedentes } = await import("@/lib/seleccion/alerta-antecedentes-servidor");
+  await alertarAntecedentes(procesoId, "sin_respuesta", agotadas);
 }
 
 async function consultarFuenteAhora(
@@ -1710,6 +1758,7 @@ export async function consultarAntecedentesProceso(
   const evaluacion = await evaluarAntecedentesProceso(procesoId);
   await marcarListoParaCitar(procesoId);
   await marcarRevisionAntecedentes(procesoId).catch((e) => console.error("[seleccion] revisión de antecedentes:", e));
+  await avisarFuentesAgotadas(procesoId, evaluacion).catch((e) => console.error("[seleccion] fuentes sin respuesta:", e));
   return evaluacion;
 }
 
@@ -1765,7 +1814,8 @@ export async function resolverAntecedentesPendientes(limite = 20): Promise<{ rev
  * Freno para no insistir contra una fuente caída (RNMC y Procuraduría son
  * consultas en línea que el 18-nov-2026 se colgaron por horas; repetir puede
  * hacer que bloqueen): cada 30 min y, después de 8 intentos en 24 h, cada 3
- * horas (tocaReintentar). Mientras tanto sigue en «Antecedentes» y Gestión
+ * horas (tocaReintentar). Policía y RNMC; la Procuraduría y la Contraloría
+ * esperan cada una por su lado (pasoDeFuente). Mientras tanto sigue en «Antecedentes» y Gestión
  * Humana lo puede revisar a mano.
  */
 async function puedeReintentarAntecedentes(procesoId: string): Promise<boolean> {
@@ -1774,7 +1824,7 @@ async function puedeReintentarAntecedentes(procesoId: string): Promise<boolean> 
     .from("verificaciones_externas")
     .select("fuente, error, created_at")
     .eq("proceso_id", procesoId)
-    .in("fuente", ["policia", "procuraduria", "contraloria", "rnmc"])
+    .in("fuente", ["policia", "rnmc"])
     .eq("estado", "error")
     .gte("created_at", desde)
     .order("created_at", { ascending: false })
@@ -1801,10 +1851,13 @@ async function algoPorConsultar(
         .map((f) => f.fuente)
         .filter((f) => !frenadasAhora.has(f) || (f === "rnmc" && conPortal))
     : [];
-  if (!soloRnmc && (!ev || faltan.some((f) => f !== "rnmc"))) return true;
-  if (!faltan.includes("rnmc")) return false;
+  if (!soloRnmc && (!ev || faltan.includes("policia"))) return true;
   const cedula = await cedulaDeProceso(procesoId);
-  return !!cedula && porQueNoConsultarRnmc(await filasRnmc(procesoId, cedula), await fechaExpedicionDe(procesoId)) === null;
+  if (!cedula) return false;
+  // La Procuraduría y la Contraloría esperan cada una por su lado: si a ninguna le toca, no gastan el cupo.
+  if (!soloRnmc) for (const f of FUENTES_CON_ESPERA) if (faltan.includes(f) && (await pasoDeFuente(procesoId, cedula, f)).consultar) return true;
+  if (!faltan.includes("rnmc")) return false;
+  return porQueNoConsultarRnmc(await filasRnmc(procesoId, cedula), await fechaExpedicionDe(procesoId)) === null;
 }
 
 // Cada proceso puede tardar más de dos minutos con Croma caído: pocos por pasada para caber en los 300 s del cron.
@@ -1858,8 +1911,11 @@ export async function lanzarAntecedentesPendientes(
     if (!enPausa) await marcarListoParaCitar(p.id as string).catch(() => false);
     if (revisados >= maximo || !quedaTiempo(opciones.hasta)) continue;
     // Se prueba con uno: si la fuente acaba de fallar, no se consulta en los que siguen (10-dic-2026).
-    const frenadasAhora = enPausa ? new Set<string>() : await frenadas(FRENOS);
-    if (!(await algoPorConsultar(p.id as string, ev, enPausa, frenadasAhora, conPortal)) || !(await puedeReintentarAntecedentes(p.id as string))) continue;
+    const libre = await puedeReintentarAntecedentes(p.id as string);
+    if (enPausa && !libre) continue;
+    const frenadasAhora = new Set<string>(enPausa ? [] : await frenadas(FRENOS));
+    if (!libre) for (const f of ["policia", "rnmc"]) frenadasAhora.add(f);
+    if (!(await algoPorConsultar(p.id as string, ev, enPausa, frenadasAhora, conPortal && libre))) continue;
     const antes = await fechaExpedicionRechazada(p.id as string).catch(() => null);
     await consultarAntecedentesProceso(p.id as string, ACTOR_SISTEMA, { sondeo: true, frenadas: frenadasAhora }).catch((e) => console.error("[seleccion] antecedentes:", e));
     // El RNMC acaba de rechazar la fecha de expedición: el asistente se la pide de nuevo.
@@ -1883,9 +1939,10 @@ export async function lanzarAntecedentesPendientes(
     for (const p of siguieron ?? []) {
       if (revisados >= maximo || !quedaTiempo(opciones.hasta)) break;
       const ev = await evaluarAntecedentesProceso(p.id as string);
-      const frenadasAhora = await frenadas(FRENOS);
-      if (!ev || !(await algoPorConsultar(p.id as string, ev, false, frenadasAhora, conPortal))) continue;
-      if (!(await puedeReintentarAntecedentes(p.id as string))) continue;
+      const libre = await puedeReintentarAntecedentes(p.id as string);
+      const frenadasAhora = new Set<string>(await frenadas(FRENOS));
+      if (!libre) for (const f of ["policia", "rnmc"]) frenadasAhora.add(f);
+      if (!ev || !(await algoPorConsultar(p.id as string, ev, false, frenadasAhora, conPortal && libre))) continue;
       await consultarAntecedentesProceso(p.id as string, ACTOR_SISTEMA, { sondeo: true, frenadas: frenadasAhora }).catch((e) => console.error("[seleccion] antecedentes (después del aval):", e));
       await evaluarAntecedentesProceso(p.id as string).catch(() => null);
       revisados++;

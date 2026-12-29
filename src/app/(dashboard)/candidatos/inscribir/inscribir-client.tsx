@@ -10,7 +10,8 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, CalendarClock, Check, CheckCircle2, CircleAlert, CircleDashed, Loader2, RefreshCw, Search, UserPlus, XCircle } from "lucide-react";
-import { CAUSAS_NO_CONTRATO, CAUSAS_PRESELECCION, MEDIOS_POSTULACION, estadoInfo } from "@/lib/contratacion/constants";
+import { AyudaCausa, useCausasDeCierre } from "@/components/contratacion/causas-cierre";
+import { CAUSAS_PRESELECCION, MEDIOS_POSTULACION, estadoInfo } from "@/lib/contratacion/constants";
 import { PASOS_INSCRIPCION, queFaltaEnElPaso, soloFaltaReingreso, type PasoInscripcion } from "@/lib/seleccion/fases";
 import { SinPermiso } from "@/components/permisos/sin-permiso";
 import type { EntornoInscripcion, ModoFuente, ProcesoEnCurso, VistaInscripcion } from "@/lib/seleccion/inscripcion-servidor";
@@ -18,6 +19,7 @@ import { decidirAntecedentes } from "@/lib/contratacion/actions";
 import { fechaEnTexto, horaEnTexto } from "@/lib/seleccion/agenda";
 import { CITAR_REAL } from "@/components/seleccion/acciones-reales";
 import { CitarDialog } from "@/components/seleccion/citar-dialog";
+import { ContactoProceso } from "@/components/seleccion/contacto-proceso";
 import { EnQueVaBanner } from "@/components/seleccion/en-que-va";
 import { EstadoPregunta } from "@/components/seleccion/estado-pregunta";
 import { textoCitado } from "@/components/seleccion/profesor-tipos";
@@ -350,6 +352,9 @@ export function InscribirClient({
 
             {/* El mismo resumen de la ficha (16-dic-2026); cerrado, lo dice el aviso de más abajo. */}
             {vista && vista.estado !== "cierre" && <EnQueVaBanner procesoId={vista.id} estado={vista.estado} version={vista} onActualizar={alCambiar} />}
+
+            {/* La fecha para volver a contactarlo y la llamada pendiente, como en la ficha (28-dic-2026). */}
+            {vista && <ContactoProceso procesoId={vista.id} estado={vista.estado} puedeEditar={puedeEditar} version={vista} onCambio={alCambiar} />}
 
             {!puedeEditar && <SinPermiso paraQue="inscribir aspirantes o cambiar sus datos (puede ver todo el camino)" permiso="candidatos.editar" />}
 
@@ -1032,6 +1037,7 @@ function CerrarProceso({ vista, ocupado, correr }: { vista: VistaInscripcion; oc
   const propuesta = vista.preseleccion?.incumplido ? CAUSAS_PRESELECCION[vista.preseleccion.incumplido] : "";
   const [abierto, setAbierto] = useState(false);
   const [causa, setCausa] = useState(propuesta);
+  const causas = useCausasDeCierre(abierto);
   const [obs, setObs] = useState("");
   if (!abierto) {
     return (
@@ -1048,12 +1054,13 @@ function CerrarProceso({ vista, ocupado, correr }: { vista: VistaInscripcion; oc
       <p className="text-sm font-medium text-red-900">Cerrar el proceso (no se acepta)</p>
       <select className={campo} value={causa} onChange={(e) => setCausa(e.target.value)}>
         <option value="">Elija la causa…</option>
-        {CAUSAS_NO_CONTRATO.map((c) => (
+        {causas.map((c) => (
           <option key={c} value={c}>
             {c}
           </option>
         ))}
       </select>
+      <AyudaCausa causa={causa} />
       <input className={campo} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Observación (opcional)" />
       <div className="flex gap-2">
         <button type="button" className={peligro} disabled={ocupado || !causa} onClick={() => correr(() => cerrarProcesoInscripcion(vista.id, causa, obs || null), "Proceso cerrado.")}>

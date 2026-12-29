@@ -7,7 +7,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enHorario } from "@/lib/comunicaciones/seguimiento";
 import { leerConfigSeguimiento } from "@/lib/comunicaciones/seguimiento-ejecutar";
-import type { ResultadoPreseleccionGuardado } from "@/lib/contratacion/constants";
+import { CAUSAS_PRESELECCION, type ResultadoPreseleccionGuardado } from "@/lib/contratacion/constants";
 import type { ResumenRunt } from "@/lib/verificacion/proveedores";
 import { pendientesDeGh, type PendienteDeGh, type ProcesoDetenido } from "./detenidos";
 import type { VeredictoAntecedentes } from "./antecedentes";
@@ -58,6 +58,24 @@ async function licenciasPorRevisar(): Promise<{ proceso: Fila; desde: string; co
   });
 }
 
+/** Los que insisten en que sí tienen la licencia que el RUNT no muestra (28-dic-2026). El aviso ya salió al marcarlos. */
+async function insistenEnLicencia(): Promise<{ proceso: Fila; desde: string }[]> {
+  const db = createAdminClient();
+  const { data } = await db.from("procesos_contratacion").select(COLUMNAS).eq("estado", "pendiente").eq("origen", "whatsapp_agente").eq("requisito_incumplido", CAUSAS_PRESELECCION.licencia).limit(200);
+  const filas = ((data ?? []) as Fila[]).filter((p) => !p.licencia_verificada_runt || p.preseleccion?.global === "no_cumple");
+  if (!filas.length) return [];
+  const { data: marcas } = await db
+    .from("procesos_contratacion_eventos")
+    .select("proceso_id, created_at")
+    .in("proceso_id", filas.map((p) => p.id))
+    .eq("detalle->>insiste_licencia", "true")
+    .order("created_at", { ascending: false });
+  return filas.flatMap((proceso) => {
+    const m = (marcas ?? []).find((e) => e.proceso_id === proceso.id);
+    return m ? [{ proceso, desde: m.created_at as string }] : [];
+  });
+}
+
 /** Avisa (una vez por proceso) que hay una licencia para revisar a mano y marca el chat. */
 export async function marcarLicenciasPorRevisar(): Promise<number> {
   let nuevas = 0;
@@ -80,9 +98,10 @@ export async function marcarLicenciasPorRevisar(): Promise<number> {
 /** Todo lo que espera hoy a una persona de Gestión Humana hace más de un día. */
 export async function leerPendientesDeGh(ahora: Date = new Date()): Promise<PendienteDeGh[]> {
   const db = createAdminClient();
-  const [{ data: enAntecedentes }, licencias] = await Promise.all([
+  const [{ data: enAntecedentes }, licencias, insisten] = await Promise.all([
     db.from("procesos_contratacion").select(COLUMNAS).eq("estado", "antecedentes").neq("origen", "chat_prueba").limit(300),
     licenciasPorRevisar(),
+    insistenEnLicencia(),
   ]);
   const filas = (enAntecedentes ?? []) as Fila[];
   const eventos: { proceso_id: string; tipo: string; estado_nuevo: string | null; detalle: Record<string, unknown> | null; created_at: string }[] = [];
@@ -116,6 +135,9 @@ export async function leerPendientesDeGh(ahora: Date = new Date()): Promise<Pend
       propuesta: prop && typeof prop.detalle?.fecha === "string" ? { fecha: prop.detalle.fecha, at: prop.created_at } : null,
     };
   });
+  for (const { proceso: p, desde } of insisten) {
+    procesos.push({ id: p.id, nombre: p.nombre, cedula: p.cedula, estado: p.estado, antecedentes: null, decision: null, reingresoPorAprobar: false, hojaVida: !!p.hoja_vida_recibida_at, noCumple: null, licenciaPorRevisar: false, insisteLicencia: true, desde, revisionDesde: null, listoDesde: null, propuesta: null });
+  }
   for (const { proceso: p, desde } of licencias) {
     procesos.push({ id: p.id, nombre: p.nombre, cedula: p.cedula, estado: p.estado, antecedentes: null, decision: null, reingresoPorAprobar: false, hojaVida: !!p.hoja_vida_recibida_at, noCumple: null, licenciaPorRevisar: true, desde, revisionDesde: null, listoDesde: null, propuesta: null });
   }

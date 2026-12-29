@@ -60,6 +60,8 @@ export interface ContratacionInd {
   proceso_id: string;
   contratado_at: string;
   inicio: string;
+  /** Se creó ya contratado (28-dic-2026): cuenta como contratado, pero no mide cuánto tarda el proceso. */
+  sinRecorrido?: boolean;
 }
 
 export interface EntradaIndicadoresSeleccion {
@@ -70,6 +72,8 @@ export interface EntradaIndicadoresSeleccion {
   eventos: EventoInd[];
   /** Citas con fecha en el periodo. */
   citas: CitaInd[];
+  /** Pruebas de manejo registradas con fecha en el periodo: quien la presentó, asistió aunque la cita diga otra cosa. */
+  pruebas?: { proceso_id: string; fecha: string }[];
   /** Consultas de antecedentes del periodo. */
   verificaciones: VerificacionInd[];
   /** Costo registrado en el periodo (seleccion_consumos). */
@@ -109,7 +113,8 @@ export interface IndicadoresSeleccion {
     hojaVida: { base: number; n: number; pct: number | null };
     asistencia: { citas: number; asistieron: number; noAsistieron: number; sinRegistrar: number; pct: number | null };
     diasHastaContratar: Tiempos;
-    antecedentes: { total: number; automaticas: number; persona: number; reutilizadas: number; manuales: number; pctAutomaticas: number | null };
+    /** Solo las que respondieron; las que fallaron o siguen en curso van aparte (28-dic-2026). */
+    antecedentes: { total: number; automaticas: number; persona: number; reutilizadas: number; manuales: number; pctAutomaticas: number | null; fallidas: number; enCurso: number };
     costo: { totalUsd: number; totalCop: number; porAspiranteCop: number | null; porContratadoCop: number | null; consultasCroma: number };
   };
   /** Aspirantes de la cohorte en su etapa actual. */
@@ -326,7 +331,10 @@ export function calcularIndicadoresSeleccion(e: EntradaIndicadoresSeleccion): In
   const conHoja = delChat.filter((p) => p.hoja_vida_recibida_at).length;
 
   // 2. Asistencia: citas ya pasadas del periodo, de aspirantes reales.
-  const citas = e.citas.filter((c) => c.fecha < e.hoy && !["cancelada", "reprogramada"].includes(c.estado));
+  const presento = new Set((e.pruebas ?? []).map((p) => `${p.proceso_id}|${p.fecha}`));
+  const citas = e.citas
+    .filter((c) => c.fecha < e.hoy && !["cancelada", "reprogramada"].includes(c.estado))
+    .map((c) => (c.tipo === "prueba_manejo" && presento.has(`${c.proceso_id}|${c.fecha}`) ? { ...c, estado: "asistio" } : c));
   const manejo = citas.filter((c) => c.tipo === "prueba_manejo");
   const asistieron = manejo.filter((c) => c.estado === "asistio").length;
   const noAsistieron = manejo.filter((c) => c.estado === "no_asistio").length;
@@ -342,11 +350,15 @@ export function calcularIndicadoresSeleccion(e: EntradaIndicadoresSeleccion): In
 
   // 3. Días del primer mensaje a la contratación.
   const diasHastaContratar = tiempos(
-    e.contrataciones.map((c) => new Date(c.contratado_at).getTime() - new Date(c.inicio).getTime()).filter((x) => x >= 0)
+    e.contrataciones.filter((c) => !c.sinRecorrido).map((c) => new Date(c.contratado_at).getTime() - new Date(c.inicio).getTime()).filter((x) => x >= 0)
   );
 
   // 4. Antecedentes automáticos frente a manuales (sin las simuladas del chat de prueba).
-  const origenes = contar(e.verificaciones.map(origenConsulta).filter((o) => o !== "simulada"), (o) => o);
+  // Una consulta que falló no hizo el trabajo: contarla subía el porcentaje a 98 % (28-dic-2026).
+  const reales = e.verificaciones.filter((v) => origenConsulta(v) !== "simulada");
+  const fallidas = reales.filter((v) => v.estado === "error").length;
+  const enCurso = reales.filter((v) => v.estado === "pendiente").length;
+  const origenes = contar(reales.filter((v) => v.estado !== "error" && v.estado !== "pendiente").map(origenConsulta), (o) => o);
   const auto = origenes.get("automatica") ?? 0;
   const persona = origenes.get("persona") ?? 0;
   const reutilizadas = origenes.get("reutilizada") ?? 0;
@@ -406,7 +418,7 @@ export function calcularIndicadoresSeleccion(e: EntradaIndicadoresSeleccion): In
         pct: pct(asistieron, asistieron + noAsistieron),
       },
       diasHastaContratar,
-      antecedentes: { total: totalConsultas, automaticas: auto, persona, reutilizadas, manuales, pctAutomaticas: pct(auto + reutilizadas, totalConsultas) },
+      antecedentes: { total: totalConsultas, automaticas: auto, persona, reutilizadas, manuales, pctAutomaticas: pct(auto + reutilizadas, totalConsultas), fallidas, enCurso },
       costo: {
         totalUsd,
         totalCop,

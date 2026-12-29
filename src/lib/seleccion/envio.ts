@@ -103,6 +103,8 @@ export async function enviarMensajeSeleccion(p: {
   mensaje: MensajeSeleccion;
   valores: Record<string, string>;
   ahora?: Date;
+  /** En «revisar antes de enviar»: si el chat entra en «Requieren humano» (sí, salvo que se diga). */
+  marcarHumano?: boolean;
 }): Promise<ResultadoEnvio> {
   const ahora = p.ahora ?? new Date();
   const { mensaje: m } = p;
@@ -114,7 +116,7 @@ export async function enviarMensajeSeleccion(p: {
     const borrador: BorradorSugerido = { clave: m.clave, texto, plantilla: aprobada, parametros, creado_at: ahora.toISOString() };
     const { error } = await createAdminClient()
       .from("wa_conversaciones")
-      .update({ borrador_sugerido: borrador, requiere_humano: true })
+      .update({ borrador_sugerido: borrador, ...(p.marcarHumano === false ? {} : { requiere_humano: true }) })
       .eq("id", p.conversacionId);
     return error ? "fallido" : "borrador";
   }

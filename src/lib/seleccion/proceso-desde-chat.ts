@@ -45,9 +45,10 @@ import {
   type MensajeTranscripcion,
 } from "./extraccion";
 import { categoriasDeLicencia } from "./preseleccion";
-import { corregirDatos } from "./datos-escritos";
+import { cedulaCorregida, cedulaPosible, corregirDatos, esOtraCedula } from "./datos-escritos";
 import type { ResultadoPreseleccionGuardado } from "@/lib/contratacion/constants";
 import { marcarListoParaCitar, reevaluarPreseleccion, textoAutorizacion } from "./servidor";
+import { llegadaConFecha } from "./agenda";
 import { CAUSAS_REABRIBLES, cambioQueReabre, cambiosDesdeChat } from "./actualizacion-chat";
 import type { MotivoRegreso } from "@/lib/comunicaciones/agente/motor";
 import { aplicarVinculo } from "./vinculo-servidor";
@@ -95,7 +96,11 @@ const COLUMNAS =
  */
 async function guardarLlegadaYDisponibilidad(procesoId: string, d: Pick<DatosPrefiltro, "fecha_traslado" | "disponibilidad">): Promise<void> {
   const patch: Record<string, string> = {};
-  if (d.fecha_traslado) patch.llegada_ciudad = d.fecha_traslado;
+  // Con su fecha («en 15 días (hacia el 12 de enero)») y sin tocar lo ya guardado: la lectura del chat repite el mismo texto.
+  if (d.fecha_traslado) {
+    const { data } = await createAdminClient().from("procesos_contratacion").select("llegada_ciudad").eq("id", procesoId).maybeSingle();
+    if (!String(data?.llegada_ciudad ?? "").startsWith(d.fecha_traslado)) patch.llegada_ciudad = llegadaConFecha(d.fecha_traslado, hoyBogota());
+  }
   if (d.disponibilidad) patch.disponibilidad = d.disponibilidad;
   if (!Object.keys(patch).length) return;
   const { error } = await createAdminClient().from("procesos_contratacion").update(patch).eq("id", procesoId);
@@ -146,13 +151,15 @@ export async function actualizarDesdeChat(
   // vuelve a escribir, quizá días después: se sigue leyendo el chat por si hay
   // que reabrirlo (pedido de GH del 18-nov-2026).
   const causaCierre = procesoEnlazado?.estado === "cierre" ? await cierreAutomatico(procesoEnlazado.id) : null;
+  // Lo cerró el sistema por otra causa (multas, antecedentes): solo se vuelve a leer si corrige la cédula (28-dic-2026).
+  const cerradoPorOtraCausa = procesoEnlazado?.estado === "cierre" && !causaCierre && (await cerroElSistema(procesoEnlazado.id));
   // Ya en curso más allá de la preselección y con todo respondido: nada que hacer.
   // En «Antecedentes» se sigue leyendo: puede faltar la hoja de vida para quedar «Listo para citar».
-  if (procesoEnlazado && procesoEnlazado.estado !== "pendiente" && procesoEnlazado.estado !== "antecedentes" && procesoEnlazado.autorizacion_datos && !causaCierre) return;
+  if (procesoEnlazado && procesoEnlazado.estado !== "pendiente" && procesoEnlazado.estado !== "antecedentes" && procesoEnlazado.autorizacion_datos && !causaCierre && !cerradoPorOtraCausa) return;
   // Con todo respondido ya no hace falta leer, salvo en «Pendiente»: ahí todavía
   // puede cambiar una respuesta (p. ej. acepta el traslado) y cambiar la preselección.
   // Sin la experiencia se sigue leyendo: no frena, pero interesa guardarla cuando la diga.
-  if (previo && prefiltroCompleto({ ...PREFILTRO_VACIO, ...previo }) && previo.experiencia_meses != null && procesoEnlazado?.autorizacion_datos && procesoEnlazado.estado !== "pendiente" && !causaCierre) return;
+  if (previo && prefiltroCompleto({ ...PREFILTRO_VACIO, ...previo }) && previo.experiencia_meses != null && procesoEnlazado?.autorizacion_datos && procesoEnlazado.estado !== "pendiente" && !causaCierre && !cerradoPorOtraCausa) return;
 
   const { data: filas } = await db
     .from("wa_mensajes")
@@ -176,6 +183,10 @@ export async function actualizarDesdeChat(
     timestamp: m.timestamp as string,
   }));
   if (!mensajes.some((m) => m.direccion === "entrante")) return;
+  if (cerradoPorOtraCausa) {
+    const reciente = mensajes.slice(mensajes.findLastIndex((m) => m.direccion === "saliente") + 1).map((m) => [m.contenido, m.transcripcion, m.lectura].filter(Boolean).join(" "));
+    if (!cedulaCorregida(reciente.join("\n"), procesoEnlazado?.cedula)) return;
+  }
 
   const { texto, idPorNumero } = transcribir(mensajes);
   const inicio = Date.now();
@@ -244,7 +255,7 @@ export async function actualizarDesdeChat(
     return;
   }
 
-  if (procesoEnlazado && causaCierre) {
+  if (procesoEnlazado && (causaCierre || cerradoPorOtraCausa)) {
     // Sigue igual (un saludo, una pregunta): el proceso se queda cerrado.
     if ((await reabrirSiVuelve(procesoEnlazado, datos)) !== "reabierto") return;
     procesoEnlazado = { ...procesoEnlazado, estado: "pendiente" };
@@ -296,6 +307,10 @@ export async function regresoDeConversacion(conversacionId: string): Promise<Mot
 /**
  * La persona volvió a escribir y su proceso se había cerrado solo: lo reabre
  * en «Preselección» si lo que dice ahora lo justifica (cambioQueReabre).
+ *
+ * También si corrigió su cédula (28-dic-2026), por cualquier causa que haya
+ * puesto el sistema: lo que lo descartó (licencia, multas, antecedentes) se
+ * consultó con el número equivocado y es de otra persona.
  *  - "reabierto": quedó abierto otra vez (con la novedad en el historial);
  *  - "sigue_cerrado": se cerró solo, pero no cambió lo que lo descartó;
  *  - "no_aplica": no está cerrado, o lo cerró una persona u otra causa.
@@ -303,8 +318,9 @@ export async function regresoDeConversacion(conversacionId: string): Promise<Mot
  */
 export async function reabrirSiVuelve(p: ProcesoActual, datos: DatosPrefiltro): Promise<"reabierto" | "sigue_cerrado" | "no_aplica"> {
   if (p.estado !== "cierre") return "no_aplica";
+  const corrigioCedula = esOtraCedula(p.cedula, datos.cedula) && !(await camposEditadosAMano(p.id)).has("cedula") && (await cerroElSistema(p.id));
   const causa = await cierreAutomatico(p.id);
-  if (!causa) return "no_aplica";
+  if (!causa && !corrigioCedula) return "no_aplica";
   const ahoraDice = {
     edad: edadEfectiva(datos, hoyBogota()),
     ciudad_residencia: datos.ciudad,
@@ -315,15 +331,44 @@ export async function reabrirSiVuelve(p: ProcesoActual, datos: DatosPrefiltro): 
     autorizacion: datos.autorizacion,
     desiste: datos.desiste,
   };
-  if (!cambioQueReabre(causa, p, ahoraDice)) return "sigue_cerrado";
+  if (!corrigioCedula && !cambioQueReabre(causa, p, ahoraDice)) return "sigue_cerrado";
   const r = await cambiarEstadoProceso(p.id, "pendiente", {
     actor: ACTOR_AGENTE,
-    detalle: { reabierto: true, causa_anterior: causa, motivo: "Volvió a escribir después del cierre automático." },
+    detalle: {
+      reabierto: true,
+      causa_anterior: causa,
+      motivo: corrigioCedula ? "Corrigió su número de cédula después del cierre automático: se vuelve a consultar con el nuevo." : "Volvió a escribir después del cierre automático.",
+    },
   }).catch((e) => {
     console.error("[seleccion] no se pudo reabrir el proceso:", e);
     return null;
   });
   return r?.cambiado ? "reabierto" : "sigue_cerrado";
+}
+
+/** ¿El proceso está cerrado y lo cerró el sistema por su cuenta, por cualquier causa? */
+async function cerroElSistema(procesoId: string): Promise<boolean> {
+  const { data } = await createAdminClient()
+    .from("procesos_contratacion_eventos")
+    .select("actor, estado_nuevo")
+    .eq("proceso_id", procesoId)
+    .eq("tipo", "estado")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data?.estado_nuevo === "cierre" && data.actor === "sistema";
+}
+
+/**
+ * ¿Una cédula corregida en el chat se vuelve a consultar sola? En «Pendiente» o
+ * si lo cerró el sistema; más adelante, o si lo lleva una persona, no (corregirCedula).
+ * Lo usa el asistente para no prometer una revisión que no va a pasar.
+ */
+export async function seVuelveAConsultar(procesoId: string): Promise<boolean> {
+  const p = await leerProceso(procesoId);
+  if (!p || (p.origen !== "whatsapp_agente" && p.origen !== "chat_prueba")) return false;
+  if (p.estado !== "pendiente" && !(p.estado === "cierre" && (await cerroElSistema(p.id)))) return false;
+  return !(await camposEditadosAMano(p.id)).has("cedula");
 }
 
 /**
@@ -541,7 +586,11 @@ async function corregirCedula(p: ProcesoActual, nueva: string): Promise<ProcesoA
   const limpia = nueva.replace(/\D/g, "");
   const actual = String(p.cedula ?? "").replace(/\D/g, "");
   if (!limpia || !actual || limpia === actual) return p;
-  if (p.estado !== "pendiente" || (p.origen !== "whatsapp_agente" && p.origen !== "chat_prueba")) return p;
+  // Más adelante, o si lo lleva Gestión Humana, la cambia una persona: se le avisa una vez (28-dic-2026; antes no se enteraba nadie).
+  if (!(await seVuelveAConsultar(p.id))) {
+    if (cedulaPosible(limpia)) await avisarOtraCedula(p.id, limpia);
+    return p;
+  }
   const otro = await procesoAbiertoPorCedula(limpia, p.id);
   if (otro) return leerProceso(otro.id);
   const db = createAdminClient();
@@ -560,6 +609,10 @@ async function corregirCedula(p: ProcesoActual, nueva: string): Promise<ProcesoA
     console.error("[seleccion] no se pudo corregir la cédula del proceso:", error.message);
     return p;
   }
+  // Los antecedentes se evalúan por proceso: los consultados con la otra cédula son de otra persona y ya no
+  // cuentan (28-dic-2026; quedan en el historial como «reiniciada», igual que al reiniciar una prueba).
+  await db.from("verificaciones_externas").update({ estado: "reiniciada" }).eq("proceso_id", p.id).neq("cedula", limpia).neq("estado", "reiniciada");
+  await db.from("procesos_contratacion").update({ antecedentes_resultado: null, antecedentes_decision: null }).eq("id", p.id);
   // El candidato va por cédula: el proceso pasa al de la cédula nueva (se crea si no existe).
   const { data: proc } = await db.from("procesos_contratacion").select("celular").eq("id", p.id).maybeSingle();
   const candidateId = await asegurarCandidato({
@@ -571,6 +624,15 @@ async function corregirCedula(p: ProcesoActual, nueva: string): Promise<ProcesoA
   if (candidateId) await db.from("procesos_contratacion").update({ candidate_id: candidateId }).eq("id", p.id);
   await registrarEvento(p.id, { tipo: "dato", detalle: { cedula: { anterior: actual, nueva: limpia }, origen: p.origen } }, ACTOR_AGENTE);
   return { ...p, cedula: limpia, licencia_verificada_runt: false };
+}
+
+/** Escribió otra cédula y no se cambia sola: el chat queda para una persona, una vez por número. */
+export async function avisarOtraCedula(procesoId: string, cedula: string): Promise<void> {
+  const db = createAdminClient();
+  const { data: ya } = await db.from("procesos_contratacion_eventos").select("id").eq("proceso_id", procesoId).eq("detalle->>cedula_distinta", cedula).limit(1);
+  if (ya?.length) return;
+  await registrarEvento(procesoId, { tipo: "dato", detalle: { cedula_distinta: cedula } }, ACTOR_AGENTE);
+  await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("proceso_id", procesoId);
 }
 
 /** ¿El RUNT no encontró a esta cédula y la persona ya dio otro apellido? Solo en «Pendiente». Nunca lanza. */

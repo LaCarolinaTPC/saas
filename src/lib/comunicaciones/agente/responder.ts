@@ -3,7 +3,7 @@
  * webhook de WhatsApp con after(), ya respondido el 200 a Meta, así que nada
  * de esto bloquea ni hace reintentar el webhook.
  */
-import { examenDeConversacion, citaDeConversacion, enviarCitacionPendiente, reprogramarPorAsistente } from "@/lib/seleccion/agenda-servidor";
+import { examenDeConversacion, citaDeConversacion, esperandoLlegada, enviarCitacionPendiente, reprogramarPorAsistente } from "@/lib/seleccion/agenda-servidor";
 import { ACTOR_AGENTE } from "@/lib/contratacion/servidor";
 import { trasladoSinResponder } from "@/lib/seleccion/preseleccion";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -31,11 +31,12 @@ import { leerConfigSeguimiento } from "../seguimiento-ejecutar";
 import { enHorario } from "../seguimiento";
 import { conEsteAlFinal, leTocaContestar, type MensajeTurno } from "./turno";
 import { edadEfectiva, type DatosPrefiltro } from "@/lib/seleccion/extraccion";
-import { notasDeLoEscrito } from "@/lib/seleccion/datos-escritos";
+import { cedulaCorregida, notasDeLoEscrito, yaConfirmamosLaEdad } from "@/lib/seleccion/datos-escritos";
 import { nombreParaSaludar } from "@/lib/seleccion/nombres-pila";
-import { actualizarDesdeChat, regresoDeConversacion } from "@/lib/seleccion/proceso-desde-chat";
+import { actualizarDesdeChat, avisarOtraCedula, regresoDeConversacion, seVuelveAConsultar } from "@/lib/seleccion/proceso-desde-chat";
 import { correoParaAsistente } from "@/lib/seleccion/correo-psico-servidor";
 import { preguntaExamenDeConversacion } from "@/lib/seleccion/respuestas-examenes-servidor";
+import { revisarSiInsisteEnChat } from "@/lib/seleccion/insiste-licencia-servidor";
 import { leerFotosPendientes, lecturasDeConversacion } from "@/lib/seleccion/lectura-fotos";
 import { transcribirAudiosPendientes, transcripcionesDeConversacion } from "@/lib/seleccion/audios";
 import { leerDocumentosPendientes, lecturasDocumentosDeConversacion } from "@/lib/seleccion/lectura/ejecutar";
@@ -56,16 +57,36 @@ import {
  * Lo que ya se sabe de la persona, con la cuenta hecha (15-dic-2026): su nombre
  * de pila, su edad y lo raro de las fechas y los números que acaba de escribir.
  */
-async function datosDeLaPersona(conversacionId: string, perfil: string | null, historial: MensajeHistorial[], requisitos: { edadMinima: number; edadMaxima: number } | null | undefined) {
-  const { data } = await createAdminClient().from("wa_conversaciones").select("prefiltro, procesos_contratacion(nombre)").eq("id", conversacionId).maybeSingle();
+async function datosDeLaPersona(
+  conversacionId: string,
+  perfil: string | null,
+  historial: MensajeHistorial[],
+  requisitos: { edadMinima: number; edadMaxima: number } | null | undefined,
+  confirmarEdad = false
+) {
+  const { data } = await createAdminClient().from("wa_conversaciones").select("prefiltro, procesos_contratacion(id, nombre, cedula, estado)").eq("id", conversacionId).maybeSingle();
   const prefiltro = (data?.prefiltro as Partial<DatosPrefiltro> | null) ?? null;
-  const p = data?.procesos_contratacion as { nombre?: string | null } | { nombre?: string | null }[] | null | undefined;
+  const uno = (Array.isArray(data?.procesos_contratacion) ? data.procesos_contratacion[0] : data?.procesos_contratacion) as { id: string; nombre?: string | null; cedula?: string | null; estado?: string } | null | undefined;
   const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
   const reciente = [textoReciente(historial), ...recientesEnAudio(historial)].join("\n");
+  // Escribió otra cédula (28-dic-2026): lo que se sabía es de la anterior. Si el proceso puede
+  // volver a consultarse, la consulta nueva empieza en paralelo con esta respuesta.
+  const otraCedula = uno ? cedulaCorregida(reciente, uno.cedula) : null;
+  const seConsulta = otraCedula && uno ? await seVuelveAConsultar(uno.id).catch(() => false) : false;
+  // Si no se consulta sola, se entera Gestión Humana. Con el proceso terminado no hay nada que corregir.
+  const sigueAbierto = uno?.estado !== "cierre" && uno?.estado !== "contratado";
+  if (otraCedula && uno && !seConsulta && sigueAbierto) await avisarOtraCedula(uno.id, otraCedula).catch((e) => console.error("[seleccion] otra cédula:", e));
+  const notaCedula = !otraCedula || (!seConsulta && !sigueAbierto)
+    ? []
+    : seConsulta
+      ? [`- Acaba de escribir una cédula distinta de la que teníamos: ${otraCedula}. Todavía no se ha consultado: la revisión con ese número empieza ahora. Agradécele, dile que estamos revisando sus datos con ese número y que en unos minutos le cuentas. No le digas que ya la revisaste, ni si cumple o no.`]
+      : [`- Escribió una cédula distinta de la registrada: ${otraCedula}. Agradécele y dile que Gestión Humana la revisa y corrige su registro. No le digas que ya la consultaste ni le des un resultado con ese número.`];
   return {
-    nombrePersona: nombreParaSaludar({ dicho: prefiltro?.nombre, proceso: (Array.isArray(p) ? p[0] : p)?.nombre, perfil }),
+    cedulaPorConsultar: seConsulta,
+    confirmarEdad: !confirmarEdad ? null : yaConfirmamosLaEdad(historial.filter((m) => m.direccion === "saliente").map((m) => m.contenido)) ? ("preguntada" as const) : ("preguntar" as const),
+    nombrePersona: nombreParaSaludar({ dicho: prefiltro?.nombre, proceso: uno?.nombre, perfil }),
     edad: prefiltro ? edadEfectiva({ edad: prefiltro.edad ?? null, fecha_nacimiento: prefiltro.fecha_nacimiento ?? null }, hoy) : null,
-    notasDatos: notasDeLoEscrito(reciente, hoy, requisitos ? { min: requisitos.edadMinima, max: requisitos.edadMaxima } : null),
+    notasDatos: [...notaCedula, ...notasDeLoEscrito(reciente, hoy, requisitos ? { min: requisitos.edadMinima, max: requisitos.edadMaxima } : null)],
   };
 }
 
@@ -157,6 +178,9 @@ async function enviarComoAgente(conversacionId: string, telefono: string, texto:
     const db = createAdminClient();
     await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("id", conversacionId);
     await db.from("wa_conversaciones").update({ no_leidos: 1 }).eq("id", conversacionId).eq("no_leidos", 0);
+    // 28-dic-2026: y queda en «Por llamar» hasta que alguien diga que ya lo hizo.
+    const { crearLlamada } = await import("@/lib/seleccion/por-llamar-servidor");
+    await crearLlamada({ conversacionId, motivo: "promesa", detalle: `Le dijimos: «${texto.replace(/\s+/g, " ").trim().slice(0, 300)}»` });
   }
   return ok;
 }
@@ -334,9 +358,9 @@ async function enviarSeguimientoRevision(
     antecedentesEnRevisionDeConversacion(conversacionId).catch(() => false),
     cerradoPorAntecedentesDeConversacion(conversacionId).catch(() => false),
   ]);
-  const persona = await datosDeLaPersona(conversacionId, nombreContacto, historial, ctx?.requisitos).catch(() => null);
+  const persona = await datosDeLaPersona(conversacionId, nombreContacto, historial, ctx?.requisitos, ctx?.confirmarEdad).catch(() => null);
   const sistema = construirSistema(config.prompt, nombreContacto, new Date(), {
-    ...(persona ? { nombrePersona: persona.nombrePersona, edad: persona.edad } : {}),
+    ...(persona ? { nombrePersona: persona.nombrePersona, edad: persona.edad, confirmarEdad: persona.confirmarEdad } : {}),
     ...reglasSeleccion(conCatalogo(config, ctx), recibidos, ctx?.autorizacion ?? "", ctx?.requisitos ?? null, licencia, true, enRevision, cerradoAntecedentes, vinculo?.tipo ?? null, fechaRechazada, demorada),
     // El seguimiento solo sale después de que aceptó la autorización.
     autorizada: true,
@@ -346,7 +370,7 @@ async function enviarSeguimientoRevision(
   const inicio = Date.now();
   const nota = notaRevision(fechaRechazada, demorada, licencia, ctx?.requisitos?.licencias);
   const r = await generarRespuesta(config, claves, sistema, [...construirHistorial(historial), { role: "user", content: nota }]);
-  const { texto, motivo } = decidirRespuesta(r, ctx?.autorizacion ?? "", persona?.nombrePersona);
+  const { texto, motivo } = decidirRespuesta(r, ctx?.autorizacion ?? "", persona?.nombrePersona, ctx?.nombreAsistente);
   const base = { conversacionId, config, modeloUsado: r.modeloUsado, tokensEntrada: r.tokensEntrada, tokensSalida: r.tokensSalida, costoUsd: r.costoUsd, duracionMs: Date.now() - inicio };
   if (motivo || !texto.trim()) {
     await registrarEjecucion({ ...base, resultado: "error", error: "Seguimiento de la revisión sin texto para enviar." });
@@ -500,6 +524,11 @@ export async function responderConAgente(
     return;
   }
 
+  // 28-dic-2026: el RUNT dijo que no tiene la licencia y la persona insiste: la revisa Gestión Humana.
+  if (contactoEspera && config.preguntasRequisitos.trim() !== "") {
+    await revisarSiInsisteEnChat(conversacionId, textoReciente(historial)).catch((e) => console.error("[seleccion] insiste en su licencia:", e));
+  }
+
   const turnos = construirHistorial(historial);
   if (turnos.length === 0) return;
   if (opciones.retomar) {
@@ -590,25 +619,28 @@ export async function responderConAgente(
     const examen = sigue ? await examenDeConversacion(conversacionId).catch(() => null) : null;
     // Primera respuesta (nadie le ha escrito todavía): va el saludo del catálogo de mensajes.
     const primeraRespuesta = enSeleccion && !regreso && !(await tieneSalientes(conversacionId));
-    const persona = await datosDeLaPersona(conversacionId, contacto.nombre, historial, ctx?.requisitos).catch(() => null);
+    const persona = await datosDeLaPersona(conversacionId, contacto.nombre, historial, ctx?.requisitos, ctx?.confirmarEdad).catch(() => null);
+    // Con otra cédula por consultar, el resultado de la licencia, el cierre y la fecha rechazada son de la anterior.
+    const nuevaCedula = persona?.cedulaPorConsultar ?? false;
     const sistema = construirSistema(config.prompt, contacto.nombre, new Date(), {
       ...reglasSeleccion(
         conCatalogo(config, ctx),
         recibidos,
         ctx?.autorizacion ?? "",
         ctx?.requisitos ?? null,
-        licencia,
+        nuevaCedula ? null : licencia,
         false,
-        enRevision,
-        cerradoAntecedentes,
-        vinculo?.tipo ?? null,
-        fechaRechazada,
+        enRevision && !nuevaCedula,
+        cerradoAntecedentes && !nuevaCedula,
+        nuevaCedula ? null : vinculo?.tipo ?? null,
+        nuevaCedula ? null : fechaRechazada,
         demorada
       ),
       autorizada,
       cita,
       esperaTraslado: sigue ? await trasladoSinResponderDeConversacion(conversacionId, ctx?.requisitos?.ciudades ?? []).catch(() => null) : null,
-      regreso,
+      esperaLlegada: sigue && !cita ? !!(await esperandoLlegada(conversacionId).catch(() => null)) : false,
+      regreso: nuevaCedula ? null : regreso,
       correoPsico,
       pedirLicencia,
       preguntaExamen,
@@ -620,7 +652,7 @@ export async function responderConAgente(
     });
     const r = await generarRespuesta(config, claves, sistema, turnos);
     const duracionMs = Date.now() - inicio;
-    const decision = decidirRespuesta(r, ctx?.autorizacion ?? "", persona?.nombrePersona);
+    const decision = decidirRespuesta(r, ctx?.autorizacion ?? "", persona?.nombrePersona, ctx?.nombreAsistente);
     const { motivo } = decision;
     let texto = decision.texto;
     const base = { conversacionId, config, modeloUsado: r.modeloUsado, tokensEntrada: r.tokensEntrada, tokensSalida: r.tokensSalida, costoUsd: r.costoUsd, duracionMs };

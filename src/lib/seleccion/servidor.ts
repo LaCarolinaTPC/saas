@@ -269,6 +269,8 @@ export async function contextoSeleccion(): Promise<{
   /** Respuestas del catálogo para casos frecuentes (RESPUESTAS_ASISTENTE), con los valores fijos puestos. */
   respuestas: RespuestaConfigurada[];
   requisitos: { edadMinima: number; edadMaxima: number; ciudades: string[]; licencias: string[] } | null;
+  /** Preguntarle la edad para confirmarla antes de decirle que no cumple (ajuste «confirmar_edad», 28-dic-2026). */
+  confirmarEdad: boolean;
 }> {
   const [autorizacion, ajustes, mensajes] = await Promise.all([textoAutorizacion().catch(() => null), leerAjustes(), leerMensajes()]);
   const reglas = ajustes.length ? reglasDesdeAjustes(ajustes) : null;
@@ -285,6 +287,7 @@ export async function contextoSeleccion(): Promise<{
     requisitos: reglas
       ? { edadMinima: reglas.edadMinima, edadMaxima: reglas.edadMaxima, ciudades: reglas.ciudades, licencias: reglas.licencias }
       : null,
+    confirmarEdad: ![false, "false"].includes(valorAjuste<unknown>(ajustes, "confirmar_edad", true) as boolean | string),
   };
 }
 
@@ -302,7 +305,10 @@ export async function licenciaVerificadaDeConversacion(conversacionId: string): 
   if (error || !p?.licencia_runt) return null;
   // Mismo cálculo que el semáforo (y que el chat de prueba), con la respuesta sobre la renovación.
   const [reglas, renovara] = await Promise.all([leerReglas(), leerRenovara(procesoId)]);
-  return licenciaVerificadaDesdeRunt(p.licencia_runt as ResumenRunt, reglas, new Date(), renovara);
+  const lv = licenciaVerificadaDesdeRunt(p.licencia_runt as ResumenRunt, reglas, new Date(), renovara);
+  if (lv?.estado !== "no_cumple") return lv;
+  const insiste = await import("./insiste-licencia-servidor").then((m) => m.insistioEnLicencia(procesoId)).catch(() => false);
+  return insiste ? { ...lv, insiste } : lv;
 }
 
 /**
@@ -1005,6 +1011,14 @@ export async function cerrarNoPreseleccionados(ahora: Date = new Date(), soloPro
     const { data: convs } = await db.from("wa_conversaciones").select("ultimo_entrante_at").eq("proceso_id", p.id);
     const ultimoMensaje = Math.max(0, ...(convs ?? []).map((c) => Date.parse((c.ultimo_entrante_at as string | null) ?? "") || 0));
     if (ahora.getTime() - ultimoMensaje < espera) continue;
+    // Insiste en que sí tiene la licencia (28-dic-2026): lo mira una persona. Si no se pudo comprobar, se cierra como siempre.
+    if (pre.incumplido === "licencia") {
+      const insiste = await import("./insiste-licencia-servidor").then((m) => m.revisarSiInsiste(p.id as string)).catch((e) => {
+        console.error("[seleccion] insiste en su licencia:", e);
+        return false;
+      });
+      if (insiste) continue;
+    }
     const r = await cambiarEstadoProceso(p.id as string, "cierre", {
       actor: ACTOR_SISTEMA,
       causa: p.requisito_incumplido as string,
@@ -1022,7 +1036,11 @@ export async function cerrarNoPreseleccionados(ahora: Date = new Date(), soloPro
  * El requisito en rojo va a revisión manual (regla de Selección › Antecedentes):
  * el proceso no se cierra solo; el chat queda para una persona. Una sola vez.
  */
-async function marcarRevisionRequisito(procesoId: string, requisito: string): Promise<void> {
+export async function marcarRevisionRequisito(
+  procesoId: string,
+  requisito: string,
+  opciones: { motivo?: string; extra?: Record<string, unknown> } = {}
+): Promise<void> {
   const db = createAdminClient();
   const { data: ya } = await db
     .from("procesos_contratacion_eventos")
@@ -1032,9 +1050,13 @@ async function marcarRevisionRequisito(procesoId: string, requisito: string): Pr
     .gte("created_at", await inicioVigenteProceso(procesoId))
     .limit(1)
     .maybeSingle();
-  if (ya) return;
+  if (ya && !opciones.extra) return;
   await db.from("wa_conversaciones").update({ requiere_humano: true }).eq("proceso_id", procesoId);
-  await registrarEvento(procesoId, { tipo: "dato", detalle: { revision_requisito: requisito, motivo: "No cumple el requisito: las reglas lo dejan para revisión manual (no se cierra solo)." } }, ACTOR_SISTEMA);
+  await registrarEvento(
+    procesoId,
+    { tipo: "dato", detalle: { revision_requisito: requisito, motivo: opciones.motivo ?? "No cumple el requisito: las reglas lo dejan para revisión manual (no se cierra solo).", ...opciones.extra } },
+    ACTOR_SISTEMA
+  );
   await import("./alerta-antecedentes-servidor")
     .then((m) => m.alertarAntecedentes(procesoId, "requisito", [requisito]))
     .catch((e) => console.error("[seleccion] alerta de antecedentes:", e));

@@ -226,7 +226,7 @@ export async function probarAgente(f: AgenteFormulario, mensajes: MensajeHistori
     );
     // Lo que gasta la prueba (10-dic-2026): aparte, no suma al costo de la selección ni al tope.
     await anotarPrueba(config.proveedor, r);
-    const { texto, motivo } = decidirRespuesta(r, ctx?.autorizacion ?? "");
+    const { texto, motivo } = decidirRespuesta(r, ctx?.autorizacion ?? "", "", ctx?.nombreAsistente);
     return {
       ok: true,
       extraido: await extraccion,

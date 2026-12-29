@@ -339,6 +339,8 @@ export const RECURSOS_RECLUTAMIENTO: DocRecurso[] = [
         valores: [
           "No se ajusta al perfil",
           "Desistimiento",
+          "Le queda lejos",
+          "No puede por ahora",
           "Incomunicado",
           "Exámenes médicos",
           "No aprobado reintegro",

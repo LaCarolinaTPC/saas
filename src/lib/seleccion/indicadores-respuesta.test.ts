@@ -103,10 +103,14 @@ test("citas: qué respondieron al recordatorio y si asistieron; sin las del chat
         cita("p3", "pide_otra_fecha"),
         cita("p4", "programada", { recordatorio_at: null }), // todavía sin recordatorio
         cita("px", "asistio", { confirmada_at: en(41 * H) }),
+        // Nació confirmada y él pidió moverla: cuenta como «pidió otra fecha», no como confirmada.
+        cita("p1", "reprogramada", { confirmada_at: en(30 * H), reprogramada_por: "aspirante" }),
       ],
+      pidieronOtra: ["p1", "p2", "ajeno"],
     })
   );
-  assert.deepEqual([r.citas.recordadas, r.citas.confirmaron, r.citas.pidieronOtraFecha, r.citas.sinRespuesta], [3, 1, 1, 1]);
+  assert.deepEqual([r.citas.recordadas, r.citas.confirmaron, r.citas.pidieronOtraFecha, r.citas.sinRespuesta], [4, 1, 2, 1]);
+  assert.equal(r.citas.personasOtraFecha, 3, "p1 y p2 del historial, p3 por la cita");
   assert.deepEqual(r.citas.asistenciaConfirmadas, { citas: 1, asistieron: 1, pct: 100 });
   assert.deepEqual(r.citas.asistenciaSinConfirmar, { citas: 1, asistieron: 0, pct: 0 });
   // Del registro a la primera cita: 24 horas (4 procesos reales).

@@ -42,6 +42,8 @@ import { PREFILTRO_VACIO } from "@/lib/seleccion/extraccion";
 import { reevaluarPreseleccion } from "@/lib/seleccion/servidor";
 import { consultarSimitProceso } from "@/lib/verificacion/servidor";
 
+// Con esta llave, si algo llegara a consultar Croma, falla en vez de gastar un crédito (28-dic-2026).
+process.env.CROMA_API_KEY = "clave-de-prueba";
 const db = createAdminClient();
 const actor: ActorProceso = { tipo: "usuario", userId: null, userEmail: "prueba-e2@gestivo.test" };
 let ok = 0;
@@ -86,6 +88,14 @@ async function crear(estado = "antecedentes", extra: Record<string, unknown> = {
       origen: "chat_prueba",
       simit_valor: 0,
       autorizacion_datos: "si",
+      // Desde el 4-dic-2026 no se cita sin los datos de la fase anterior.
+      edad: 35,
+      ciudad_residencia: "Soledad",
+      experiencia_meses: 24,
+      licencia_categoria: "C2",
+      licencia_verificada_runt: true,
+      cedula_fecha_expedicion: "2010-01-01",
+      hoja_vida_recibida_at: new Date().toISOString(),
       ...extra,
     })
     .select("id")
@@ -449,16 +459,15 @@ try {
   else revisar("SIMIT obligatorio: se queda en preselección esperando el SIMIT", re?.avanzo === false && (await proceso(s9)).estado === "pendiente", re);
 
   // ───────────────────────────────────────────────────────────────────────
-  titulo("14. Caché de Croma (sin gastar consultas: la respuesta ya está guardada)");
-  const viejo = await crear("cierre", { causa_no_contrato: "Desistimiento" });
-  const cedulaCache = ((await proceso(viejo)).cedula as string) ?? "";
-  await db.from("verificaciones_externas").insert({ proceso_id: viejo, cedula: cedulaCache, proveedor: "croma", fuente: "simit", estado: "ok", valor: 0, resultado: { found: false } });
+  // La caché entre procesos se quitó el 30-nov-2026: lo que no se repite es lo ya respondido en el mismo proceso.
+  titulo("14. El SIMIT ya respondido no se vuelve a consultar");
   const nuevoP = await crear("pendiente");
-  await db.from("procesos_contratacion").update({ cedula: cedulaCache }).eq("id", nuevoP);
+  const cedulaSimit = ((await proceso(nuevoP)).cedula as string) ?? "";
+  await db.from("verificaciones_externas").insert({ proceso_id: nuevoP, cedula: cedulaSimit, proveedor: "croma", fuente: "simit", estado: "ok", valor: 0, resultado: { found: false } });
   const cs = await consultarSimitProceso(nuevoP, actor);
-  revisar("la misma cédula consultada hace poco no se vuelve a consultar", cs.modo === "consultado" && (cs as { valor?: number }).valor === 0, cs);
-  const { data: filaCache } = await db.from("verificaciones_externas").select("consultado_por, estado, costo").eq("proceso_id", nuevoP).eq("fuente", "simit");
-  revisar("queda anotado que se reutilizó y de qué día", filaCache?.length === 1 && /reutilizada de la consulta del/.test(String(filaCache[0].consultado_por)) && filaCache[0].costo == null, filaCache);
+  revisar("la misma cédula en el mismo proceso no se vuelve a consultar", cs.modo === "consultado" && (cs as { valor?: number }).valor === 0, cs);
+  const { data: filasSimit } = await db.from("verificaciones_externas").select("estado").eq("proceso_id", nuevoP).eq("fuente", "simit");
+  revisar("no queda otra consulta en la lista", filasSimit?.length === 1, filasSimit);
   revisar("el resultado llega a la ficha (SIMIT sin deuda)", (await proceso(nuevoP)).simit === "ok");
 } catch (e) {
   fallos.push(`${seccion}: EXCEPCIÓN ${e instanceof Error ? e.stack : String(e)}`);

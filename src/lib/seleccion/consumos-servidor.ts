@@ -61,29 +61,57 @@ export interface GastoDelMes extends EstadoTope {
  */
 /** Las consultas cobradas desde esa fecha (cuándo se hizo cada una, para cobrarla con el valor de su día). */
 async function consultasCromaDesde(desde: string): Promise<string[] | null> {
-  const { data, error } = await createAdminClient()
-    .from("verificaciones_externas")
-    .select("created_at")
-    .eq("proveedor", "croma")
-    .in("estado", ["ok", "hallazgo", "reiniciada"])
-    .not("consultado_por", "ilike", "%reutilizada%")
-    .gte("created_at", desde)
-    .limit(50_000);
-  return error ? null : (data ?? []).map((f) => f.created_at as string);
+  const filas = await todasLasFilas<{ created_at: string }>((i, f) =>
+    createAdminClient()
+      .from("verificaciones_externas")
+      .select("created_at")
+      .eq("proveedor", "croma")
+      .in("estado", ["ok", "hallazgo", "reiniciada"])
+      .not("consultado_por", "ilike", "%reutilizada%")
+      .gte("created_at", desde)
+      .order("created_at")
+      .order("id")
+      .range(i, f)
+  );
+  return filas && filas.map((f) => f.created_at);
+}
+
+/**
+ * La base entrega máximo 1.000 filas por consulta aunque se pidan más (28-dic-2026:
+ * el gasto de diciembre se sumaba con 1.000 de 21.900 consumos). null si falla.
+ */
+async function todasLasFilas<T>(pagina: (desde: number, hasta: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[] | null> {
+  const filas: T[] = [];
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await pagina(i, i + 999);
+    if (error) return null;
+    const lote = (data ?? []) as T[];
+    filas.push(...lote);
+    if (lote.length < 1000) return filas;
+  }
+}
+
+/** Lo gastado en IA por día y concepto: lo suma la base (migración 20261229002320); sin la función, fila por fila. */
+async function consumosDesde(desde: string): Promise<{ concepto: string; costo_usd: number; created_at: string }[] | null> {
+  const db = createAdminClient();
+  const { data, error } = await db.rpc("seleccion_consumos_por_dia", { p_desde: desde });
+  if (!error) {
+    return ((data ?? []) as { dia: string; concepto: string; costo_usd: number | string }[]).map((f) => ({ concepto: f.concepto, costo_usd: Number(f.costo_usd) || 0, created_at: `${f.dia}T12:00:00-05:00` }));
+  }
+  return todasLasFilas((i, f) => db.from("seleccion_consumos").select("concepto, costo_usd, created_at").gte("created_at", desde).order("created_at").order("id").range(i, f));
 }
 
 /** Gasto del mes en curso frente al tope. null si falta la migración. */
 export async function gastoDelMes(ahora = new Date()): Promise<GastoDelMes | null> {
-  const db = createAdminClient();
   const desde = inicioMesBogota(ahora);
-  const [ajustes, { data, error }, consultasCroma, trmDias, cromaUsd] = await Promise.all([
+  const [ajustes, data, consultasCroma, trmDias, cromaUsd] = await Promise.all([
     leerAjustes().catch(() => []),
-    db.from("seleccion_consumos").select("concepto, costo_usd, created_at").gte("created_at", desde).limit(50_000),
+    consumosDesde(desde),
     consultasCromaDesde(desde),
     leerTrmDias(desde),
     leerValoresCroma(),
   ]);
-  if (error) return null;
+  if (!data) return null;
   const trm = Number(valorAjuste<unknown>(ajustes, "trm", 3270)) || 3270;
   // Cada gasto en dólares, a pesos con la TRM de su día (10-dic-2026).
   const trmDe = conversorTrm(trmDias, trm);
@@ -91,7 +119,7 @@ export async function gastoDelMes(ahora = new Date()): Promise<GastoDelMes | nul
   const porConceptoCop: Record<string, number> = {};
   let total = 0;
   let totalCop = 0;
-  for (const f of data ?? []) {
+  for (const f of data) {
     // Pruebas y novedades de Operativo (10-dic-2026): aparte, no cuentan para el tope.
     if (CONCEPTOS_APARTE.includes(f.concepto as string)) continue;
     const v = Number(f.costo_usd) || 0;
@@ -120,5 +148,10 @@ export async function gastoDelMes(ahora = new Date()): Promise<GastoDelMes | nul
 
 /** ¿Ya se gastó el tope del mes? Al 100 % se detiene lo automático. Sin datos, no. */
 export async function topeAlcanzado(): Promise<boolean> {
-  return (await gastoDelMes().catch(() => null))?.nivel === "alcanzado";
+  // Se pregunta en cada respuesta del asistente: si no se había alcanzado, vale por unos minutos.
+  if (Date.now() < libreHasta) return false;
+  const alcanzado = (await gastoDelMes().catch(() => null))?.nivel === "alcanzado";
+  libreHasta = alcanzado ? 0 : Date.now() + 5 * 60_000;
+  return alcanzado;
 }
+let libreHasta = 0;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { diceQueNoSigue, leDijimosQueNoSigue, motivoParaNoEscribir, requisitoIncumplido, soloFaltaHojaDeVida } from "./a-quien-escribir";
+import { diceQueNoSigue, leDijimosQueNoSigue, motivoParaNoEscribir, requisitoIncumplido, soloFaltaHojaDeVida, yaLeDijimosQueNo } from "./a-quien-escribir";
 import { REGLAS_POR_DEFECTO } from "./preseleccion";
 
 const AHORA = new Date("2026-12-15T15:00:00Z");
@@ -47,4 +47,22 @@ test("«solo nos falta tu hoja de vida» solo si es cierto", () => {
   assert.equal(soloFaltaHojaDeVida({ ...casi, cedula: null }), false);
   assert.equal(soloFaltaHojaDeVida({ ...casi, hoja_vida: true }), false);
   assert.equal(soloFaltaHojaDeVida(null), false);
+});
+
+test("ya le dijimos que no, aunque después se hayan despedido (28-dic-2026)", () => {
+  const no = "Gracias por contarme. Con licencia C1 no es posible aplicar a la vacante por ahora.";
+  assert.equal(yaLeDijimosQueNo(["¡Con gusto! Que tengas un excelente día. 😊", no]), true);
+  assert.equal(yaLeDijimosQueNo(["¡A ti! ¿Te puedo ayudar en algo más?", "Por ahora no quedas preseleccionado para el cargo."]), true);
+  // Después se corrigió: el proceso siguió.
+  assert.equal(yaLeDijimosQueNo(["¿Me compartes tu número de cédula?", no]), false);
+  assert.equal(yaLeDijimosQueNo(["Tienes razón, sí cumples el rango de edad.", no]), false);
+  assert.equal(yaLeDijimosQueNo(["Revisa que el número de cédula esté bien escrito.", no]), false);
+  assert.equal(yaLeDijimosQueNo(["¡Hola! Te saluda Angie.", null]), false);
+  assert.equal(yaLeDijimosQueNo([]), false);
+});
+
+test("pedir un dato con una condición no es un rechazo", () => {
+  assert.equal(leDijimosQueNoSigue("Sin esa autorización no podemos continuar con tu proceso."), false);
+  assert.equal(leDijimosQueNoSigue("Para confirmar: ¿naciste el 5 de marzo de 1965?"), false);
+  assert.equal(leDijimosQueNoSigue("Sin la licencia C2 no cumples el requisito."), true);
 });

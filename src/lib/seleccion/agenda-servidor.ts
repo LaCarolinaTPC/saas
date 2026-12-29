@@ -15,13 +15,18 @@ import { esDiaHabilRecobro, fechaBogota } from "@/lib/tesoreria/recobros";
 import {
   ajustesAgenda,
   citaVigente,
+  cuandoEs,
   citasAfectadas,
   fechaEnTexto,
   hhmm,
   horaAvisoInasistencia,
   horaDelDia,
   horaEnTexto,
+  llegadaConFecha,
+  llegadaLejos,
   noCitarAntesDe,
+  pasoLlegada,
+  respondeLlegada,
   proximaCita,
   proximaFechaReconocimiento,
   reprogramacionesDe,
@@ -35,6 +40,7 @@ import {
 import { enviarMensajeDirecto, enviarMensajeSeleccion, prepararMensaje, type ResultadoEnvio, textoPropioValido } from "./envio";
 import type { DatosPrefiltro } from "./extraccion";
 import { nombreDePila } from "./nombres-pila";
+import { ofertaSigueEnPie } from "./otra-fecha";
 import { DIAS_PROPUESTAS, planPropuesta, type EnvioPropuesta, type PlanPropuesta, type QueHaceGestivo } from "./plan-propuesta";
 import { ultimosTextos } from "@/lib/comunicaciones/ultimos-textos";
 import { fechaCreible } from "@/lib/contratacion/fechas";
@@ -94,6 +100,8 @@ export const claveReprogramacion = (por: "aspirante" | "empresa", tipo: TipoCita
 export const CLAVE_INASISTENCIA: Partial<Record<TipoCita, string>> = { prueba_manejo: "inasistencia", reconocimiento: "inasistencia_reconocimiento" };
 /** Recordatorio del día de la cita, por tipo. */
 export const CLAVE_RECORDATORIO: Partial<Record<TipoCita, string>> = { prueba_manejo: "recordatorio_cita", reconocimiento: "recordatorio_reconocimiento", examen_f2: "recordatorio_examen_f2" };
+/** Recordatorio de la prueba de manejo la tarde anterior (28-dic-2026). */
+export const CLAVE_VISPERA = "recordatorio_cita_vispera";
 
 /** El mensaje de esa clave; sin la migración de «cita_movida_empresa», el de «cita_reprogramada». */
 async function mensajeDeCita(clave: string) {
@@ -182,8 +190,8 @@ export async function citaPropuesta(ahora: Date = new Date(), desdeManana = fals
   return proximaCita(ahora, a, ex, desdeManana, noAntes);
 }
 
-/** La fecha que Gestivo le propone solo a ese aspirante: si vive lejos, con tiempo para llegar (15-dic-2026). */
-async function citaPropuestaPara(p: ProcesoAgenda, ajustes: { clave: string; valor: unknown }[], ahora: Date = new Date(), noAntes: string | null = null): Promise<{ fecha: string; hora: string }> {
+/** Dónde vive y qué dijo de cuándo llega. */
+async function datosDeLlegada(p: ProcesoAgenda, ajustes: { clave: string; valor: unknown }[]): Promise<{ viveFuera: boolean; ciudad: string | null; llegada: string | null }> {
   const viveFuera = seTrasladaPorSuCuenta(p.ciudad_residencia, p.dispuesto_traslado, reglasDesdeAjustes(ajustes));
   let llegada: string | null = null;
   if (viveFuera) {
@@ -191,7 +199,97 @@ async function citaPropuestaPara(p: ProcesoAgenda, ajustes: { clave: string; val
     const { data } = await createAdminClient().from("procesos_contratacion").select("llegada_ciudad").eq("id", p.id).maybeSingle();
     llegada = (data?.llegada_ciudad as string | null | undefined) ?? null;
   }
-  const llega = noCitarAntesDe({ viveFuera, ciudad: p.ciudad_residencia, llegada }, hoy(ahora));
+  return { viveFuera, ciudad: p.ciudad_residencia ?? null, llegada };
+}
+
+/** Las veces que se le preguntó qué día llega, de la más nueva. */
+async function preguntasDeLlegada(procesoId: string): Promise<string[]> {
+  const { data } = await createAdminClient().from("procesos_contratacion_eventos").select("created_at").eq("proceso_id", procesoId).eq("tipo", "cita").eq("detalle->>accion", "pregunta_llegada").gte("created_at", await inicioVigenteProceso(procesoId)).order("created_at", { ascending: false }).limit(20);
+  return (data ?? []).map((x) => x.created_at as string);
+}
+
+/**
+ * Vive lejos y no se sabe qué día llega (28-dic-2026): en vez de proponerle una
+ * fecha a la que no alcanza, se le pregunta; sin respuesta, otra vez a los días
+ * del ajuste y después queda en «Por llamar». Con una fecha muy lejana se espera
+ * a que se acerque. true si por ahora no hay que proponerle la cita.
+ */
+async function esperaSuLlegada(p: ProcesoAgenda, ajustes: { clave: string; valor: unknown }[], ahora: Date): Promise<boolean> {
+  const a = ajustesAgenda(ajustes);
+  const l = llegadaLejos(await datosDeLlegada(p, ajustes), hoy(ahora));
+  if (pasoLlegada(l, [], a, ahora) === "proponer") return false;
+  const que = pasoLlegada(l, l.estado === "fecha" ? [] : await preguntasDeLlegada(p.id), a, ahora);
+  const yaAnotado = async (accion: string) => {
+    const { data } = await createAdminClient().from("procesos_contratacion_eventos").select("id").eq("proceso_id", p.id).eq("detalle->>accion", accion).gte("created_at", await inicioVigenteProceso(p.id)).limit(1);
+    return !!data?.length;
+  };
+  if (que === "esperar") {
+    if (l.estado === "fecha" && !(await yaAnotado("espera_llegada"))) await registrarEvento(p.id, { tipo: "cita", detalle: { accion: "espera_llegada", fecha: l.fecha } }, ACTOR_SISTEMA);
+    return true;
+  }
+  const { crearLlamada } = await import("./por-llamar-servidor");
+  const llamar = async (porque: string) => {
+    if (await yaAnotado("llegada_por_llamar")) return;
+    await registrarEvento(p.id, { tipo: "cita", detalle: { accion: "llegada_por_llamar" } }, ACTOR_SISTEMA);
+    await crearLlamada({ procesoId: p.id, motivo: "llegada", detalle: `Vive en ${p.ciudad_residencia ?? "otra ciudad"} y ya puede presentar la prueba. ${porque} Pregúntele qué día llega y cítelo.` });
+  };
+  if (que === "llamar") {
+    await llamar("No ha dicho qué día estaría en la ciudad.");
+    return true;
+  }
+  // Sin la migración no existe el mensaje: se le propone la cita con unos días de margen, como antes.
+  if (!(await leerMensaje("pregunta_llegada").catch(() => null))) return false;
+  const { envio } = await avisar(p, "pregunta_llegada", { fecha: hoy(ahora), hora: a.citaHoraSemana }, { directo: true, respetarRevisar: true });
+  await registrarEvento(p.id, { tipo: "cita", detalle: { accion: "pregunta_llegada", envio } }, ACTOR_SISTEMA);
+  // Con la ventana cerrada y la plantilla sin aprobar no le llegó: lo llama una persona.
+  if (envio !== "enviado" && envio !== "prueba") await llamar("El mensaje para preguntarle qué día llega no salió por WhatsApp.");
+  return true;
+}
+
+/** ¿Se le preguntó qué día llega y todavía no se sabe? El asistente lo tiene en cuenta. */
+export async function esperandoLlegada(conversacionId: string, ahora: Date = new Date()): Promise<string | null> {
+  const { data } = await createAdminClient().from("wa_conversaciones").select("proceso_id").eq("id", conversacionId).maybeSingle();
+  const procesoId = (data?.proceso_id as string | null) ?? null;
+  return procesoId ? llegadaPendiente(procesoId, ahora) : null;
+}
+
+/** El proceso con la pregunta sin responder. */
+async function llegadaPendiente(procesoId: string, ahora: Date): Promise<string | null> {
+  if (!(await preguntasDeLlegada(procesoId)).length) return null;
+  const p = await leerProceso(procesoId);
+  if (!p || !["pendiente", "antecedentes"].includes(p.estado)) return null;
+  const l = llegadaLejos(await datosDeLlegada(p, await leerAjustes()), hoy(ahora));
+  return l.estado === "no_se_sabe" ? procesoId : null;
+}
+
+/**
+ * Contestó qué día llega (webhook): se guarda y, si ya se le puede proponer una
+ * fecha, sale la pregunta de la cita. `atendida`: ese mensaje es la respuesta y
+ * el asistente no contesta. Lo que no es claro lo conversa el asistente.
+ */
+export async function procesarLlegada(conversacionId: string, mensajeId: string, ahora: Date = new Date()): Promise<{ atendida: boolean }> {
+  const db = createAdminClient();
+  const { data: m } = await db.from("wa_mensajes").select("contenido, direccion").eq("id", mensajeId).maybeSingle();
+  const f = m?.direccion === "entrante" ? respondeLlegada(m.contenido as string | null, hoy(ahora)) : null;
+  if (!f) return { atendida: false };
+  const procesoId = await esperandoLlegada(conversacionId, ahora);
+  if (!procesoId) return { atendida: false };
+  return { atendida: await guardarLlegada(procesoId, String(m!.contenido), ahora) };
+}
+
+/** Guarda lo que dijo y propone la cita. true si le salió el mensaje de la cita. */
+export async function guardarLlegada(procesoId: string, texto: string, ahora: Date = new Date()): Promise<boolean> {
+  const dijo = llegadaConFecha(texto.replace(/\s+/g, " ").trim().slice(0, 100), hoy(ahora));
+  const { error } = await createAdminClient().from("procesos_contratacion").update({ llegada_ciudad: dijo }).eq("id", procesoId);
+  if (error) return false;
+  await registrarEvento(procesoId, { tipo: "cita", detalle: { accion: "dijo_llegada", texto: dijo } }, ACTOR_SISTEMA);
+  const r = await citarAutomaticamente(procesoId);
+  return r?.ok === true && (r.envio === "enviado" || r.envio === "prueba");
+}
+
+/** La fecha que Gestivo le propone solo a ese aspirante: si vive lejos, con tiempo para llegar (15-dic-2026). */
+async function citaPropuestaPara(p: ProcesoAgenda, ajustes: { clave: string; valor: unknown }[], ahora: Date = new Date(), noAntes: string | null = null): Promise<{ fecha: string; hora: string }> {
+  const llega = noCitarAntesDe(await datosDeLlegada(p, ajustes), hoy(ahora));
   return citaPropuesta(ahora, true, llega && noAntes ? (llega > noAntes ? llega : noAntes) : (llega ?? noAntes));
 }
 
@@ -418,11 +516,22 @@ function citaQueAtiendeElAsistente(citas: Cita[]): Cita | null {
  * cita desde mañana, sin el de la cita actual. Prueba de manejo: un día con
  * prueba, a su hora. Reconocimiento: un día en que el profesor puede, a la
  * hora del reconocimiento. null si no hay en 30 días.
+ *
+ * Si Gestivo ya le ofreció otra fecha (28-dic-2026, ./otra-fecha) y sigue en pie,
+ * es esa; si dijo que esa tampoco puede, la que siga después.
  */
-async function siguienteDiaParaMover(cita: Pick<Cita, "tipo" | "fecha">): Promise<{ fecha: string; hora: string } | null> {
+async function siguienteDiaParaMover(cita: Pick<Cita, "tipo" | "fecha"> & Partial<Pick<Cita, "id" | "proceso_id" | "oferta_fecha">>): Promise<{ fecha: string; hora: string } | null> {
   const ahora = new Date();
   const [a, ex] = await Promise.all([leerAjustesAgenda(), excepcionesProximas(ahora)]);
   let d = hoy(ahora);
+  const oferta = cita.oferta_fecha ?? null;
+  if (oferta && cita.proceso_id) {
+    if (await rechazoLaOferta(cita.proceso_id, oferta)) d = oferta > d ? oferta : d;
+    else {
+      const horaOferta = horaDelDia(oferta, a, ex);
+      if (ofertaSigueEnPie({ fecha: oferta, horaDelDia: horaOferta, hoy: d, hora: horaBogota(ahora), limiteMismoDia: a.citaLimiteMismoDia })) return { fecha: oferta, hora: horaOferta! };
+    }
+  }
   for (let i = 0; i < 30; i++) {
     d = enDias(d, 1);
     if (d === cita.fecha) continue;
@@ -434,6 +543,36 @@ async function siguienteDiaParaMover(cita: Pick<Cita, "tipo" | "fecha">): Promis
     if (hora) return { fecha: d, hora };
   }
   return null;
+}
+
+/** ¿Dijo que no puede en la fecha que Gestivo le ofreció? */
+async function rechazoLaOferta(procesoId: string, fecha: string): Promise<boolean> {
+  const { data } = await createAdminClient().from("procesos_contratacion_eventos").select("id").eq("proceso_id", procesoId).eq("detalle->>accion", "otra_fecha_no_puede").eq("detalle->>fecha", fecha).limit(1);
+  return !!data?.length;
+}
+
+/**
+ * La fecha que Gestivo le ofrece a quien no asistió o pidió otra (28-dic-2026):
+ * desde mañana, después de la que no podía, y con tiempo para llegar si vive lejos.
+ */
+export async function fechaParaOfrecer(cita: Pick<Cita, "proceso_id" | "estado" | "fecha">, ahora: Date = new Date()): Promise<{ fecha: string; hora: string } | null> {
+  const [p, ajustes] = await Promise.all([leerProceso(cita.proceso_id), leerAjustes()]);
+  if (!p) return null;
+  return citaPropuestaPara(p, ajustes, ahora, cita.estado === "pide_otra_fecha" ? enDias(cita.fecha, 1) : null);
+}
+
+/**
+ * Dijo que sí a la fecha ofrecida: la cita se mueve a ese día, ya confirmada, y le
+ * llega «Listo, te esperamos…». null si la fecha ya no sirve (sigue el asistente).
+ */
+export async function aceptarOferta(cita: Cita, actor: ActorProceso, ahora: Date = new Date()): Promise<ResultadoAgenda | null> {
+  if (!cita.oferta_fecha) return null;
+  const [a, ex] = await Promise.all([leerAjustesAgenda(), excepcionesProximas(ahora)]);
+  const hora = horaDelDia(cita.oferta_fecha, a, ex);
+  if (!ofertaSigueEnPie({ fecha: cita.oferta_fecha, horaDelDia: hora, hoy: hoy(ahora), hora: horaBogota(ahora), limiteMismoDia: a.citaLimiteMismoDia })) return null;
+  const r = await reprogramarCita(cita.id, { fecha: cita.oferta_fecha, hora: hora! }, "aspirante", actor);
+  if (r.ok && r.citaId) await confirmarCita(r.citaId, actor);
+  return r;
 }
 
 /**
@@ -501,6 +640,7 @@ export async function citaParaAsistente(procesoId: string | null | undefined): P
   return {
     trasladoPorSuCuenta: cita.tipo === "prueba_manejo" ? await trasladoPorSuCuenta(procesoId) : false,
     tipo: cita.tipo === "reconocimiento" ? "reconocimiento" : "prueba_manejo",
+    cuando: cuandoEs(cita, hoy(new Date()), horaBogota(new Date())),
     noAsistio: cita.estado === "no_asistio",
     opciones: siguiente ? [{ fecha: siguiente.fecha, texto: fechaEnTexto(siguiente.fecha), hora: horaEnTexto(siguiente.hora) }] : [],
     puedeReprogramar: reprogramacionesDe(todas, cita.tipo) < a.reprogramacionesMax,
@@ -534,7 +674,7 @@ export async function examenParaAsistente(procesoId: string | null | undefined, 
     fecha: fechaEnTexto(cita.fecha),
     hora: horaEnTexto(cita.hora),
     lugar: await laboratorioEnTexto(procesoId).catch(() => null),
-    cuando: cita.fecha === h ? "hoy" : cita.fecha === enDias(h, 1) ? "mañana" : null,
+    cuando: cuandoEs(cita, h, horaBogota(ahora)),
   };
 }
 
@@ -1074,8 +1214,12 @@ export async function citarAutomaticamente(procesoId: string, opciones: { faltaR
   if (p.origen !== "chat_prueba" && !valoresFijos(ajustes).direccion.trim()) return null;
   if ((await citaVigenteDeProceso(procesoId)) || (await propuestaPendiente(procesoId))) return null;
   if (await citadoAMano(procesoId)) return null;
+  // Gestión Humana puso una fecha para volver a contactarlo (28-dic-2026): hasta entonces no se le propone nada.
+  if ((await (await import("./volver-a-contactar-servidor")).procesosEnEspera(new Date(), procesoId)).has(procesoId)) return null;
   // De noche no: la propone el cron apenas empiece el horario (proponerCitasPendientes en agenda-ejecutar).
   if (!(await esHoraDeEscribirle(p, new Date()))) return null;
+  // Vive lejos y no se sabe qué día llega: primero se le pregunta (28-dic-2026).
+  if (await esperaSuLlegada(p, ajustes, new Date())) return null;
   // Desde mañana (GH, 27-nov-2026): citado a las 8:15 para la 1:00 p. m. del mismo día no alcanzaba a organizarse.
   // La hora límite del mismo día sigue valiendo para la cita que propone el diálogo de una persona.
   // Solo se propone (GH, 1-dic-2026): la cita se guarda cuando el aspirante confirme.

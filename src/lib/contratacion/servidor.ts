@@ -7,7 +7,7 @@
  */
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { PROCESO_ESTADOS } from "@/lib/contratacion/constants";
+import { esDesistimiento, PROCESO_ESTADOS } from "@/lib/contratacion/constants";
 import { fechaDelExamen } from "@/lib/seleccion/examenes";
 import { cerrarReferidoPorProceso, reabrirReferidoPorProceso, sincronizarConProceso } from "@/lib/padrino/servidor";
 import { buscarFichaReal, notaDeRevision } from "@/lib/conductores/duplicados";
@@ -446,7 +446,7 @@ export async function cambiarEstadoProceso(
   // (desde el tablero o la ficha) deja la fase como «desistió», con las observaciones como causa, para
   // que se vea en qué fase se quedó y cuente en Indicadores › Exámenes médicos. Si viene de «Desistió»
   // en el resultado del examen (detalle.fase), ya quedó registrado.
-  if (nuevo === "cierre" && /^desist/i.test(causa ?? "") && (anterior === "en_examenes" || anterior === "en_examenes_fase2") && detalle?.fase == null) {
+  if (nuevo === "cierre" && esDesistimiento(causa) && (anterior === "en_examenes" || anterior === "en_examenes_fase2") && detalle?.fase == null) {
     const fase = anterior === "en_examenes" ? 1 : 2;
     const motivo = typeof detalle?.motivo === "string" ? detalle.motivo.trim() : "";
     const { data: previo } = await admin.from("seleccion_examenes").select("resultado").eq("proceso_id", id).eq("fase", fase).maybeSingle();
@@ -459,7 +459,8 @@ export async function cambiarEstadoProceso(
         fecha: fechaDelExamen({ programada: (fase === 1 ? fechas?.fecha_examenes : fechas?.fecha_examenes_fase2) as string | null, registrado }),
         resultado: "desistio",
         observacion: motivo || null,
-        causa: motivo.slice(0, 200) || "Sin explicación",
+        // «Le queda lejos» o «No puede por ahora» ya explican por qué (28-dic-2026).
+        causa: motivo.slice(0, 200) || (/^desist/i.test(causa ?? "") ? "Sin explicación" : causa!),
         confirmado_por: opciones.actor.userEmail,
         confirmado_at: new Date().toISOString(),
       };

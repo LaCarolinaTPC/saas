@@ -12,6 +12,7 @@ import { citasYProfesorDeProceso, enQueVa, siguientePasoCita } from "@/app/(dash
 import { botonesPlantillasPrueba, fichaPrueba } from "@/lib/seleccion/prueba-actions";
 import { candidatosDePrueba } from "@/lib/seleccion/prueba-profesor-actions";
 import { novedadesHoy } from "@/app/(dashboard)/candidatos/seleccion/notificaciones-actions";
+import { contactoDeProceso, listaPorLlamar } from "@/app/(dashboard)/candidatos/por-llamar-actions";
 import { tableroDelMes } from "@/app/(dashboard)/candidatos/tablero-actions";
 
 export const LECTURAS_FICHA = {
@@ -26,6 +27,9 @@ export const LECTURAS_FICHA = {
   siguientePasoCita,
   // «En qué va», arriba de la ficha (16-dic-2026).
   enQueVa,
+  // «Volver a contactar el…» y la llamada pendiente; la lista «Por llamar» (28-dic-2026).
+  contactoDeProceso,
+  listaPorLlamar,
   // Chat de prueba de Selección: la ficha del candidato de prueba y lo que el chat lee al abrirse.
   fichaPrueba,
   candidatosDePrueba,

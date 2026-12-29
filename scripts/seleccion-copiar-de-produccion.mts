@@ -53,15 +53,24 @@ interface Tabla {
   padres?: Record<string, { tabla: string; obligatoria?: boolean }>;
   /** Se deja en nulo y se completa al final (dependencia circular). */
   alFinal?: string;
+  /** Llave de la tabla cuando no es `id`. */
+  llave?: string;
+  /** Configuración: queda en un archivo para compararla y no se escribe en desarrollo. */
+  soloArchivo?: boolean;
 }
 
 const PROCESO = { proceso_id: { tabla: "procesos_contratacion", obligatoria: true } };
 const PROCESO_OPCIONAL = { proceso_id: { tabla: "procesos_contratacion" } };
 const TABLAS: Tabla[] = [
+  { nombre: "seleccion_ajustes", llave: "clave", soloArchivo: true },
+  { nombre: "seleccion_mensajes", llave: "clave", soloArchivo: true },
+  { nombre: "wa_seguimiento", soloArchivo: true },
+  { nombre: "wa_agente", soloArchivo: true },
   { nombre: "vacancies", soloFaltantes: true },
   { nombre: "seleccion_laboratorios", soloFaltantes: true },
   { nombre: "seleccion_rutas_reconocimiento", soloFaltantes: true },
   { nombre: "wa_contactos" },
+  { nombre: "candidates" },
   {
     nombre: "procesos_contratacion",
     padres: {
@@ -89,23 +98,31 @@ const TABLAS: Tabla[] = [
   { nombre: "seleccion_envios_laboratorio", padres: { laboratorio_id: { tabla: "seleccion_laboratorios" } } },
   { nombre: "seleccion_avisos_laboratorio", padres: { ...PROCESO_OPCIONAL, laboratorio_id: { tabla: "seleccion_laboratorios" } } },
   { nombre: "verificaciones_externas", padres: PROCESO_OPCIONAL },
+  { nombre: "seleccion_cambios", recortar: true },
+  { nombre: "seleccion_observaciones_profesor", padres: PROCESO },
+  { nombre: "seleccion_disponibilidad_profesor", llave: "fecha" },
+  { nombre: "seleccion_notificaciones", recortar: true, padres: PROCESO_OPCIONAL },
+  { nombre: "seleccion_examenes_historico" },
+  { nombre: "correo_envios", recortar: true },
 ];
+const LLAVES = new Map(TABLAS.map((t) => [t.nombre, t.llave ?? "id"]));
 
 const PAGINA = 1000;
-/** Lee por llave (id > último) y no por desplazamiento: en producción siguen entrando filas. */
+/** Lee por llave (llave > última) y no por desplazamiento: en producción siguen entrando filas. */
 async function leer(db: typeof prod, tabla: string, columnas: string, recorte: boolean): Promise<Fila[]> {
+  const llave = LLAVES.get(tabla) ?? "id";
   const filas: Fila[] = [];
   let ultimo: string | null = null;
   for (;;) {
-    let q = db.from(tabla).select(columnas).order("id", { ascending: true }).limit(PAGINA);
+    let q = db.from(tabla).select(columnas).order(llave, { ascending: true }).limit(PAGINA);
     if (recorte) q = q.gte("created_at", `${desde}T05:00:00Z`);
-    if (ultimo) q = q.gt("id", ultimo);
+    if (ultimo) q = q.gt(llave, ultimo);
     const { data, error } = await q;
     if (error) throw new Error(`${tabla}: ${error.message}`);
     const pagina = (data ?? []) as unknown as Fila[];
     filas.push(...pagina);
     if (pagina.length === 0) return filas;
-    ultimo = String(pagina[pagina.length - 1].id);
+    ultimo = String(pagina[pagina.length - 1][llave]);
   }
 }
 
@@ -115,17 +132,17 @@ mkdirSync(carpeta, { recursive: true });
 // Ids que hay (o habrá) en desarrollo, para revisar los padres.
 const ids = new Map<string, Set<string>>();
 const idsDe = async (tabla: string) => {
-  if (!ids.has(tabla)) ids.set(tabla, new Set((await leer(dev, tabla, "id", false)).map((f) => String(f.id))));
+  if (!ids.has(tabla)) ids.set(tabla, new Set((await leer(dev, tabla, LLAVES.get(tabla) ?? "id", false)).map((f) => String(f[LLAVES.get(tabla) ?? "id"]))));
   return ids.get(tabla)!;
 };
 
 /** Guarda por lotes; si un lote choca, lo parte hasta aislar la fila que no entra. */
 async function subir(tabla: string, filas: Fila[], rechazadas: { id: unknown; motivo: string }[]): Promise<void> {
   if (!filas.length) return;
-  const { error } = await dev.from(tabla).upsert(filas, { onConflict: "id" });
+  const { error } = await dev.from(tabla).upsert(filas, { onConflict: LLAVES.get(tabla) ?? "id" });
   if (!error) return;
   if (filas.length === 1) {
-    rechazadas.push({ id: filas[0].id, motivo: `${error.code ?? ""} ${error.message}` });
+    rechazadas.push({ id: filas[0][LLAVES.get(tabla) ?? "id"], motivo: `${error.code ?? ""} ${error.message}` });
     return;
   }
   const mitad = filas.length >> 1;
@@ -138,18 +155,29 @@ const huella = (v: unknown): string =>
   JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 
 console.log(`${aplicar ? "COPIANDO" : "SIMULACIÓN (nada se escribe)"} · desde ${desde} · ${new URL(urlProd).host} → ${new URL(urlDev).host}\n`);
+/** Ids que hay en producción: para medir sin las filas de prueba que solo existen en desarrollo. */
+const idsProd: Record<string, string[]> = {};
 const finales: { tabla: string; columna: string; filas: Fila[] }[] = [];
 
 for (const t of TABLAS) {
-  const origen = await leer(prod, t.nombre, "*", !!t.recortar);
-  const actuales = new Map((await leer(dev, t.nombre, "*", !!t.recortar)).map((f) => [String(f.id), f]));
-  const existentes = await idsDe(t.nombre);
+  const llave = t.llave ?? "id";
+  if (t.soloArchivo) {
+    // Las llaves de los servicios no salen de producción, ni cifradas.
+    const filas = (await leer(prod, t.nombre, "*", false)).map((f) => Object.fromEntries(Object.entries(f).filter(([k]) => !/api_key|token|secret/i.test(k))));
+    guardar(`config-prod-${t.nombre}.json`, filas);
+    console.log(`${t.nombre}: ${filas.length} filas de prod en archivo (no se escribe en dev)`);
+    continue;
+  }
+  // Son dos servidores distintos: leerlos a la vez no carga más a ninguno.
+  const [origen, filasDev, existentes] = await Promise.all([leer(prod, t.nombre, "*", !!t.recortar), leer(dev, t.nombre, "*", !!t.recortar), idsDe(t.nombre)]);
+  idsProd[t.nombre] = origen.map((f) => String(f[llave]));
+  const actuales = new Map(filasDev.map((f) => [String(f[llave]), f]));
   const sinPadre: Record<string, number> = {};
   const enNulo: Record<string, number> = {};
   let filas: Fila[] = [];
 
   for (const original of origen) {
-    if (t.soloFaltantes && existentes.has(String(original.id))) continue;
+    if (t.soloFaltantes && existentes.has(String(original[llave]))) continue;
     const fila = { ...original };
     let copiar = true;
     for (const [columna, padre] of Object.entries(t.padres ?? {})) {
@@ -177,22 +205,22 @@ for (const t of TABLAS) {
     filas = filas.map((f) => ({ ...f, [columna]: (actuales.get(String(f.id))?.[columna] as string | null) ?? null }));
   }
 
-  const nuevas = filas.filter((f) => !existentes.has(String(f.id)));
+  const nuevas = filas.filter((f) => !existentes.has(String(f[llave])));
   const cambian = filas.filter((f) => {
-    const a = actuales.get(String(f.id));
+    const a = actuales.get(String(f[llave]));
     return a && Object.keys(f).some((k) => huella(f[k]) !== huella(a[k]));
   });
   const masRecientes = cambian.filter((f) => {
-    const a = actuales.get(String(f.id))!;
+    const a = actuales.get(String(f[llave]))!;
     return a.updated_at && f.updated_at && Date.parse(String(a.updated_at)) > Date.parse(String(f.updated_at));
   });
-  guardar(`respaldo-dev-${t.nombre}.json`, cambian.map((f) => actuales.get(String(f.id))));
+  guardar(`respaldo-dev-${t.nombre}.json`, cambian.map((f) => actuales.get(String(f[llave]))));
 
   const rechazadas: { id: unknown; motivo: string }[] = [];
   const porSubir = [...nuevas, ...cambian];
   if (aplicar) for (let i = 0; i < porSubir.length; i += 500) await subir(t.nombre, porSubir.slice(i, i + 500), rechazadas);
   const fuera = new Set(rechazadas.map((r) => String(r.id)));
-  for (const f of nuevas) if (!fuera.has(String(f.id))) existentes.add(String(f.id));
+  for (const f of nuevas) if (!fuera.has(String(f[llave]))) existentes.add(String(f[llave]));
   if (rechazadas.length) guardar(`rechazadas-${t.nombre}.json`, rechazadas);
 
   const notas = [
@@ -205,7 +233,7 @@ for (const t of TABLAS) {
 
   // En la simulación se revisan a mano los choques de valores únicos conocidos.
   if (!aplicar) {
-    const unico = { wa_contactos: "telefono", wa_mensajes: "wamid", wa_conversaciones: "contacto_id" }[t.nombre];
+    const unico = { candidates: "document_number", wa_contactos: "telefono", wa_mensajes: "wamid", wa_conversaciones: "contacto_id" }[t.nombre];
     if (unico) {
       const enDev = new Map([...actuales.values()].filter((f) => f[unico]).map((f) => [String(f[unico]), String(f.id)]));
       const choques = nuevas.filter((f) => f[unico] && enDev.has(String(f[unico])));
@@ -214,6 +242,7 @@ for (const t of TABLAS) {
   }
 }
 
+guardar("ids-prod.json", idsProd);
 for (const { tabla, columna, filas } of finales) {
   const mensajes = await idsDe("wa_mensajes");
   const validas = filas.filter((f) => mensajes.has(String(f.valor)));

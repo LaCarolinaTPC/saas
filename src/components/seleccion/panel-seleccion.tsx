@@ -14,6 +14,7 @@ import { consultarSimit, type DocumentoProceso, updateProcesoEstado, type Consul
 import { SemaforoDetalle } from "./semaforo";
 import { SeccionCitas } from "./seccion-citas";
 import { SiguientePaso } from "./siguiente-paso";
+import { ContactoProceso } from "./contacto-proceso";
 import { RevisionManual, type FuentePendiente } from "./revision-manual";
 import { SeccionAntecedentes } from "./seccion-antecedentes";
 import { SeccionCarpeta, SeccionContratacion, SeccionExamenesRutas } from "./seccion-entrega3";
@@ -27,6 +28,7 @@ import { interpretarConsulta, policiaAntecedentesCumplidos } from "@/lib/verific
 import { evaluarAntecedentes, NOMBRE_FUENTE, hallazgoDe, type ConsultaGuardada, type ReglasAntecedentes } from "@/lib/seleccion/antecedentes";
 import { consultaVigente, rnmcSinConfirmar, separarConsultas } from "@/lib/seleccion/consultas-vigentes";
 import { resumenVinculo, type VinculoEmpresa } from "@/lib/seleccion/vinculo";
+import { RESULTADO_LLAMADA, type ResultadoLlamada } from "@/lib/seleccion/por-llamar";
 import { marcarGuardado } from "@/lib/guardado-reciente";
 import { leerFicha } from "@/lib/lectura-ficha";
 
@@ -79,6 +81,7 @@ function describirEvento(e: EventoProcesoVista): string {
     case "creado":
       return `Creó el proceso en «${label(e.estado_nuevo)}»`;
     case "estado":
+      if (e.detalle?.volvio) return "Reabierto: volvimos a contactarlo y dijo que quiere continuar. Se vuelve a consultar todo";
       if (e.detalle?.reabierto) return `Reabierto: volvió a escribir después del cierre («${String(e.detalle.causa_anterior ?? "")}») · queda para que una persona lo llame`;
       // 25-nov-2026: la etapa «Listo para contratar» entra y sale sola según las condiciones.
       if (e.detalle?.listo_para_contratar) return `${label(e.estado_anterior)} → ${label(e.estado_nuevo)} · cumple todo para contratar: falta el visto bueno`;
@@ -148,6 +151,7 @@ function describirEvento(e: EventoProcesoVista): string {
     }
     default: {
       if (e.detalle?.reiniciado) return "Reiniciado desde el chat de prueba: se borran los datos y se vuelve a consultar Croma";
+      if (e.detalle?.cedula_distinta) return `Escribió otra cédula en el chat (${String(e.detalle.cedula_distinta)}): revise cuál es la correcta`;
       if (e.detalle?.correo_psico) return textoCorreoPsico(e.detalle);
       if (e.detalle?.revision_no_apto) return `Revisión del no apto (fase ${String(e.detalle.fase ?? "")}): sigue. ${String(e.detalle.decision ?? "")}`;
       if (e.detalle?.reconocimiento_aviso) return "Se le avisó que debe hacer el reconocimiento de ruta y se le preguntó cuántas rutas conoce";
@@ -171,6 +175,12 @@ function describirEvento(e: EventoProcesoVista): string {
           : "";
         return `Cambió la fecha de contratación (ya contratado): ${c.antes ? fechaEnTexto(c.antes) : "sin fecha"} → ${c.despues ? fechaEnTexto(c.despues) : "—"} · causa: ${String(c.motivo ?? "")}${ing}`;
       }
+      if (e.detalle && "volver_a_contactar" in e.detalle) {
+        const f = e.detalle.volver_a_contactar as string | null;
+        return f ? `Volver a contactar el ${fechaEnTexto(f)}${e.detalle.nota ? ` · ${String(e.detalle.nota)}` : ""}` : "Quitó la fecha para volver a contactarlo";
+      }
+      if (e.detalle?.volvio_a_contactar) return `Llegó la fecha para volver a contactarlo${ENVIO[String(e.detalle.volvio_a_contactar)] ?? ""}`;
+      if (e.detalle?.llamada) return `Llamada: ${RESULTADO_LLAMADA[e.detalle.llamada as ResultadoLlamada] ?? "registrada"}${e.detalle.nota ? ` · ${String(e.detalle.nota)}` : ""}`;
       const campos = e.detalle?.campos as string[] | undefined;
       if (campos?.length) return `Editó: ${campos.join(", ").replace(/_/g, " ")}`;
       if (e.detalle?.simit != null) return `SIMIT consultado: $${Number(e.detalle.simit).toLocaleString("es-CO")}`;
@@ -300,6 +310,12 @@ function describirCita(d: Record<string, unknown>): string {
       return "Se corrigió el «No asistió»: la cita sigue en pie";
     case "recordatorio":
       return `Recordatorio de la cita${envio}`;
+    case "recordatorio_vispera":
+      return `Recordatorio de la víspera${envio}`;
+    case "otra_fecha_ofrecida":
+      return `Se le ofreció otra fecha para la prueba de manejo: ${cuando}${envio}`;
+    case "otra_fecha_no_puede":
+      return `No puede en la fecha ofrecida (${cuando})`;
     case "alerta_no_confirmo":
       return "No ha confirmado la cita: llamar";
     default:
@@ -360,7 +376,7 @@ function resumirConsulta(c: ConsultaExternaVista): string {
     const que = c.fuente === "simit" ? `$${Number(c.valor ?? 0).toLocaleString("es-CO")} en comparendos` : h ? "con hallazgo" : "sin novedad";
     return `${que}${r.nota ? ` · ${r.nota}` : ""} · ${c.consultado_por ?? ""}`;
   }
-  if (c.estado === "reiniciada") return "anterior al reinicio del chat de prueba (no cuenta)";
+  if (c.estado === "reiniciada") return "anterior a la reapertura o al reinicio (no cuenta)";
   if (c.estado === "pendiente") return "en curso en Croma";
   if (c.estado === "error") return `falló${c.error ? `: ${c.error}` : ""}`;
   if (c.fuente === "simit") return c.valor != null ? `$${Number(c.valor).toLocaleString("es-CO")} en comparendos` : c.estado;
@@ -733,6 +749,11 @@ export function PanelSeleccion({
             Volver a leer
           </button>
         </div>
+      )}
+
+      {/* 28-dic-2026: también con el proceso cerrado, que es cuando más se queda en volver a hablar. */}
+      {modoCitas === "real" && !destinoActivo && pestana === "resumen" && (
+        <ContactoProceso procesoId={proceso.id} estado={proceso.estado} puedeEditar={puedeEditar} version={recarga + version + avances} onCambio={() => setRecarga((n) => n + 1)} />
       )}
 
       {!sinCitas && abierto && !(destinoActivo && puedeEditar) && (pestana === "resumen" || pestana === "croma") && (

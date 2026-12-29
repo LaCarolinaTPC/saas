@@ -48,9 +48,11 @@ const manana = sumarDias(hoy, 1);
 const antes = new Date(`${hoy}T22:30:00Z`);
 const despues = new Date(`${hoy}T23:30:00Z`);
 
+// Con un laboratorio asignado: sin él (ni uno predeterminado) el recordatorio no sale a medias, queda en borrador.
+const { data: lab } = await db.from("seleccion_laboratorios").select("id").eq("activo", true).order("orden").limit(1).maybeSingle();
 const { data: proc, error } = await db
   .from("procesos_contratacion")
-  .insert({ fecha_creacion: hoy, nombre: "PRUEBA RECORDATORIO F2", cedula: CEDULA, estado: "en_examenes_fase2", medio_postulacion: "whatsapp", origen: "manual", simit_valor: 0, reingreso: false, autorizacion_datos: "si", celular: "3009990821" })
+  .insert({ fecha_creacion: hoy, nombre: "PRUEBA RECORDATORIO F2", cedula: CEDULA, estado: "en_examenes_fase2", medio_postulacion: "whatsapp", origen: "manual", simit_valor: 0, reingreso: false, autorizacion_datos: "si", celular: "3009990821", laboratorio_id: lab?.id ?? null })
   .select("id")
   .single();
 if (error) throw new Error(`crear proceso: ${error.message}`);
@@ -101,7 +103,7 @@ try {
   r = await ejecutarAgenda(despues, { soloProcesos: [id] });
   const texto = await ultimo();
   revisar("sale el recordatorio", r.recordatoriosExamen === 1 && !!(await recordado()), r);
-  revisar("dice mañana, el laboratorio, la hora y el ayuno", /mañana/i.test(texto) && /Laboratorio:\s*\S/.test(texto) && /6:30/.test(texto) && /ayuno/i.test(texto), texto);
+  revisar("dice mañana, el laboratorio, la hora y el ayuno", /mañana/i.test(texto) && /Laboratorio:\s*\S/.test(texto) && /6:30/.test(texto) && /ayuno/i.test(texto), { texto, eventos: (await db.from("procesos_contratacion_eventos").select("detalle").eq("proceso_id", id)).data });
   r = await ejecutarAgenda(new Date(despues.getTime() + 15 * 60_000), { soloProcesos: [id] });
   revisar("en la siguiente corrida no se repite", !r.recordatoriosExamen, r);
 

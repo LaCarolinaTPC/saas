@@ -115,6 +115,11 @@
     "soloAdmin": false
   },
   {
+    "href": "/candidatos/por-llamar",
+    "titulo": "Por llamar",
+    "soloAdmin": false
+  },
+  {
     "href": "/candidatos/psicotecnica",
     "titulo": "Psicotecnica",
     "soloAdmin": false
@@ -267,6 +272,16 @@
   {
     "href": "/financiera/flota/timbrada",
     "titulo": "Gasto por timbrada",
+    "soloAdmin": false
+  },
+  {
+    "href": "/guia-rutas",
+    "titulo": "Guía de rutas",
+    "soloAdmin": false
+  },
+  {
+    "href": "/guia-rutas/ruta",
+    "titulo": "Ruta",
     "soloAdmin": false
   },
   {

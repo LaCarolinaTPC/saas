@@ -42,6 +42,8 @@ export interface DatosEnQueVa {
   preseleccion: ResultadoPreseleccionGuardado | null;
   /** Si deja de cumplir, el proceso se cierra solo (los que creó el asistente). */
   cierraSolo: boolean;
+  /** El RUNT dice que no y la persona insiste en que sí tiene la licencia (28-dic-2026). */
+  insisteLicencia?: boolean;
   croma: "activo" | "pausado" | "sin_configurar";
   runt: UltimaConsulta;
   simit: UltimaConsulta;
@@ -55,6 +57,10 @@ export interface DatosEnQueVa {
     sinRespuesta: string[];
   } | null;
   pregunta: { fecha: string; hora: string; otraFecha: boolean; envio: string | null; acepto: boolean; avisada: boolean; plan: PlanPropuesta | null } | null;
+  /** Gestivo le va a ofrecer (o ya le ofreció) otra fecha a quien faltó o pidió cambio (28-dic-2026, ./otra-fecha). */
+  otraFecha?: { ofrecida: string | null; porLlamar: boolean } | null;
+  /** «Volver a contactar el…», si todavía no llega el día. */
+  volverEl?: string | null;
   citaPrueba: { fecha: string; hora: string; estado: EstadoCita } | null;
   prueba: "aprobo" | "escuela" | "no_continua" | null;
   clases: { total: number; listo: boolean };
@@ -116,6 +122,12 @@ function faltaDatos(d: DatosEnQueVa, sigue: string): Omit<EnQueVa, "antecedentes
 function preseleccion(d: DatosEnQueVa): Omit<EnQueVa, "antecedentes"> {
   const pre = d.preseleccion;
   if (d.autorizacion === "no") return { titulo: "No autorizó el uso de sus datos", detalle: "Sin la autorización no se puede consultar nada ni seguir.", deQuien: "gh" };
+  if (pre?.global === "no_cumple" && pre.incumplido === "licencia" && d.insisteLicencia)
+    return {
+      titulo: "Dice que sí tiene la licencia",
+      detalle: `${sinPunto(pre.licencia.motivo)}. Revísela en la página del RUNT o en la foto y regístrela con «Lo revisé a mano»; si no la tiene, cierre el proceso.`,
+      deQuien: "gh",
+    };
   if (pre?.global === "no_cumple" && pre.incumplido)
     return {
       titulo: `No cumple ${REQUISITO[pre.incumplido]}`,
@@ -218,6 +230,15 @@ function citado(d: DatosEnQueVa): Omit<EnQueVa, "antecedentes"> {
   const c = d.citaPrueba;
   if (!c) return { titulo: "Está en «Citado», pero no tiene cita en la agenda", detalle: "Cítelo en la pestaña «Citas y profesor».", deQuien: "gh" };
   const dia = cuando(c);
+  const o = d.otraFecha;
+  if ((c.estado === "no_asistio" || c.estado === "pide_otra_fecha") && o) {
+    const titulo = c.estado === "no_asistio" ? "No asistió a la prueba de manejo" : "Pidió otra fecha para la prueba de manejo";
+    const era = c.estado === "no_asistio" ? `Era el ${fin(dia)}` : `La tenía el ${fin(dia)}`;
+    if (o.porLlamar) return { titulo: `${titulo}: llámelo`, detalle: `${era} No acordó otra fecha por WhatsApp: está en «Por llamar».`, deQuien: "gh" };
+    return o.ofrecida
+      ? { titulo, detalle: `${era} Se le ofreció el ${fechaEnTexto(o.ofrecida)}: si dice que sí, la cita queda movida; si no contesta, pasa a «Por llamar».`, deQuien: "aspirante" }
+      : { titulo, detalle: `${era} Gestivo le ofrece otra fecha desde el día siguiente, salvo que haya dicho que no sigue.`, deQuien: "gestivo" };
+  }
   if (c.estado === "no_asistio") return { titulo: "No asistió a la prueba de manejo", detalle: `Era el ${fin(dia)} Falta darle otra fecha o cerrar el proceso.`, deQuien: "gh" };
   if (c.estado === "pide_otra_fecha") return { titulo: "Pidió otra fecha para la prueba de manejo", detalle: `La tenía el ${fin(dia)} Falta acordar la nueva.`, deQuien: "gh" };
   if (c.estado === "asistio") return { titulo: "Llegó a la prueba: falta el resultado", detalle: "Lo registra el profesor (o usted en «Siguiente paso»).", deQuien: "profesor" };
@@ -300,6 +321,15 @@ function segunEtapa(d: DatosEnQueVa): Omit<EnQueVa, "antecedentes"> {
 }
 
 export function resumirEnQueVa(d: DatosEnQueVa): EnQueVa {
+  // Con fecha para volver a contactarlo no hay nada que hacer hasta ese día (con una cita en pie, manda la cita).
+  const sinCita = !d.citaPrueba || d.citaPrueba.estado === "no_asistio" || d.citaPrueba.estado === "pide_otra_fecha";
+  if (d.volverEl && ["pendiente", "antecedentes", "citado"].includes(d.estado) && sinCita)
+    return {
+      titulo: `Quedó en volver a contactarlo el ${fechaEnTexto(d.volverEl)}`,
+      detalle: "Ese día Gestivo le escribe. Hasta entonces no se le insiste.",
+      deQuien: "fecha",
+      antecedentes: d.estado === "antecedentes" ? antecedentesEnTexto(d.antecedentes) : null,
+    };
   return { ...segunEtapa(d), antecedentes: d.estado === "antecedentes" ? antecedentesEnTexto(d.antecedentes) : null };
 }
 

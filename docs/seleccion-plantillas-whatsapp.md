@@ -1,5 +1,17 @@
 # Plantillas de WhatsApp para la selección de conductores
 
+> **28 de diciembre de 2026.** Falta enviar a Meta `sel_recordatorio_cita_vispera` (utilidad;
+> variables nombre, fecha, hora, direccion, contacto; botones «Sí, voy» y «Necesito otra fecha»),
+> desde Selección › Mensajes. Mientras no esté aprobada, el recordatorio de la víspera solo sale
+> a quien escribió en las últimas 24 horas.
+>
+> También `sel_cita_otra_fecha` (utilidad; nombre, direccion, fecha, hora; botones «Sí, puedo» y
+> «Necesito otra fecha») y `sel_volver_a_contactar` (marketing; nombre; botones «Sí, quiero
+> continuar» y «Ya no me interesa»). Mientras no estén aprobadas, a quien no escribió en las
+> últimas 24 horas no le llega el mensaje y pasa a «Por llamar».
+>
+> Y `sel_pregunta_llegada` (utilidad; nombre; sin botones): a quien vive lejos, qué día llega.
+
 > **19 de noviembre de 2026.** Con el guion de Gestión Humana («Saludo inicial») se
 > enviaron a Meta tres plantillas más, en revisión: `sel_citacion_v2` (agrega «Pregunta
 > por» con la variable `{contacto}` y los beneficios), `sel_recordatorio_cita_v2` (la

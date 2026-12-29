@@ -90,6 +90,7 @@ const ctx: ContextoSimulacion = {
   nombreAsistente: ctxSel.nombreAsistente,
   respuestas: ctxSel.respuestas,
   requisitos: ctxSel.requisitos,
+  confirmarEdad: ctxSel.confirmarEdad,
   reglas: await leerReglas(),
   nombreContacto: "Aspirante de prueba",
   // --simulador-asistente: el aspirante simulado con el proveedor del asistente (sin gastar OpenRouter).

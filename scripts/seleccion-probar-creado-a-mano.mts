@@ -9,6 +9,7 @@
 // hallazgos en los antecedentes (la alerta saldría por correo: en desarrollo el correo sale a todos).
 // WhatsApp simulado (los celulares 30000097NN no están en la lista de prueba). Borra todo al terminar.
 //   npx tsx --env-file=.env.local --tsconfig tsconfig.json scripts/seleccion-probar-creado-a-mano.mts
+import { ESPERAR_FUENTES, fijarAjustes } from "./_ajustes-de-prueba.mjs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ActorProceso } from "@/lib/contratacion/servidor";
 import { avisosPendientes, confirmarAviso } from "@/lib/seleccion/laboratorio-lectura";
@@ -33,6 +34,7 @@ import {
 import { fechaBogota } from "@/lib/tesoreria/recobros";
 
 if (process.env.GESTIVO_ENTORNO !== "desarrollo") throw new Error("Solo en desarrollo (WhatsApp y Croma simulados).");
+fijarAjustes(ESPERAR_FUENTES);
 const db = createAdminClient();
 const actor: ActorProceso = { tipo: "usuario", userId: null, userEmail: "prueba-creado-a-mano@gestivo.test" };
 const PREFIJO = "99900097";

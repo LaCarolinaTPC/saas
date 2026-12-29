@@ -7,6 +7,9 @@
  *  - prometePersona: ¿le dijo que alguien del equipo le va a escribir, a llamar
  *    o a responder? Entonces el chat tiene que quedar marcado para esa persona:
  *    de 171 promesas en dos semanas, 130 no le llegaron a nadie.
+ *
+ * 28-dic-2026: también sus correcciones a media frase («Angie lo anota... no,
+ * perdón: …», «(no, sin repetir nombre)»), que salieron en unos 25 mensajes.
  */
 
 const HUECO_NOMBRE = String.raw`(?:\{\{?\s*nombre[^}\n]*\}\}?|\[\[?[^\][\n]*\bnombre\b[^\][\n]*\]\]?)`;
@@ -22,22 +25,63 @@ const RESUMEN_RE = /^\s*\*?resumen( para el equipo| interno)?\*?\s*:/i;
 /** Cualquier marca que haya quedado sin interpretar. */
 const MARCA_SUELTA_RE = /\[\[?\s*(TRANSFERIR|AUTORIZACI[OÓ]N|S[IÍ]_NO|REPROGRAMAR[^\]\n]*)\s*\]?\]/g;
 
+const escapar = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Lo que se dice a sí mismo sobre el nombre o la presentación: la frase entera sobra. */
+const FRASE_PROPIA_RE =
+  /(no lo uso\b|(as[ií] que|te respondo|te saludo) sin nombre\b|sin (usar |repetir )?(el |tu )?nombre$|tercera persona|no tengo tu nombre a[uú]n|tu nombre a[uú]n no lo s[eé]|ya me present[eé],? as[ií] que|eso ya lo dije antes)/i;
+/** Entre paréntesis: «(no, sin tercera persona)», «(no sé tu nombre aún, así que no lo uso)», «(no, corrijo: …)». */
+const PARENTESIS_PROPIO_RE = /[ \t]*\((?:no[,;:] |corrijo\b|espera[,:]|[^()\n]*(?:no lo uso|tercera persona|sin repetir|sin nombre))[^()\n]*\)?/gi;
+
+/** Quita las correcciones que el modelo se hace a sí mismo a media frase. */
+function sinCorrecciones(linea: string, asistente: string): string {
+  let l = linea;
+  // Un nombre puesto al azar, seguido de su duda: «Entiendo, Carlos... (no sé tu nombre aún, así que no lo uso).»
+  l = l.replace(/,[ \t]*\p{Lu}\p{L}+[ \t]*(?:\.{3}|…)[ \t]*\(no[^()\n]*nombre[^()\n]*\)/gu, "");
+  l = l.replace(PARENTESIS_PROPIO_RE, "").replace(/(\.{3}|…)[ \t]*\.(?!\.)/g, "$1");
+  if (asistente) {
+    const a = escapar(asistente);
+    // «…, Angie lo anota... no, perdón: sé que vives en…» → «…. Sé que vives en…»
+    l = l.replace(new RegExp(`(^|[,.!?][ \\t]*)${a}\\b[^.!?…\\n]{0,40}(?:\\.{3}|…)[ \\t]*(?:(?:no,?[ \\t]*)?(?:espera|perd[oó]n|corrijo|mejor dicho|aqu[ií] va)[ \\t]*[:,;.][ \\t]*)?([¡¿]?[^\\s¡¿]?)`, "giu"), (_m, antes: string, sigue: string) => {
+      const signo = antes.trim();
+      return `${signo ? (signo === "," ? ". " : `${signo} `) : ""}${sigue.toUpperCase()}`;
+    });
+    // Habla de sí mismo como de otra persona: «Gracias por contarme, Angie lo anota.»
+    l = l.replace(new RegExp(`,[ \\t]*${a} (?:lo|la) (?:anota|tiene en cuenta|registra)(?=[ \\t]*[.!,])`, "giu"), "");
+  }
+  if (l === linea && !FRASE_PROPIA_RE.test(l)) return linea;
+  const frases = l
+    .split(/(?<=[.!?])[ \t]+/)
+    .map((f) => f.trim())
+    .filter((f) => f && !FRASE_PROPIA_RE.test(f.replace(/[.!?]+$/, "")));
+  // Al corregirse a veces repite la frase: «Gracias por contarme. Gracias por contarme.»
+  return frases.filter((f, i) => i === 0 || f.toLowerCase() !== frases[i - 1].toLowerCase()).join(" ");
+}
+
 /**
  * El texto sin lo interno. `nombre`: el nombre de pila, si se sabe, para
- * rellenar el hueco. Si no había nada más que texto interno, devuelve "".
+ * rellenar el hueco. `asistente`: cómo se llama el asistente. Si no había nada más que texto interno, devuelve "".
  */
-export function limpiarTextoInterno(texto: string, nombre = ""): string {
-  const limpio = texto
+export function limpiarTextoInterno(texto: string, nombre = "", asistente = ""): string {
+  // «Respuesta correcta: …»: vale lo que sigue. «Gracias, Hugo...⏎Espera, no tengo tu nombre aún…»: sin ese nombre.
+  const correcta = /^[ \t*]*respuesta correcta\*?[ \t]*:\*?/im.exec(texto);
+  const base = (correcta ? texto.slice(correcta.index + correcta[0].length) : texto).replace(
+    /,[ \t]*\p{Lu}\p{L}+[ \t]*(?:\.{3}|…)\s*(?=espera, no (?:tengo|s[eé]) tu nombre)/giu,
+    ".\n\n"
+  );
+  const limpio = base
     .split("\n")
     .filter((l) => !ANOTACION_RE.test(l) && !INGLES_RE.test(l) && !RESUMEN_RE.test(l))
     .map((l) =>
       l
+        .replace(/^\s*\[nombre\][ \t]+(?=espera|no )/i, "")
         .replace(HUECO_CON_COMA_RE, (_m, coma: string, espacio: string) => (nombre ? `${coma}${espacio}${nombre}` : ""))
         .replace(MARCA_SUELTA_RE, "")
         .replace(/^\s*hmm+[,.…]*\s*(\p{L})/iu, (_m, letra: string) => letra.toUpperCase())
         .replace(/[ \t]+([,.!?])/g, "$1")
         .replace(/[ \t]+$/, "")
     )
+    .map((l) => sinCorrecciones(l, asistente.trim()))
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

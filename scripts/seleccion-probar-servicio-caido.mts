@@ -15,6 +15,7 @@
 // Usa los ajustes de hoy (fuentes obligatorias, cita automática) para saber qué esperar.
 // No consulta Croma ni envía WhatsApp. Borra todo al terminar.
 //   npx tsx --env-file=.env.local --tsconfig tsconfig.json scripts/seleccion-probar-servicio-caido.mts
+import { ESPERAR_FUENTES, fijarAjustes } from "./_ajustes-de-prueba.mjs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ActorProceso } from "@/lib/contratacion/servidor";
 import { revisarFuenteManual, type DatosRevisionManual, type FuenteRevision } from "@/lib/contratacion/revision-manual";
@@ -66,6 +67,7 @@ async function limpiar() {
   return ids.length;
 }
 
+fijarAjustes(ESPERAR_FUENTES);
 // Ajustes de hoy: con qué fuentes obligatorias y si se cita solo.
 const { data: aj } = await db.from("seleccion_ajustes").select("clave, valor");
 const ajuste = (k: string, def: unknown) => (aj ?? []).find((a) => a.clave === k)?.valor ?? def;
