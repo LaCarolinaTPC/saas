@@ -9,6 +9,7 @@
  *  - corregirDatos: quita o acomoda lo que no puede ser antes de guardarlo.
  */
 import { edadDesdeFecha, fechaValida, type DatosPrefiltro } from "./extraccion";
+import { distancia } from "./preseleccion";
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const numeroDeMes = (t: string): number => {
@@ -93,6 +94,37 @@ export function notasDeLoEscrito(texto: string, hoy: string, rango: RangoEdad | 
     else if (n.length >= 9) notas.push(`- «${m[0]}» tiene ${n.length} cifras y una cédula tiene entre 6 y 8, o 10 y empieza por 1: si es su cédula, le falta o le sobra un número; pídele que la revise y la escriba de nuevo.`);
   }
   return [...new Set(notas)];
+}
+
+/**
+ * La cédula distinta de la registrada que la persona acaba de escribir, o null
+ * (28-dic-2026: uno la corrigió con el proceso ya cerrado, la IA le dijo «ya la
+ * revisé» y nunca se consultó). Cuenta si se parece a la registrada (hasta tres
+ * cifras cambiadas) o si el mensaje habla de la cédula o de un error.
+ */
+export function cedulaCorregida(texto: string, registrada: string | null | undefined): string | null {
+  const actual = String(registrada ?? "").replace(/\D/g, "");
+  if (!actual) return null;
+  const loDice = /c[eé]dula|\bc\.? ?c\b|documento|identificaci|equivoqu|correg|corrij|correct|error|me falt[oó]/i.test(texto);
+  const numeros = [...texto.matchAll(/(?<![\d+/.-])\d{1,3}(?:[.,' ]?\d{3}){1,3}(?![\d/-])|(?<![\d+/.-])\d{5,10}(?![\d/-])/g)].map((m) => m[0].replace(/\D/g, "")).filter((n) => cedulaPosible(n));
+  // Si también escribió la registrada, no la está corrigiendo.
+  if (numeros.includes(actual)) return null;
+  return numeros.reverse().find((n) => (n.length >= 6 && loDice) || distancia(n, actual) <= 3) ?? null;
+}
+
+/** ¿Son dos cédulas distintas y la nueva puede ser una cédula? */
+export function esOtraCedula(registrada: string | null | undefined, nueva: string | null | undefined): boolean {
+  const a = String(registrada ?? "").replace(/\D/g, "");
+  const b = String(nueva ?? "").replace(/\D/g, "");
+  return !!a && !!b && a !== b && cedulaPosible(b);
+}
+
+/**
+ * ¿Ya le pedimos confirmar la edad? («Para confirmar: ¿naciste el 5 de marzo de
+ * 1965?»). Así se le pregunta una sola vez. `nuestros`: los mensajes nuestros del chat.
+ */
+export function yaConfirmamosLaEdad(nuestros: string[]): boolean {
+  return nuestros.some((m) => /confirm[^¿?]{0,60}¿[^?]*(naciste|naci[oó]|a[ñn]os|nacimiento)[^?]*\?/i.test(m));
 }
 
 const sumarAnios = (fecha: string, anios: number) => `${Number(fecha.slice(0, 4)) + anios}${fecha.slice(4)}`;

@@ -97,6 +97,9 @@ export const NAV_TREE: NavEntry[] = [
       { label: "Exceso velocidad", href: "/operativo/velocidad", icon: Gauge },
       { label: "Movilidad por hora", href: "/operativo/movilidad", icon: Timer },
       { label: "GPS de la flota", href: "/operativo/gps", icon: Satellite },
+      // Gestivo Ruta (28-dic-2026): la guía con que se aprende cada ruta. Va en Operativo porque
+      // esa área la maneja, pero tiene su propio permiso (módulo `guia_rutas`), no el de `operativo`.
+      { label: "Guía de rutas", href: "/guia-rutas", icon: MapPin },
       // Pérdida de turno y de viaje por corte: las descuenta Otros devengados.
       { label: "Descuentos conductores", href: "/operativo/descuentos-conductores", icon: MinusCircle },
       // Rutas bajo /rotacion, pero las guarda el permiso de `operativo`.

@@ -80,9 +80,33 @@ export function diceQueNoSigue(texto: string | null | undefined): boolean {
  */
 export function leDijimosQueNoSigue(texto: string | null | undefined): boolean {
   // «Vives en otra ciudad… ¿te trasladarías?»: todavía se le está preguntando.
-  if (/¿[^?]*(mudar|traslad|vivir|desplaz)[^?]*\?\s*$/i.test((texto ?? "").trim())) return false;
-  const t = normalizarTexto(texto ?? "");
-  return /\b(no cumples|no fuiste preseleccionad[oa]|no quedaste preseleccionad[oa]|no continuas en el proceso|no podemos (continuar|avanzar|seguir) con tu (proceso|postulacion)|por ahora no (podemos|puedes) (continuar|avanzar|seguir))\b/.test(t);
+  // Lo mismo si termina preguntando por la edad o la licencia (28-dic-2026: «Para confirmar: ¿naciste el…?»).
+  if (/¿[^?]*(mudar|traslad|vivir|desplaz|naciste|nacimiento|años|tienes (la )?(licencia|c2|c3))[^?]*\?\s*$/i.test((texto ?? "").trim())) return false;
+  // «Sin esos datos no podemos continuar», «si no cumples…»: es una condición, no un rechazo.
+  const t = normalizarTexto(texto ?? "").replace(/\b(sin (esa|ese|esos|esas|eso|tu autorizacion)|si no) .{0,80}/g, " ");
+  return /\b(no cumpl(es|e|irias)|no (fuiste|fue|quedaste|quedas) preseleccionad[oa]|no continuas en el proceso|no es posible (aplicar|continuar|avanzar|seguir)|no (puedes|podrias) aplicar|no podemos (continuar|avanzar|seguir) (con (tu|el|la|esta|este)|en (el|la|esta|este)|por ahora)|por ahora no (podemos|puedes) (continuar|avanzar|seguir))\b/.test(t);
+}
+
+/** Preguntas de cortesía con las que se despide: no quieren decir que el proceso sigue. */
+const CORTESIA = /\b(algo mas|alguna otra|otra (duda|pregunta|cosa)|alguna (duda|pregunta)|te (puedo|podemos) ayudar|te gustaria que te avis)/;
+
+/**
+ * ¿Ya le dijimos que no sigue y nada cambió después? (28-dic-2026). Mirar solo
+ * el último mensaje no bastaba: tras el rechazo la persona da las gracias, la IA
+ * contesta «¡Con gusto! Que tengas un excelente día» y a los dos días le salía
+ * «todavía tenemos vacantes». `nuestros`: del más reciente al más viejo, sin
+ * los avisos automáticos. Si después del rechazo se le volvió a preguntar algo
+ * o se le dijo que sí cumple, el proceso siguió.
+ */
+export function yaLeDijimosQueNo(nuestros: (string | null | undefined)[]): boolean {
+  for (const m of nuestros) {
+    if (leDijimosQueNoSigue(m)) return true;
+    const t = normalizarTexto(m ?? "");
+    if (!t) continue;
+    if (/\?/.test(m ?? "") && !CORTESIA.test(t)) return false;
+    if (/\b(si cumples|cumples (con )?(el|la|los|las|todos)|seguimos con|sigamos con|continuamos con|retomamos|te esperamos|revisa (que|si|el|tu|bien)|confirmame|quedaste registrad[oa]|ya quedas registrad[oa])\b/.test(t)) return false;
+  }
+  return false;
 }
 
 /**

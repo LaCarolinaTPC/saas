@@ -26,6 +26,8 @@ export interface ProcesoDetenido {
   noCumple: string | null;
   /** El RUNT no lo encuentra y ya mandó la foto de la licencia. */
   licenciaPorRevisar: boolean;
+  /** El RUNT dice que no tiene la licencia y la persona insiste en que sí (28-dic-2026). */
+  insisteLicencia?: boolean;
   /** Cuándo entró a la etapa. */
   desde: string;
   /** Cuándo quedó para revisión de antecedentes; null si no. */
@@ -56,6 +58,9 @@ export function pendienteDeGh(p: ProcesoDetenido, ahora: Date): PendienteDeGh | 
     const nombre = p.nombre?.trim() && p.nombre !== "POR CONFIRMAR" ? p.nombre.trim() : `Aspirante CC ${p.cedula ?? "sin cédula"}`;
     return { id: p.id, titulo: nombre, detalle: `${detalle} Espera hace ${enDias(dias)}.`, dias, cedula: p.cedula, orden };
   };
+  if (p.insisteLicencia) {
+    return item(2, p.desde, "El RUNT no le muestra la licencia y dice que sí la tiene: revísela y regístrela a mano (ficha › «Lo revisé a mano») o cierre el proceso.");
+  }
   if (p.licenciaPorRevisar) {
     return item(2, p.desde, "El RUNT no lo encuentra y ya mandó la foto de la licencia: revísela y regístrela a mano (ficha › «Lo revisé a mano»).");
   }

@@ -5,6 +5,8 @@ import { getCanal, marcarLeido, parseWebhook } from "@/lib/comunicaciones/whatsa
 import { archivarMedioDeMeta } from "@/lib/comunicaciones/medios";
 import { responderConAgente } from "@/lib/comunicaciones/agente/responder";
 import { procesarRespuestaCita } from "@/lib/seleccion/agenda-ejecutar";
+import { procesarLlegada } from "@/lib/seleccion/agenda-servidor";
+import { procesarVolverAContactar } from "@/lib/seleccion/volver-a-contactar-servidor";
 import { procesarMensajeLaboratorio } from "@/lib/seleccion/laboratorio-lectura";
 import { enviarDocumentosPendientes } from "@/lib/seleccion/laboratorios-servidor";
 import { procesarCorreoPsico } from "@/lib/seleccion/correo-psico-servidor";
@@ -169,13 +171,17 @@ export async function POST(req: NextRequest) {
 
   for (const [conversacionId, mensajeId] of paraAgente) {
     after(async () => {
+      // 28-dic-2026: contestó que quiere continuar a «Volver a contactar»: su proceso se reabre y el asistente sigue.
+      await procesarVolverAContactar(conversacionId, mensajeId).catch((e) => console.error("webhook whatsapp (volver a contactar):", e));
       // Antes del asistente y aunque esté pausado: «Sí, voy» confirma la cita y
       // «Necesito otra fecha» la deja marcada para una persona (entrega 2).
       const cita = await procesarRespuestaCita(conversacionId, mensajeId).catch((e) => (console.error("webhook whatsapp (cita):", e), null));
+      // 28-dic-2026: vive lejos y contestó qué día llega: se guarda y sale la pregunta de la cita.
+      const llegada = cita?.respuesta ? null : await procesarLlegada(conversacionId, mensajeId).catch((e) => (console.error("webhook whatsapp (llegada):", e), null));
       // Escribió: si tenía la orden de exámenes y la carta del banco pendientes (ventana cerrada), salen ahora.
       await enviarDocumentosPendientes(conversacionId);
       // 4-dic-2026: dijo que sí a la pregunta antes de citar y ya le salió la citación; el asistente no contesta encima.
-      if (cita?.atendida) return;
+      if (cita?.atendida || llegada?.atendida) return;
       // Entrega 3: si el número es del laboratorio, se lee el resultado (el asistente no le contesta).
       await procesarMensajeLaboratorio(conversacionId, mensajeId).catch((e) => console.error("webhook whatsapp (laboratorio):", e));
       // 24-nov-2026: la respuesta a la pregunta del mensaje de exámenes (¿cuenta en el

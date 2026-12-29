@@ -66,6 +66,8 @@ export interface EntradaRespuesta {
   procesos: ProcesoResp[];
   /** Citas de esos procesos. */
   citas: CitaResp[];
+  /** Procesos que pidieron otra fecha para la cita o para la propuesta (del historial). */
+  pidieronOtra?: string[];
   /** Registros del Plan Padrino de las cédulas de esos procesos. */
   referidos: ReferidoResp[];
   faltantes: string[];
@@ -116,6 +118,8 @@ export interface IndicadoresRespuesta {
     recordadas: number;
     confirmaron: number;
     pidieronOtraFecha: number;
+    /** Personas que pidieron otra fecha, con o sin recordatorio. */
+    personasOtraFecha: number;
     sinRespuesta: number;
     /** Asistencia de las ya cumplidas, según confirmaron o no. */
     asistenciaConfirmadas: { citas: number; asistieron: number; pct: number | null };
@@ -265,7 +269,9 @@ export function calcularIndicadoresRespuesta(e: EntradaRespuesta): IndicadoresRe
   // Citas con recordatorio: qué respondieron y si asistieron.
   const citasRecordadas = e.citas.filter((c) => c.recordatorio_at && procesoPorId.has(c.proceso_id));
   const confirmo = (c: CitaResp) => Boolean(c.confirmada_at) || c.estado === "confirmada";
-  const pidioOtra = (c: CitaResp) => !confirmo(c) && (c.estado === "pide_otra_fecha" || (c.estado === "reprogramada" && c.reprogramada_por === "aspirante"));
+  // Aunque estuviera confirmada (28-dic-2026): desde el 1-dic todas las citas nacen confirmadas y esto daba siempre 0.
+  const pidioOtra = (c: CitaResp) => c.estado === "pide_otra_fecha" || (c.estado === "reprogramada" && c.reprogramada_por === "aspirante");
+  const personasOtraFecha = new Set([...e.citas.filter(pidioOtra).map((c) => c.proceso_id), ...(e.pidieronOtra ?? [])].filter((id) => procesoPorId.has(id))).size;
   const cumplidas = citasRecordadas.filter((c) => c.estado === "asistio" || c.estado === "no_asistio");
   const asistencia = (lista: CitaResp[]) => {
     const asistieron = lista.filter((c) => c.estado === "asistio").length;
@@ -318,8 +324,9 @@ export function calcularIndicadoresRespuesta(e: EntradaRespuesta): IndicadoresRe
     },
     citas: {
       recordadas: citasRecordadas.length,
-      confirmaron: citasRecordadas.filter(confirmo).length,
+      confirmaron: citasRecordadas.filter((c) => confirmo(c) && !pidioOtra(c)).length,
       pidieronOtraFecha: citasRecordadas.filter(pidioOtra).length,
+      personasOtraFecha,
       sinRespuesta: citasRecordadas.filter((c) => !confirmo(c) && !pidioOtra(c)).length,
       asistenciaConfirmadas: asistencia(cumplidas.filter(confirmo)),
       asistenciaSinConfirmar: asistencia(cumplidas.filter((c) => !confirmo(c))),

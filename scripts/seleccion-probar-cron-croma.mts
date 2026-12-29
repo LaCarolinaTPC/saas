@@ -120,7 +120,9 @@ function preparar(red: Partial<typeof croma>, p: typeof portal, aj: Record<strin
   for (const k of Object.keys(croma)) delete croma[k];
   Object.assign(croma, red);
   portal = p;
-  ajustes = { cita_automatica: true, croma_pausado: false, rnmc_respaldo_portal: true, ...aj };
+  // Si una fuente no responde, se espera (salvo que el caso diga otra cosa): no depende de lo que haya en desarrollo.
+  const esperar = Object.fromEntries(["policia", "procuraduria", "contraloria", "rnmc"].flatMap((f) => [[`${f}_obligatorio`, true], [`ant_${f}_sin_respuesta`, "espera"]]));
+  ajustes = { cita_automatica: true, croma_pausado: false, rnmc_respaldo_portal: true, ...esperar, ...aj };
   olvidarPausaCroma();
 }
 async function pasada(opciones: { hasta?: number } = {}) {

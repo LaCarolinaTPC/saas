@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  PROCESO_ESTADOS, CAUSAS_NO_CONTRATO, SIMIT_ESTADOS, ANTECEDENTES_ESTADOS,
+  PROCESO_ESTADOS, SIMIT_ESTADOS, ANTECEDENTES_ESTADOS,
   MEDIOS_POSTULACION, LICENCIA_CATEGORIAS, CAMPOS_FECHA, estadoInfo, campoFecha,
   type ProcesoContratacion,
   FILTRO_REINGRESOS,
@@ -38,6 +38,7 @@ import { toast } from "sonner";
 import { confirmar } from "@/components/ui/confirmar";
 import { SinPermiso } from "@/components/permisos/sin-permiso";
 import { usePermisos } from "@/components/permisos/permisos-provider";
+import { AyudaCausa, ListaCausas, useCausasDeCierre } from "./causas-cierre";
 import { EnQueVaBanner } from "@/components/seleccion/en-que-va";
 import { PanelSeleccion, type Pestana } from "@/components/seleccion/panel-seleccion";
 import { ModalContratar } from "@/components/seleccion/modal-contratar";
@@ -796,6 +797,7 @@ export function ProcesoFormDialog({
     fecha_contrato_motivo: "",
     actualizar_ingreso: null,
   }));
+  const causas = useCausasDeCierre(form.estado === "cierre");
   const permisos = usePermisos();
   const puedeEditar = permisos("candidatos.editar");
   // Sin «editar» se ve todo, pero no se cambia: se dice por qué y a quién pedirlo (4-dic-2026).
@@ -1056,11 +1058,8 @@ export function ProcesoFormDialog({
                     className={inputCls}
                     placeholder="Selecciona o escribe la causa"
                   />
-                  <datalist id="causas-no-contrato">
-                    {CAUSAS_NO_CONTRATO.map((c) => (
-                      <option key={c} value={c} />
-                    ))}
-                  </datalist>
+                  <ListaCausas id="causas-no-contrato" causas={causas} />
+                  <AyudaCausa causa={form.causa_no_contrato} />
                 </Field>
               ) : (
                 <Field label="Reingreso">

@@ -11,13 +11,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { cambiarEstadoProceso, registrarEvento, type ActorProceso } from "@/lib/contratacion/servidor";
 import { fechaBogota } from "@/lib/tesoreria/recobros";
 import { horaBogota } from "@/lib/comunicaciones/seguimiento";
-import { fechaEnTexto, horaDelDia, rutasAprendidas, siguienteDiaHabil, validarFechaElegida, type ExcepcionProfesor } from "./agenda";
+import { citaDeLaPrueba, fechaEnTexto, horaDelDia, rutasAprendidas, siguienteDiaHabil, validarFechaElegida, type ExcepcionProfesor } from "./agenda";
 import { motivoNoAtiende } from "./laboratorios";
 import {
   avisarProceso,
   cancelarReconocimientos,
   reconocimientoDeHoy,
-  citaVigenteDeProceso,
+  citasDeProceso,
   citasDelDia,
   crearCitaSimple,
   leerAjustesAgenda,
@@ -244,13 +244,14 @@ export async function registrarPrueba(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha > hoy()) return { ok: false, error: "La fecha de la prueba no es válida (no puede ser posterior a hoy)." };
 
   const db = createAdminClient();
-  const vigente = await citaVigenteDeProceso(procesoId);
-  if (vigente) await marcarLlegada(vigente.id, actor);
+  // También la de hoy que ya había quedado en «No asistió»: presentó la prueba, así que sí vino.
+  const cita = citaDeLaPrueba(await citasDeProceso(procesoId), fecha);
+  if (cita) await marcarLlegada(cita.id, actor);
   const opcion = (v: unknown) => (["si", "no", "sin_tomar"].includes(String(v)) ? String(v) : null);
   const clases = Number(d.clasesSugeridas);
   const { error } = await db.from("seleccion_pruebas_manejo").insert({
     proceso_id: procesoId,
-    cita_id: vigente?.id ?? null,
+    cita_id: cita?.id ?? null,
     fecha,
     resultado: d.resultado,
     prueba_ruta_escrita: opcion(d.rutaEscrita),

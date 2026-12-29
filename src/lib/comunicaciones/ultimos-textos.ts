@@ -8,9 +8,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { FIRMA_SEGUIMIENTO } from "./insistencias";
 
 /** Suficientes para pasar por encima de los recordatorios seguidos. */
-const MENSAJES = 12;
+const MENSAJES = 20;
 
-export async function ultimosTextos(conversacionId: string): Promise<{ entrante: string | null; nuestro: string | null }> {
+export async function ultimosTextos(conversacionId: string): Promise<{ entrante: string | null; nuestro: string | null; /** Todos los nuestros leídos, del más reciente al más viejo. */ nuestros: string[] }> {
   const { data } = await createAdminClient()
     .from("wa_mensajes")
     .select("direccion, contenido, estado, enviado_por, plantilla")
@@ -19,8 +19,12 @@ export async function ultimosTextos(conversacionId: string): Promise<{ entrante:
     .limit(MENSAJES);
   const filas = (data ?? []).filter((m) => String(m.contenido ?? "").trim());
   const entrante = filas.find((m) => m.direccion === "entrante");
-  const nuestro = filas.find(
+  const nuestros = filas.filter(
     (m) => m.direccion === "saliente" && m.estado !== "failed" && m.enviado_por !== FIRMA_SEGUIMIENTO && !String(m.plantilla ?? "").includes("reactivacion")
   );
-  return { entrante: (entrante?.contenido as string | undefined) ?? null, nuestro: (nuestro?.contenido as string | undefined) ?? null };
+  return {
+    entrante: (entrante?.contenido as string | undefined) ?? null,
+    nuestro: (nuestros[0]?.contenido as string | undefined) ?? null,
+    nuestros: nuestros.map((m) => String(m.contenido)),
+  };
 }

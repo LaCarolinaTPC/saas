@@ -1,9 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  citaDeLaPrueba,
   tocaRecordatorioExamenF2,
+  tocaRecordatorioVispera,
   AJUSTES_AGENDA_POR_DEFECTO as A,
   accionAgenda,
+  cuandoEs,
+  fechaDeLlegada,
+  llegadaConFecha,
+  llegadaLejos,
+  pasoLlegada,
+  respondeLlegada,
   ajustesAgenda,
   citasAfectadas,
   fechaEnTexto,
@@ -46,24 +54,28 @@ const cita = (extra: Partial<Cita> = {}): Cita => ({
 test("aviso a quien no asistió: el mismo día, horas después de la cita y una sola vez", () => {
   const dia = "2026-11-19";
   const falto = (extra: Partial<Cita> = {}) => cita({ estado: "no_asistio", inasistencia_at: "x", aviso_inasistencia_at: null, ...extra });
-  // Cita a la 1:00 p. m. con 180 minutos de espera: sale a las 4:00.
-  assert.equal(horaAvisoInasistencia("13:00:00", A), "16:00");
-  assert.equal(tocaAvisoInasistencia(falto(), bogota(dia, "13:45"), A), false);
-  assert.equal(tocaAvisoInasistencia(falto(), bogota(dia, "15:59"), A), false);
-  assert.equal(tocaAvisoInasistencia(falto(), bogota(dia, "16:00"), A), true);
+  // Por defecto, 5 horas (28-dic-2026): 1:00 p. m. → 6:00 p. m.; el sábado, 8:00 a. m. → 1:00 p. m.
+  assert.equal(horaAvisoInasistencia("13:00:00", A), "18:00");
+  assert.equal(horaAvisoInasistencia("08:00", A), "13:00");
+  // Con 180 minutos de espera: sale a las 4:00.
+  const tresHoras = { ...A, avisoInasistenciaMinutos: 180 };
+  assert.equal(horaAvisoInasistencia("13:00:00", tresHoras), "16:00");
+  assert.equal(tocaAvisoInasistencia(falto(), bogota(dia, "13:45"), tresHoras), false);
+  assert.equal(tocaAvisoInasistencia(falto(), bogota(dia, "15:59"), tresHoras), false);
+  assert.equal(tocaAvisoInasistencia(falto(), bogota(dia, "16:00"), tresHoras), true);
   // Sábado a las 8:00 a. m.
-  assert.equal(horaAvisoInasistencia("08:00", A), "11:00");
+  assert.equal(horaAvisoInasistencia("08:00", tresHoras), "11:00");
   // Corregida (sí llegó), ya avisada, o de otro día: nada.
-  assert.equal(tocaAvisoInasistencia(falto({ estado: "asistio" }), bogota(dia, "16:00"), A), false);
-  assert.equal(tocaAvisoInasistencia(falto({ aviso_inasistencia_at: "x" }), bogota(dia, "16:00"), A), false);
-  assert.equal(tocaAvisoInasistencia(falto(), bogota("2026-11-20", "16:00"), A), false);
+  assert.equal(tocaAvisoInasistencia(falto({ estado: "asistio" }), bogota(dia, "16:00"), tresHoras), false);
+  assert.equal(tocaAvisoInasistencia(falto({ aviso_inasistencia_at: "x" }), bogota(dia, "16:00"), tresHoras), false);
+  assert.equal(tocaAvisoInasistencia(falto(), bogota("2026-11-20", "16:00"), tresHoras), false);
   // La marcó una persona antes de la hora: se espera igual.
-  assert.equal(tocaAvisoInasistencia(falto(), bogota(dia, "10:51"), A), false);
+  assert.equal(tocaAvisoInasistencia(falto(), bogota(dia, "10:51"), tresHoras), false);
   // Cita tarde: sale antes de que termine el horario de los mensajes, nunca antes de la tolerancia.
-  assert.equal(horaAvisoInasistencia("17:30", A, "20:00"), "19:30");
-  assert.equal(horaAvisoInasistencia("19:15", A, "20:00"), "19:45");
+  assert.equal(horaAvisoInasistencia("17:30", tresHoras, "20:00"), "19:30");
+  assert.equal(horaAvisoInasistencia("19:15", tresHoras, "20:00"), "19:45");
   // El examen del laboratorio no lleva este aviso.
-  assert.equal(tocaAvisoInasistencia(falto({ tipo: "examen_f1" }), bogota(dia, "18:00"), A), false);
+  assert.equal(tocaAvisoInasistencia(falto({ tipo: "examen_f1" }), bogota(dia, "18:00"), tresHoras), false);
 });
 
 test("próxima cita: hoy antes del mediodía; si no, el siguiente día hábil; el sábado, en la mañana", () => {
@@ -386,8 +398,8 @@ test("desde cuándo citar a quien vive lejos (15-dic-2026)", async () => {
   assert.equal(lejos("después del 10 de enero"), "2027-01-10");
   assert.equal(lejos("en enero"), "2027-01-01");
   assert.equal(lejos("ya estoy allá"), null);
-  // Una fecha que ya pasó no sirve: el plazo por defecto.
-  assert.equal(lejos("el 1 de diciembre"), "2026-12-18");
+  // Dijo que llegaba el 1 y ya es 15: ya está (28-dic-2026; antes, el plazo por defecto).
+  assert.equal(lejos("el 1 de diciembre"), null);
   // Vecinos de Barranquilla: como quien vive en la ciudad.
   assert.equal(lejos(null, "Malambo"), null);
   // La cita queda en el primer día con prueba desde esa fecha.
@@ -405,4 +417,109 @@ test("pide anular la cita: no viene ese día, y no se le dice «te esperamos hoy
   const hoy = { fecha: "2026-11-19", hora: "13:00" };
   assert.equal(accionAgenda(cita({ ...hoy, estado: "programada" }), bogota("2026-11-19", "08:05"), A), "recordatorio");
   assert.equal(accionAgenda(cita({ ...hoy, estado: "pide_otra_fecha" }), bogota("2026-11-19", "08:05"), A), null);
+});
+
+test("recordatorio de la prueba la tarde anterior (28-dic-2026)", () => {
+  const a = { recordatorioVispera: "siempre" as const, recordatorioVisperaHora: "18:00" };
+  // Viernes 18-dic-2026, 18:10 en Bogotá; la cita es el sábado a las 8:00.
+  const tarde = new Date("2026-12-18T23:10:00Z");
+  const cita = { tipo: "prueba_manejo" as const, fecha: "2026-12-19", hora: "08:00:00", estado: "confirmada" as const, recordatorio_vispera_at: null, created_at: "2026-12-17T15:00:00Z" };
+  assert.equal(tocaRecordatorioVispera(cita, tarde, a), true);
+  assert.equal(tocaRecordatorioVispera(cita, new Date("2026-12-18T22:50:00Z"), a), false, "17:50: todavía no");
+  assert.equal(tocaRecordatorioVispera({ ...cita, fecha: "2026-12-21" }, tarde, a), false, "no es mañana");
+  assert.equal(tocaRecordatorioVispera({ ...cita, recordatorio_vispera_at: "2026-12-18T23:00:00Z" }, tarde, a), false, "ya salió");
+  assert.equal(tocaRecordatorioVispera({ ...cita, created_at: "2026-12-18T20:00:00Z" }, tarde, a), false, "la cita es de hace tres horas");
+  assert.equal(tocaRecordatorioVispera({ ...cita, estado: "pide_otra_fecha" }, tarde, a), false);
+  assert.equal(tocaRecordatorioVispera({ ...cita, tipo: "reconocimiento" }, tarde, a), false);
+  assert.equal(tocaRecordatorioVispera(cita, tarde, { ...a, recordatorioVispera: "no" }), false);
+  assert.equal(tocaRecordatorioVispera(cita, tarde, { ...a, recordatorioVispera: "manana" }), true);
+  assert.equal(tocaRecordatorioVispera({ ...cita, hora: "13:00" }, tarde, { ...a, recordatorioVispera: "manana" }), false);
+});
+
+test("la cita de una prueba registrada: la de ese día aunque quedara en «No asistió»", () => {
+  const c = (id: string, fecha: string, estado: string, tipo = "prueba_manejo") => ({ id, fecha, estado, tipo, hora: "13:00" }) as unknown as Cita;
+  assert.equal(citaDeLaPrueba([c("a", "2026-12-17", "no_asistio")], "2026-12-17")?.id, "a");
+  assert.equal(citaDeLaPrueba([c("a", "2026-12-10", "no_asistio")], "2026-12-17"), null, "esa inasistencia sí fue");
+  assert.equal(citaDeLaPrueba([c("b", "2026-12-17", "confirmada"), c("a", "2026-12-10", "no_asistio")], "2026-12-17")?.id, "b");
+  assert.equal(citaDeLaPrueba([c("a", "2026-12-17", "no_asistio", "reconocimiento")], "2026-12-17"), null);
+});
+
+test("ajustes de la víspera: por defecto a todos a las 18:00, y lo que no se entiende cae en eso", () => {
+  assert.equal(ajustesAgenda([]).recordatorioVispera, "siempre");
+  assert.equal(ajustesAgenda([{ clave: "recordatorio_vispera", valor: "xx" }]).recordatorioVispera, "siempre");
+  const a = ajustesAgenda([{ clave: "recordatorio_vispera", valor: "no" }, { clave: "recordatorio_vispera_hora", valor: "17:30" }]);
+  assert.deepEqual([a.recordatorioVispera, a.recordatorioVisperaHora], ["no", "17:30"]);
+});
+
+test("cuándo llega: lo que escriben de verdad (28-dic-2026)", () => {
+  const hoy = "2026-12-28"; // lunes
+  const casos: [string, string | null][] = [
+    ["el 30 de enero", "2027-01-30"],
+    ["para el 5 de enero de 2027", "2027-01-05"],
+    ["1 de enero", "2027-01-01"],
+    ["el 31 de diciembre", "2026-12-31"],
+    ["Desde el 14", "2027-01-14"],
+    ["El 30", "2026-12-30"],
+    ["5 días", "2027-01-02"],
+    ["en una semana", "2027-01-04"],
+    ["en un mes", "2027-01-27"],
+    ["mañana", "2026-12-29"],
+    ["Para mañana mismo", "2026-12-29"],
+    ["hoy mismo salgo", "2026-12-29"],
+    ["a mediados de enero", "2027-01-15"],
+    ["a finales de enero", "2027-01-25"],
+    ["después de reyes", null],
+    ["el próximo mes", "2027-01-01"],
+    ["ya estoy en Soledad", "ya"],
+    ["el 20 de diciembre", "ya"],
+    ["cuando me llamen", "cuando_digan"],
+    ["cualquier día", "cuando_digan"],
+    ["A la fecha que tu me digas", "cuando_digan"],
+    ["inmediatamente", "cuando_digan"],
+    ["cuando le salga el trabajo", null],
+    ["cuando termine el proceso y comience a laborar", null],
+    ["apenas tenga algo estable", null],
+    ["el 31 de febrero", null],
+  ];
+  for (const [t, f] of casos) assert.equal(fechaDeLlegada(t, hoy), f, t);
+});
+
+test("la llegada se guarda con su fecha para que no se corra", () => {
+  const g = llegadaConFecha("en 15 días", "2026-12-28");
+  assert.equal(g, "en 15 días (hacia el 12 de enero)");
+  assert.equal(fechaDeLlegada(g, "2027-01-05"), "2027-01-12", "una semana después sigue siendo el 12");
+  assert.equal(llegadaConFecha("el 5 de enero", "2026-12-28"), "el 5 de enero");
+  assert.equal(llegadaConFecha("no sé", "2026-12-28"), "no sé");
+});
+
+test("quien vive lejos: se le pregunta, se espera y al final se llama", () => {
+  const ahora = new Date("2026-12-28T15:00:00Z");
+  const a = { lejosEsperaLlegada: true, lejosPreguntarDias: 7, lejosPreguntarVeces: 2 };
+  const l = (llegada: string | null, ciudad = "Bogotá") => llegadaLejos({ viveFuera: true, ciudad, llegada }, "2026-12-28");
+  const hace = (d: number) => new Date(ahora.getTime() - d * 86_400_000).toISOString();
+  assert.equal(pasoLlegada(l(null), [], a, ahora), "preguntar");
+  assert.equal(pasoLlegada(l(null), [hace(2)], a, ahora), "esperar");
+  assert.equal(pasoLlegada(l(null), [hace(7)], a, ahora), "preguntar");
+  assert.equal(pasoLlegada(l(null), [hace(7), hace(14)], a, ahora), "llamar");
+  assert.equal(pasoLlegada(l("el 5 de enero"), [], a, ahora), "proponer");
+  assert.equal(pasoLlegada(l("en marzo"), [], a, ahora), "esperar");
+  assert.equal(pasoLlegada(l(null, "Malambo"), [], a, ahora), "proponer");
+  assert.equal(pasoLlegada(l(null), [], { ...a, lejosEsperaLlegada: false }, ahora), "proponer");
+});
+
+test("respuesta a «¿qué día estarías aquí?»: solo lo claro", () => {
+  const r = (t: string) => respondeLlegada(t, "2026-12-28");
+  assert.equal(r("El 10 de enero estoy allá"), "2027-01-10");
+  assert.equal(r("Ya estoy en Barranquilla"), "ya");
+  for (const t of ["mañana te aviso", "No sé todavía, en enero quizás", "¿El 10 de enero sirve?", "ok gracias", "No puedo el 5 de enero"]) assert.equal(r(t), null, t);
+});
+
+test("la cita es hoy, mañana o ya pasó", () => {
+  const c = { fecha: "2026-12-16", hora: "13:00:00" };
+  assert.equal(cuandoEs(c, "2026-12-15", "09:00"), "mañana");
+  assert.equal(cuandoEs(c, "2026-12-16", "12:59"), "hoy");
+  assert.equal(cuandoEs(c, "2026-12-16", "13:30"), "hoy");
+  assert.equal(cuandoEs(c, "2026-12-16", "16:53"), "pasada");
+  assert.equal(cuandoEs(c, "2026-12-17", "08:00"), "pasada");
+  assert.equal(cuandoEs(c, "2026-12-10", "08:00"), null);
 });

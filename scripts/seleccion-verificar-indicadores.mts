@@ -89,8 +89,17 @@ async function verificar(dias: number) {
       .eq("tipo", "prueba_manejo")
       .or(SIN_PRUEBA, { referencedTable: "proceso" });
   comparar("Citas", ind.clave.asistencia.citas, await contar(citas().not("estado", "in", "(cancelada,reprogramada)")));
-  comparar("Asistieron", ind.clave.asistencia.asistieron, await contar(citas().eq("estado", "asistio")));
-  comparar("No asistieron", ind.clave.asistencia.noAsistieron, await contar(citas().eq("estado", "no_asistio")));
+  // Quien tiene la prueba registrada ese día asistió, diga lo que diga la cita (28-dic-2026).
+  const { data: pruebas } = await db.from("seleccion_pruebas_manejo").select("proceso_id, fecha").gte("fecha", rango.desde).lte("fecha", rango.hasta);
+  const conPrueba = async (estados: string) => {
+    let n = 0;
+    for (const p of pruebas ?? []) n += (await contar(citas().eq("proceso_id", p.proceso_id).eq("fecha", p.fecha).not("estado", "in", estados))) ?? 0;
+    return n;
+  };
+  const noEran = await conPrueba("(cancelada,reprogramada,asistio)");
+  const falsasInasistencias = noEran - (await conPrueba("(cancelada,reprogramada,asistio,no_asistio)"));
+  comparar("Asistieron", ind.clave.asistencia.asistieron, ((await contar(citas().eq("estado", "asistio"))) ?? 0) + noEran);
+  comparar("No asistieron", ind.clave.asistencia.noAsistieron, ((await contar(citas().eq("estado", "no_asistio"))) ?? 0) - falsasInasistencias);
 
   if (!resp) {
     console.log(" Respuesta de los aspirantes: la lectura falló");

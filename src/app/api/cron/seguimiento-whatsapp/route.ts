@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { ejecutarSeguimiento } from "@/lib/comunicaciones/seguimiento-ejecutar";
 import { ejecutarReactivacion } from "@/lib/seleccion/reactivacion-ejecutar";
 import { ejecutarAgenda } from "@/lib/seleccion/agenda-ejecutar";
+import { leerAjustesAgenda } from "@/lib/seleccion/agenda-servidor";
+import { ponerAlDiaPorLlamar } from "@/lib/seleccion/por-llamar-servidor";
+import { ejecutarVolverAContactar } from "@/lib/seleccion/volver-a-contactar-servidor";
 import { sincronizarPlantillas } from "@/lib/seleccion/plantillas";
 import {
   consultarRuntFaltantes,
@@ -104,6 +107,8 @@ export async function GET(request: NextRequest) {
     const cierres = await intentar(() => cerrarNoPreseleccionados());
     // Entrega 2: recordatorio de la cita, alerta si no confirma, «No asistió» y recordatorio de escuela.
     const agenda = await intentar(() => ejecutarAgenda());
+    // 28-dic-2026: a quien le llegó el día de «Volver a contactar el…».
+    const volver = await intentar(() => ejecutarVolverAContactar());
     // 23-nov-2026: con el envío automático, el correo del día a los laboratorios por correo.
     const ordenes = await intentar(() => enviarOrdenesDelDia());
     // Entrega 3: recordatorio de los documentos que le faltan de la carpeta.
@@ -133,6 +138,8 @@ export async function GET(request: NextRequest) {
     // sale un solo correo con los aspirantes que llevan más de un día esperando a Gestión Humana.
     const licenciasPorRevisar = await intentar(() => marcarLicenciasPorRevisar());
     const pendientesGh = await intentar(() => recordarPendientesDeGh());
+    // 28-dic-2026: «Por llamar» al día: sale lo resuelto y entra quien lleva mucho esperando a una persona.
+    const porLlamar = await intentar(async () => ponerAlDiaPorLlamar((await leerAjustesAgenda()).porLlamarHoras));
     const chatsHumano = await intentar(() => notificarChatsHumano());
     // R6: a quien mandó un archivo ilegible y el asistente no alcanzó a pedírselo de nuevo.
     const reenvios = await intentar(() => pedirReenvioIlegibles());
@@ -140,7 +147,7 @@ export async function GET(request: NextRequest) {
     const audios = sinGasto ? porTope : await intentar(() => transcribirAudiosPendientesCron());
     // 30-nov-2026: los chats sin mensajes hace más días que el ajuste se cierran (salen de la bandeja; no se borra nada).
     const chatsCerrados = await intentar(() => cerrarChatsInactivos());
-    return NextResponse.json({ ok: true, ...r, conductores: { simit: simitConductores }, seleccion: { plantillas, reactivacion, simit, simitRelanzado, runt, policia, rnmc, antecedentes, lanzados, revisionesAvisadas, cierres, agenda, ordenes, documentos, reconocimiento, correos, certificado, alertas, lecturas, reenvios, audios, contratadosGema, listos, licenciasPorRevisar, pendientesGh, chatsHumano, chatsRetomados, recuperados, chatsCerrados } });
+    return NextResponse.json({ ok: true, ...r, conductores: { simit: simitConductores }, seleccion: { plantillas, reactivacion, simit, simitRelanzado, runt, policia, rnmc, antecedentes, lanzados, revisionesAvisadas, cierres, agenda, volver, porLlamar, ordenes, documentos, reconocimiento, correos, certificado, alertas, lecturas, reenvios, audios, contratadosGema, listos, licenciasPorRevisar, pendientesGh, chatsHumano, chatsRetomados, recuperados, chatsCerrados } });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[cron seguimiento-whatsapp]", e);

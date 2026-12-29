@@ -4,6 +4,7 @@
 //
 // Candidatos del chat de prueba (cédulas 99900133NN): no sale WhatsApp ni se usa la IA. Borra todo al terminar.
 //   npx tsx --env-file=.env.local --tsconfig tsconfig.json scripts/seleccion-probar-reingreso-al-citar.mts
+import { ESPERAR_FUENTES, fijarAjustes } from "./_ajustes-de-prueba.mjs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTOR_SISTEMA, type ActorProceso } from "@/lib/contratacion/servidor";
 import { revisarFuenteManual } from "@/lib/contratacion/revision-manual";
@@ -17,6 +18,7 @@ import { citaPropuesta, citaVigenteDeProceso, citarProceso, proponerCita, propue
 import { fechaBogota } from "@/lib/tesoreria/recobros";
 
 if (process.env.GESTIVO_ENTORNO !== "desarrollo") throw new Error("Solo en desarrollo.");
+fijarAjustes(ESPERAR_FUENTES);
 const db = createAdminClient();
 const actor: ActorProceso = { tipo: "usuario", userId: null, userEmail: "prueba-reingreso@gestivo.test" };
 const PREFIJO = "99900133";

@@ -3,6 +3,7 @@
 // revisión) con aspirantes ficticios «chat_prueba» y los borra al terminar.
 // No consulta Croma ni envía WhatsApp.
 //   npx tsx --env-file=.env.local --tsconfig tsconfig.json scripts/seleccion-probar-escenarios-croma.mts
+import { ESPERAR_FUENTES, fijarAjustes } from "./_ajustes-de-prueba.mjs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ActorProceso } from "@/lib/contratacion/servidor";
 import { PREFILTRO_VACIO, type DatosPrefiltro } from "@/lib/seleccion/extraccion";
@@ -10,6 +11,7 @@ import { ESCENARIOS, type EscenarioCroma } from "@/lib/seleccion/escenario-croma
 import { marcarListoParaCitar, marcarRevisionAntecedentes } from "@/lib/seleccion/servidor";
 import { simularCromaProceso } from "@/lib/verificacion/servidor";
 
+fijarAjustes(ESPERAR_FUENTES);
 const db = createAdminClient();
 const actor: ActorProceso = { tipo: "usuario", userId: null, userEmail: "prueba-escenarios@gestivo.test" };
 const PREFIJO = "9990006";

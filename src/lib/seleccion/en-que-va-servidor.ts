@@ -9,11 +9,14 @@ import { horaBogota } from "@/lib/comunicaciones/seguimiento";
 import type { ResultadoPreseleccionGuardado } from "@/lib/contratacion/constants";
 import { fechaBogota } from "@/lib/tesoreria/recobros";
 import type { Cita } from "./agenda";
-import { COLUMNAS_CHAT_PROPUESTA, citasDeProceso, propuestaConPlan } from "./agenda-servidor";
+import { COLUMNAS_CHAT_PROPUESTA, citasDeProceso, leerAjustesAgenda, propuestaConPlan } from "./agenda-servidor";
 import { NOMBRE_FUENTE } from "./antecedentes";
 import { condicionesDeProceso } from "./contratacion-servidor";
 import { resumirEnQueVa, type DatosEnQueVa, type EnQueVa, type UltimaConsulta } from "./en-que-va";
 import type { PropuestaCita } from "./agenda-servidor";
+import { DIAS_PRIMERA_OFERTA, OFERTA_POR_LLAMAR } from "./otra-fecha";
+import { sumarDias } from "@/lib/tesoreria/calendario-pago";
+import { insistioEnLicencia } from "./insiste-licencia-servidor";
 import type { PlanPropuesta } from "./plan-propuesta";
 import { leerAjustes, revisarParaCitar, valorAjuste, type AjusteSeleccion, type EvaluacionProceso } from "./servidor";
 
@@ -49,6 +52,9 @@ export function partida(p: Record<string, unknown>, conv: { agente_pausado?: unk
     faltan: [],
     antecedentes: null,
     pregunta: null,
+    otraFecha: null,
+    // Sin la migración 20261228231108 las columnas no vienen.
+    volverEl: !p.volver_a_contactar_at && String(p.volver_a_contactar ?? "") >= fechaBogota(ahora.toISOString()) ? (p.volver_a_contactar as string) : null,
     citaPrueba: null,
     prueba: null,
     clases: { total: 0, listo: false },
@@ -128,11 +134,14 @@ export async function enQueVaProceso(procesoId: string, ahora: Date = new Date()
     d.croma = rev.croma;
     d.runt = ultima("runt");
     d.simit = ultima("simit");
-    d.cierraSolo = cierraSolo;
+    d.insisteLicencia = estado === "pendiente" && preseleccion?.incumplido === "licencia" && (await insistioEnLicencia(procesoId).catch(() => false));
+    d.cierraSolo = cierraSolo && !d.insisteLicencia;
     d.pregunta = propuesta && preguntaConPlan(propuesta.prop, propuesta.plan, p.origen);
     if (rev.ev) d.antecedentes = antecedentesDeEvaluacion(rev.ev);
   } else if (estado === "citado") {
-    d.citaPrueba = ultimaCita(await citasDeProceso(procesoId), "prueba_manejo");
+    const [citas, a] = await Promise.all([citasDeProceso(procesoId), leerAjustesAgenda()]);
+    d.citaPrueba = ultimaCita(citas, "prueba_manejo");
+    d.otraFecha = otraFechaDeCita(d.citaPrueba as Cita | null, a.otraFechaActiva, d.hoy);
   } else if (estado === "prueba_manejo" || estado === "en_escuela") {
     const [pruebas, clases] = await Promise.all([
       db.from("seleccion_pruebas_manejo").select("resultado").eq("proceso_id", procesoId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
@@ -149,6 +158,14 @@ export async function enQueVaProceso(procesoId: string, ahora: Date = new Date()
     Object.assign(d, datosDeExamenes(citas, (examenes.data ?? []) as { fase: number; resultado: string }[], condiciones));
   }
   return { ...resumirEnQueVa(d), estado, desde: entradaAEtapa(p, entrada) };
+}
+
+/** En qué va la oferta de otra fecha a quien faltó o pidió cambio (28-dic-2026); null si la acuerda una persona. */
+export function otraFechaDeCita(c: Cita | null, activa: boolean, hoy: string): DatosEnQueVa["otraFecha"] {
+  if (!c || (c.estado !== "no_asistio" && c.estado !== "pide_otra_fecha") || c.oferta_paso == null) return null;
+  if (c.oferta_paso >= OFERTA_POR_LLAMAR) return { ofrecida: null, porLlamar: true };
+  if (c.oferta_paso > 0 && c.oferta_fecha) return { ofrecida: c.oferta_fecha, porLlamar: false };
+  return activa && c.estado === "no_asistio" && hoy <= sumarDias(c.fecha, DIAS_PRIMERA_OFERTA) ? { ofrecida: null, porLlamar: false } : null;
 }
 
 /** La última cita de ese tipo que no se movió ni se canceló. */

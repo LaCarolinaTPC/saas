@@ -39,7 +39,7 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
 .heroe { display:grid; grid-template-columns:1fr 84mm; gap:8mm; align-items:center }
 .entrada { font-size:12.4pt; line-height:1.42 }
 .firma { color:var(--gris); margin-top:3mm }
-.pedido { background:var(--amarillo); padding:4.5mm 6mm 5mm; margin:7mm 0 7mm }
+.pedido { background:var(--amarillo); padding:4.5mm 6mm 5mm; margin:6mm 0 6mm }
 .pedido h2 { font-size:19pt; margin-bottom:3mm }
 .pedido ol { list-style:none; display:grid; grid-template-columns:repeat(3,1fr); gap:6mm }
 .pedido li b { display:block; font-size:11.2pt; line-height:1.25; margin-bottom:.8mm }
@@ -61,7 +61,7 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
 
 /* Ruta de etapas */
 .ruta { list-style:none; position:relative }
-.ruta > li { position:relative; padding:0 0 3.6mm 17mm }
+.ruta > li { position:relative; padding:0 0 2.8mm 17mm }
 .ruta > li::before { content:""; position:absolute; left:4.6mm; top:2mm; bottom:-2mm; width:1.8mm; background:var(--rojo) }
 .ruta > li:last-child { padding-bottom:0 } .ruta > li:last-child::before { display:none }
 .parada { position:absolute; left:0; top:0; width:11mm; height:11mm; border-radius:50%; background:#fff; border:1.8mm solid var(--rojo); display:grid; place-items:center; font:700 14pt/1 "Barlow Condensed" }
@@ -195,7 +195,7 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
     <div>
       <h1>Gestivo Ruta: una tableta para aprender las rutas</h1>
       <p class="entrada">Guía como Waze a quien aprende una ruta: dónde girar, dónde marcar la cartulina y cómo volver si se sale. No necesita internet en la calle.</p>
-      <p class="firma">Propuesta para gerencia, elaborada por Alexander Ardila</p>
+      <p class="firma">Propuesta para gerencia y Gestión Humana, elaborada por Alexander Ardila</p>
     </div>
     <svg class="maqueta" viewBox="0 0 800 520"><use href="#tableta"/></svg>
   </div>
@@ -203,7 +203,7 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
   <div class="pedido">
     <h2>Qué necesitamos que gerencia apruebe</h2>
     <ol>
-      <li><b>La compra de una tableta</b>Una económica, de $599.930, para probar. La página 9 trae las opciones de dos y tres.</li>
+      <li><b>La compra de una tableta</b>Una económica, de $599.930, para probar. La página 11 trae las opciones de dos y tres.</li>
       <li><b>La ruta para empezar</b>Una sola, con sus puntos de marcación confirmados.</li>
       <li><b>Dos responsables</b>Quién cuida la tableta y quién revisa los avisos de la ruta.</li>
     </ol>
@@ -213,20 +213,21 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
   <div class="tres">
     <div><b>Aprender con guía</b>El conductor practica la ruta con indicaciones en voz alta, y la puede repasar antes sin salir a la calle.</div>
     <div><b>Guardar la experiencia</b>El carril que conviene, la curva difícil o el hueco quedan escritos para todos los que aprendan la ruta.</div>
-    <div><b>Saber cómo va cada uno</b>El coordinador ve qué rutas practicó cada persona, cuánto recorrió y dónde se salió.</div>
+    <div><b>Saber cómo va cada uno</b>El coordinador ve qué rutas practicó cada persona, dónde se salió y en qué tramo pierde tiempo.</div>
   </div>
 
   <h2 style="margin-top:6mm">Por qué se puede hacer ahora</h2>
   <p class="intro" style="margin-bottom:0">Gestivo ya tiene dibujado el recorrido de cinco de las seis rutas en uso, ya sabe en qué puntos se marca la cartulina y en qué orden, y ya lleva el reconocimiento de ruta de los aspirantes. Falta la aplicación, y revisar los avisos de cada ruta.</p>
-  <p class="nota" style="margin-top:3mm">«Gestivo Ruta» es un nombre provisional. Las pantallas son ilustraciones; sus textos, distancias y límites, ejemplos.</p>
-  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>1 de 12</span></div>
+  <p class="nota" style="margin-top:3mm;color:var(--negro)"><b>Cómo leerlo.</b> Gerencia: páginas 1, 11, 13 y 14. Gestión Humana: páginas 7, 8 y 14. El resto explica cómo funciona.</p>
+  <p class="nota" style="margin-top:1.5mm">«Gestivo Ruta» es un nombre provisional. Las pantallas son ilustraciones; sus textos, distancias y límites, ejemplos.</p>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia y Gestión Humana</span><span>1 de 14</span></div>
 </section>
 
 <!-- 2 -->
 <section class="hoja">
   <div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
   <h2>Qué ve el conductor en la calle</h2>
-  <p class="intro">Funciona como Waze, pero sigue la ruta de la empresa y no necesita internet. El mapa gira con el bus y lo importante se dice en voz alta.</p>
+  <p class="intro">Funciona como Waze, pero sigue la ruta de la empresa y no necesita internet. El mapa se ve inclinado y gira con el bus, y lo importante se dice en voz alta.</p>
   <svg class="maqueta" viewBox="-40 -14 880 548">
     <use href="#tableta" width="800" height="520"/>
     <g font-family="Barlow Condensed, Barlow" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">
@@ -241,9 +242,9 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
   <ol class="leyenda">
     <li><i>1</i><div><b>Próximo giro.</b> Hacia dónde y a qué distancia. La voz lo anuncia antes de llegar.</div></li>
     <li><i>2</i><div><b>Velocidad y límite.</b> La velocidad del bus y el límite de ese tramo.</div></li>
-    <li><i>3</i><div><b>La ruta y sus sitios.</b> El recorrido, los puntos de marcación (el reloj) y los lugares con mensaje.</div></li>
+    <li><i>3</i><div><b>La ruta y sus sitios.</b> El recorrido con flechas de sentido, los puntos de marcación (el reloj) y los lugares con mensaje.</div></li>
     <li><i>4</i><div><b>El mensaje del momento.</b> Una franja grande con lo que debe saber ahí, que también se oye.</div></li>
-    <li><i>5</i><div><b>Próxima marcación.</b> Dónde se marca la cartulina y a los cuántos minutos de salir. Debajo, cuánto lleva de la ruta.</div></li>
+    <li><i>5</i><div><b>Próxima marcación.</b> Dónde se marca la cartulina, el minuto programado y si va a tiempo, tarde o adelantado.</div></li>
     <li><i>6</i><div><b>Más adelante.</b> El mensaje que sigue, para prepararse con tiempo.</div></li>
   </ol>
   <div class="principios">
@@ -254,7 +255,7 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
       <li>Si quien aprende va conduciendo, la tableta va en un soporte fijo. Nunca en la mano.</li>
     </ul>
   </div>
-  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>2 de 12</span></div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia y Gestión Humana</span><span>2 de 14</span></div>
 </section>
 
 <!-- 3 -->
@@ -266,9 +267,9 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
     <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#marcacion"/><use href="#trazo"/><use href="#bus"/><use href="#giro"/><use href="#vel"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">42</text><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">50</text></g></svg>
       <figcaption><b>Todo normal.</b> Sin franja. La voz solo anuncia los giros y los puntos de marcación.</figcaption></figure>
     <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><text x="598" y="182" font-size="23" font-weight="700" fill="#211818">Calancala</text><text x="598" y="203" font-size="15" fill="#625a58">aquí · minuto 46</text><path d="M300 22V498" stroke="#fff" stroke-width="24"/><path d="M300 22V498" stroke="#4f46e5" stroke-width="15"/><circle cx="300" cy="300" r="26" fill="#fff" stroke="#211818" stroke-width="5"/><path d="M300 284v16l11 8" stroke="#211818" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><use href="#bus"/><rect x="38" y="38" width="262" height="100" rx="12" fill="#211818"/><circle cx="86" cy="88" r="27" fill="none" stroke="#fff" stroke-width="7"/><path d="M86 72v16l11 8" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/><text x="134" y="84" font-size="33" font-weight="700" fill="#fff">Calancala</text><text x="134" y="114" font-size="19" fill="#e5e0dc">Punto 2 de 6</text><use href="#vel"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">12</text><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">50</text><rect x="22" y="446" width="558" height="52" fill="#211818"/><use href="#bocinab" fill="#fff" stroke="#fff"/><text x="90" y="480" font-size="23" font-weight="700" fill="#fff">Aquí se marca la cartulina</text></g></svg>
-      <figcaption><b>Punto de marcación, en negro.</b> Cuál punto es y en qué minuto está programado.</figcaption></figure>
+      <figcaption><b>Punto de marcación, en negro.</b> Cuál punto es, en qué minuto está programado y la foto del sitio.</figcaption></figure>
     <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#marcacion"/><use href="#colegio"/><use href="#trazo"/><use href="#bus"/><use href="#giro"/><use href="#vel"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">28</text><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">30</text><rect x="22" y="446" width="558" height="52" fill="#ffe800"/><use href="#bocinab" fill="#211818" stroke="#211818"/><text x="90" y="480" font-size="23" font-weight="700" fill="#211818">Colegio · Despacio</text></g></svg>
-      <figcaption><b>Advertencia, en amarillo.</b> Un colegio, una curva o un cruce con mucha gente. Sale antes de llegar.</figcaption></figure>
+      <figcaption><b>Advertencia, en amarillo.</b> Un colegio, una curva o el sol de frente. Sale antes de llegar.</figcaption></figure>
     <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#marcacion"/><path d="M345 300H500" stroke="#d5201a" stroke-width="40"/><use href="#trazo"/><circle cx="386" cy="350" r="22" fill="#d5201a" stroke="#fff" stroke-width="3"/><text x="386" y="359" text-anchor="middle" font-size="26" font-weight="700" fill="#fff">!</text><use href="#bus"/><use href="#giro"/><use href="#vel"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">35</text><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">40</text><rect x="22" y="446" width="558" height="52" fill="#d5201a"/><use href="#bocinab" fill="#fff" stroke="#fff"/><text x="90" y="480" font-size="23" font-weight="700" fill="#fff">Sitio de accidentes · Frene antes</text></g></svg>
       <figcaption><b>Peligro, en rojo.</b> Para los pocos sitios donde un error cuesta caro. Si coincide con otro, este va primero.</figcaption></figure>
     <figure><svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#marcacion"/><use href="#trazo"/><use href="#bus"/><use href="#giro"/><use href="#vel"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">40</text><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">50</text><rect x="22" y="446" width="558" height="52" fill="#4f46e5"/><use href="#bocinab" fill="#fff" stroke="#fff"/><text x="90" y="480" font-size="23" font-weight="700" fill="#fff">Tome el carril derecho desde aquí</text></g></svg>
@@ -276,7 +277,7 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
     <figure><svg viewBox="0 0 800 520"><use href="#regreso"/></svg>
       <figcaption><b>Fuera de la ruta.</b> Muestra por dónde volver, giro a giro. El sitio queda anotado en el resumen.</figcaption></figure>
   </div>
-  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>3 de 12</span></div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia y Gestión Humana</span><span>3 de 14</span></div>
 </section>
 
 <!-- 4 -->
@@ -291,6 +292,7 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
     <tr><td>Sitios donde los buses corren</td><td>El GPS de los buses</td><td>De 1 a 14 zonas por ruta, en cuatro días de datos.</td></tr>
     <tr><td>Colegios y cámaras</td><td>El mapa</td><td>De 6 a 22 colegios y de 3 a 10 cámaras cerca de cada ruta.</td></tr>
     <tr><td>Dónde marcar la cartulina</td><td>GEMA</td><td>De 5 a 7 puntos por ruta.</td></tr>
+    <tr><td>Glorietas, puentes y sol de frente</td><td>El mapa y la hora</td><td>Se explican en la página 6.</td></tr>
   </table>
   <div class="seccion">
     <h2>Si se sale, le muestra cómo volver</h2>
@@ -308,8 +310,9 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
   <div class="principios" style="margin-top:5mm">
     <h3>Lo que sí se escribe a mano</h3>
     <p>El carril que conviene, la curva donde hay que abrirse, un hueco, o la calle por donde el bus no debe pasar. Son pocos, y la guía funciona aunque todavía no haya ninguno.</p>
+    <p style="margin-top:2mm"><b>Y las fotos:</b> la de cada reloj y la de los sitios donde es fácil confundirse. Se toman con el celular en el recorrido, se suben a Gestivo y quedan guardadas en la tableta, para verlas sin internet.</p>
   </div>
-  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>4 de 12</span></div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia y Gestión Humana</span><span>4 de 14</span></div>
 </section>
 
 <!-- 5 -->
@@ -350,6 +353,7 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
       <tr><td>Qué tan importante es</td><td>Peligro, advertencia o recomendación. Si coinciden, sale primero el más importante.</td></tr>
       <tr><td>Qué se ve y qué se oye</td><td>Un texto corto en la pantalla y lo que dice la voz, que puede ser más completo.</td></tr>
       <tr><td>Con qué límite</td><td>Si hace falta, la velocidad máxima en ese punto o tramo.</td></tr>
+      <tr><td>Con qué fotos</td><td>Hasta tres, para reconocer un sitio confuso. Quedan guardadas en la tableta.</td></tr>
       <tr><td>Cuándo aplica</td><td>Siempre, o solo en ciertos días y horas, como un mercado los domingos.</td></tr>
       <tr><td>En qué rutas</td><td>En una, o en varias que pasen por la misma calle.</td></tr>
     </table>
@@ -358,18 +362,61 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
     <h3>Lo automático también se puede corregir</h3>
     <p>Los avisos automáticos aparecen en el mismo mapa. Si uno sobra, se apaga; si un límite está mal, se corrige. Antes de publicar la ruta, una persona la recorre en la pantalla y ve cada aviso en su sitio.</p>
   </div>
-  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>5 de 12</span></div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia y Gestión Humana</span><span>5 de 14</span></div>
 </section>
 
 <!-- 6 -->
 <section class="hoja">
   <div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <h2>Avisos pensados para Barranquilla</h2>
+  <p class="intro" style="margin-bottom:4mm">Tres cosas que un mapa común no avisa y que aquí pesan: el sol bajo de frente, los arroyos cuando llueve y los sitios estrechos o de giro difícil.</p>
+  <h3 style="margin-bottom:1.5mm">Sol de frente</h3>
+  <div class="volver" style="margin-top:0">
+    <svg viewBox="0 0 800 520"><use href="#marco"/><g clip-path="url(#pantalla)"><use href="#fondo"/><use href="#marcacion"/>
+      <path d="M330 300H580" stroke="#ffe800" stroke-width="44" opacity=".6"/><use href="#trazo"/>
+      <g stroke="#211818" stroke-width="4" stroke-linecap="round"><path d="M548 222v-12M548 290v12M512 256h-12M584 256h12M523 231l-9-9M573 231l9-9M523 281l-9 9M573 281l9 9"/></g><circle cx="548" cy="256" r="20" fill="#ffe800" stroke="#211818" stroke-width="4"/>
+      <use href="#bus"/><use href="#giro"/><use href="#vel"/><text x="96" y="370" text-anchor="middle" font-size="56" font-weight="700" fill="#211818">30</text><text x="182" y="409" text-anchor="middle" font-size="26" font-weight="700" fill="#211818">50</text>
+      <rect x="22" y="446" width="558" height="52" fill="#ffe800"/><use href="#bocinab" fill="#211818" stroke="#211818"/><text x="90" y="480" font-size="23" font-weight="700" fill="#211818">Al girar, sol de frente · Despacio</text></g></svg>
+    <ul class="simple">
+      <li><b>Qué pasa.</b> Con el sol bajo y de frente no se ve bien el semáforo ni al peatón.</li>
+      <li><b>Cómo lo sabe.</b> Con la fecha, la hora y el sentido de la ruta, la tableta calcula dónde está el sol. No necesita internet.</li>
+      <li><b>Cuándo avisa.</b> Cuando el sol queda bajo y de frente, y también antes de un giro que lo deja de frente.</li>
+      <li><b>Lo que no sabe.</b> Si está nublado. Por eso es una advertencia, en amarillo, y se puede apagar en cada ruta.</li>
+    </ul>
+  </div>
+  <table class="fuentes" style="margin-top:4mm"><colgroup><col><col><col></colgroup>
+    <tr><th>Época</th><th>En la mañana, a quien va hacia el oriente</th><th>En la tarde, a quien va hacia el occidente</th></tr>
+    <tr><td>Diciembre</td><td>De 6:20 a 7:20</td><td>De 4:35 a 5:35</td></tr>
+    <tr><td>Marzo y septiembre</td><td>De 6:00 a 7:00</td><td>De 5:00 a 6:00</td></tr>
+    <tr><td>Junio</td><td>De 5:45 a 6:45</td><td>De 5:15 a 6:20</td></tr>
+  </table>
+  <p class="nota" style="margin-top:2.5mm">Horas calculadas para Barranquilla. Coinciden con las primeras salidas y con el regreso de la tarde.</p>
+  <div class="seccion">
+    <h3 style="margin-bottom:2.5mm">Arroyos, cuando llueve</h3>
+    <ol class="tres-pasos">
+      <li><i>1</i><b>Se marcan en Gestivo</b>Quien conoce la ruta señala las calles que se vuelven arroyo.</li>
+      <li><i>2</i><b>La tableta pregunta</b>Antes de salir: «¿Está lloviendo?». Se responde con un toque.</li>
+      <li><i>3</i><b>Con lluvia, avisa</b>Antes de cada arroyo, en rojo y con voz. Sin lluvia no suena.</li>
+    </ol>
+    <p class="nota" style="margin-top:2.5mm">Si empieza a llover en el camino, la tableta no se entera: vale lo que se respondió al salir.</p>
+  </div>
+  <div class="principios" style="margin-top:3.5mm">
+    <h3>Peligros que salen del mapa</h3>
+    <p>Reductores de velocidad, glorietas, puentes, calles de un solo carril y giros cerrados salen solos del mapa y de la forma de la ruta. Un giro cerrado junto a una glorieta, un puente o una calle angosta se avisa como peligro.</p>
+    <p style="margin-top:2mm"><b>Una persona los confirma antes de publicarlos.</b> Cada aviso trae un enlace para ver ese sitio en las fotos de calle de Google (Street View), sin costo. Si el aviso sobra, se apaga.</p>
+  </div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia y Gestión Humana</span><span>6 de 14</span></div>
+</section>
+
+<!-- 7 -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
   <h2>Cómo se usa</h2>
   <p class="intro" style="margin-bottom:4mm">La tableta vive en la oficina. Se prepara con el wifi, sale a la calle sin internet y al volver cuenta cómo fue la práctica.</p>
   <ol class="tres-pasos">
-    <li><i>1</i><b>En la oficina, con wifi</b>Baja sola las rutas y los mensajes al día. El coordinador la entrega con la persona y la ruta ya escogidas.</li>
+    <li><i>1</i><b>En la oficina, con wifi</b>Baja sola las rutas y los mensajes al día, o con el botón «Actualizar ahora». El coordinador la entrega con la persona y la ruta ya escogidas.</li>
     <li><i>2</i><b>En la calle, sin internet</b>Guía por GPS de principio a fin, con voz. En movimiento no hay que tocarla.</li>
-    <li><i>3</i><b>De vuelta, con wifi</b>Sube el resumen a Gestivo y queda lista para el siguiente.</li>
+    <li><i>3</i><b>De vuelta, con wifi</b>Sube a Gestivo el resumen y el recorrido completo, y queda lista para el siguiente.</li>
   </ol>
   <div class="seccion">
     <h2>Para quién es</h2>
@@ -390,12 +437,56 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
       <g font-size="18" fill="#625a58"><text x="390" y="138">Práctica en la calle</text><text x="390" y="216">Recorrió</text><text x="390" y="294">Se salió de la ruta</text><text x="390" y="372">Pasó por los puntos de marcación</text></g>
       <g font-size="25" font-weight="700" fill="#211818"><text x="390" y="168">3 h 10 min</text><text x="390" y="246">92 % de la ruta</text><text x="390" y="324">2 veces</text><text x="390" y="402">5 de 6</text></g>
       <rect x="30" y="444" width="360" height="48" rx="8" fill="#e3f4e8" stroke="#1f7a3d" stroke-width="2"/><text x="210" y="475" text-anchor="middle" font-size="20" font-weight="600" fill="#1f7a3d">La aprendió</text><rect x="410" y="444" width="360" height="48" rx="8" fill="#fff8bf" stroke="#b7791f" stroke-width="2"/><text x="590" y="475" text-anchor="middle" font-size="20" font-weight="600" fill="#6b4a00">Debe repetirla</text></svg>
-      <figcaption><b>El resumen en Gestivo.</b> Los puntos rojos son los sitios donde se salió. Si la aprendió lo sigue decidiendo el coordinador.</figcaption></figure>
+      <figcaption><b>El resumen en Gestivo.</b> Los puntos rojos son los sitios donde se salió, y el recorrido completo se puede repetir en el mapa. Si la aprendió lo sigue decidiendo el coordinador.</figcaption></figure>
   </div>
-  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>6 de 12</span></div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia y Gestión Humana</span><span>7 de 14</span></div>
 </section>
 
-<!-- 7 -->
+<!-- 8 -->
+<section class="hoja">
+  <div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+  <h2>Qué le sirve a Gestión Humana y al coordinador</h2>
+  <p class="intro" style="margin-bottom:4mm">La tableta no solo guía en la calle. Deja información para acompañar a quien aprende, antes y después de cada práctica.</p>
+  <div class="casos" style="padding:0;gap:3.5mm 6mm">
+    <figure><svg viewBox="0 0 800 520"><rect x="2" y="2" width="796" height="516" rx="14" fill="#fff" stroke="#211818" stroke-width="3"/>
+      <text x="30" y="46" font-size="24" font-weight="700" fill="#211818">Hoja de ruta · A-16 Miramar</text><text x="30" y="76" font-size="19" fill="#625a58">Nivel moderado · 54 km · 3 h 11 min · 6 relojes</text><path d="M30 96H770" stroke="#ddd7d3" stroke-width="2"/>
+      <g font-size="19" fill="#211818">
+        <g font-weight="700" text-anchor="middle" fill="#fff"><circle cx="48" cy="134" r="15" fill="#211818"/><text x="48" y="141">1</text><circle cx="48" cy="196" r="15" fill="#211818"/><text x="48" y="203">2</text><circle cx="48" cy="258" r="15" fill="#d5201a"/><text x="48" y="265">3</text><circle cx="48" cy="320" r="15" fill="#211818"/><text x="48" y="327">4</text><circle cx="48" cy="382" r="15" fill="#ffe800"/><text x="48" y="389" fill="#211818">5</text><circle cx="48" cy="444" r="15" fill="#4f46e5"/><text x="48" y="451">6</text></g>
+        <g font-weight="600"><text x="78" y="130">Salida · Terminal</text><text x="78" y="192">Reloj K8-C38B</text><text x="78" y="254">Glorieta con giro cerrado</text><text x="78" y="316">Reloj Calancala</text><text x="78" y="378">Sol de frente al salir a las 6:00</text><text x="78" y="440">Tome el carril derecho</text></g>
+        <g font-size="16" fill="#625a58"><text x="78" y="152">km 0 · con foto</text><text x="78" y="214">km 8,1 · minuto 26 · con foto</text><text x="78" y="276">km 11,4 · peligro</text><text x="78" y="338">km 15,0 · minuto 46 · con foto</text><text x="78" y="400">km 17 a 19 · advertencia</text><text x="78" y="462">km 21,3 · recomendación</text></g>
+      </g>
+      <rect x="470" y="114" width="300" height="372" fill="#e8ebee"/><g stroke="#fff" stroke-width="9" fill="none"><path d="M470 210H770M470 330H770M470 420H770M560 114V486M690 114V486"/></g><path d="M560 470V245Q560 210 595 210H660Q690 210 690 240V450" stroke="#4f46e5" stroke-width="10" fill="none" stroke-linecap="round"/>
+      <g font-size="15" font-weight="700" text-anchor="middle" fill="#fff"><circle cx="560" cy="460" r="12" fill="#211818"/><text x="560" y="465">1</text><circle cx="560" cy="330" r="12" fill="#211818"/><text x="560" y="335">2</text><circle cx="578" cy="216" r="12" fill="#d5201a"/><text x="578" y="221">3</text><circle cx="690" cy="262" r="12" fill="#211818"/><text x="690" y="267">4</text><circle cx="690" cy="360" r="12" fill="#ffe800"/><text x="690" y="365" fill="#211818">5</text></g></svg>
+      <figcaption><b>Hoja de ruta.</b> La ruta en orden: relojes, giros difíciles, peligros y fotos, con su kilómetro y su minuto. Sale en PDF, para estudiarla en la casa.</figcaption></figure>
+    <figure><svg viewBox="0 0 800 520"><rect x="2" y="2" width="796" height="516" rx="14" fill="#fff" stroke="#211818" stroke-width="3"/>
+      <text x="30" y="46" font-size="24" font-weight="700" fill="#211818">3 · Glorieta con giro cerrado</text><text x="30" y="76" font-size="19" fill="#625a58">km 11,4 · Entre despacio y tome la segunda salida</text>
+      <rect x="30" y="96" width="740" height="394" fill="#e8ebee"/><g stroke="#fff" fill="none"><path d="M30 300H770M400 96V490" stroke-width="34"/><path d="M30 170H770M30 420H770M170 96V490M640 96V490" stroke-width="16"/></g>
+      <circle cx="400" cy="300" r="74" fill="#e8ebee" stroke="#fff" stroke-width="34"/><circle cx="400" cy="300" r="38" fill="#d3e6cf"/>
+      <path d="M400 490V374A74 74 0 0 0 474 300H770" stroke="#4f46e5" stroke-width="13" fill="none"/><path d="M400 452l-13 22h26zM560 300l-22-13v26zM690 300l-22-13v26z" fill="#fff"/>
+      <circle cx="462" cy="352" r="19" fill="#d5201a" stroke="#fff" stroke-width="3"/><text x="462" y="360" text-anchor="middle" font-size="22" font-weight="700" fill="#fff">3</text>
+      <g font-size="16" fill="#625a58"><text x="48" y="292">Calle 30</text><text x="412" y="124">Carrera 38</text></g>
+      <rect x="652" y="108" width="106" height="52" rx="6" fill="#fff"/><path d="M680 150V120l-9 12M680 120l9 12" stroke="#211818" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><text x="704" y="142" font-size="19" font-weight="700" fill="#211818">Norte</text>
+      <rect x="48" y="438" width="170" height="40" rx="6" fill="#fff"/><path d="M62 466H142M62 460v12M142 460v12" stroke="#211818" stroke-width="3"/><text x="154" y="471" font-size="17" font-weight="600" fill="#211818">50 m</text></svg>
+      <figcaption><b>Hoja ampliada.</b> Una por cada sitio difícil: el mapa de cerca, a escala, con el sentido de la ruta y el aviso de ese sitio.</figcaption></figure>
+  </div>
+  <div class="seccion" style="margin-top:5mm">
+    <h3 style="margin-bottom:1.5mm">Para qué sirve cada cosa</h3>
+    <table class="fuentes opciones"><colgroup><col><col></colgroup>
+      <tr><td>Estudiar antes de salir</td><td>El aspirante se lleva la hoja de ruta impresa o en el celular, y repasa en el modo estudio de la tableta.</td></tr>
+      <tr><td>Escoger el orden de las rutas</td><td>Cada ruta tiene un nivel: fácil, moderado o difícil, según sus giros, glorietas, peligros y duración. Se puede empezar por la más fácil.</td></tr>
+      <tr><td>Que el nuevo no se desanime</td><td>Quien pierde tiempo entre relojes no hace su producción y renuncia. La tableta le dice si va tarde o adelantado, sin pedirle nunca que corra.</td></tr>
+      <tr><td>Saber dónde le cuesta</td><td>El resumen muestra en qué tramo pierde tiempo y dónde se salió. El recorrido completo se puede repetir en el mapa.</td></tr>
+      <tr><td>Decidir si la aprendió</td><td>Lo sigue decidiendo el coordinador, como hoy. La tableta solo le da más información.</td></tr>
+    </table>
+  </div>
+  <div class="principios" style="margin-top:5mm">
+    <h3>Datos personales</h3>
+    <p>De cada práctica se guarda quién la hizo, en qué ruta, el resumen y el recorrido. Proponemos conservar el recorrido seis meses y después borrarlo; el resumen queda. La tableta no lleva la cédula ni el teléfono de los aspirantes, y borra los datos de la persona al subir la práctica. Antes del uso real se le informa a cada persona qué se registra, como pide la Ley 1581.</p>
+  </div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia y Gestión Humana</span><span>8 de 14</span></div>
+</section>
+
+<!-- 9 -->
 <section class="hoja">
   <div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
   <h2>Qué información lleva la tableta</h2>
@@ -408,21 +499,21 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
     <tr><td>Avisos propios</td><td>Los escribe quien conoce la ruta, solo donde haga falta.</td><td><b class="con">Por construir</b> el editor.</td></tr>
     <tr><td>Sitios con excesos de velocidad y maniobras bruscas</td><td>El historial del GPS de los buses, con el punto de cada evento.</td><td><b class="ya">Ya está</b> el dato. Falta convertirlo en aviso.</td></tr>
     <tr><td>Límite de velocidad</td><td>El del mapa, sin pasar del tope de la Ley 2251 de 2022: 50 km/h en la ciudad y 30 en zonas escolares y residenciales.</td><td><b class="rev">Por confirmar</b> con Operativo. Manda siempre la señal de la vía.</td></tr>
-    <tr><td>Mapa de las calles</td><td>Un mapa abierto y gratuito (OpenStreetMap), guardado en la tableta. También sirve para calcular el regreso.</td><td><b class="con">Por preparar.</b></td></tr>
+    <tr><td>Mapa de las calles</td><td>Un mapa abierto y gratuito (OpenStreetMap), guardado en la tableta. También sirve para calcular el regreso.</td><td><b class="con">Por preparar.</b> Pesa unos 11 MB con Soledad, Puerto Colombia, Malambo y Galapa.</td></tr>
     <tr><td>Aspirantes y sus rutas</td><td>El reconocimiento de ruta que ya se lleva en Gestivo.</td><td><b class="ya">Ya está.</b></td></tr>
   </table>
   <div class="principios" style="margin-top:5mm">
     <h3>Por qué no necesita internet en la calle</h3>
-    <p>La ubicación viene del GPS de la tableta, que no usa datos. El mapa, la ruta, los puntos de marcación y los mensajes van guardados. El wifi solo hace falta en la oficina.</p>
+    <p>La ubicación viene del GPS de la tableta, que no usa datos. El mapa, la ruta, los relojes, las fotos y los mensajes van guardados. El wifi solo hace falta en la oficina.</p>
   </div>
   <div class="principios" style="border-color:var(--indigo)">
     <h3>Lo que no hace</h3>
-    <p>No avisa de un trancón ni de un cierre del momento, porque para eso necesitaría internet. Tampoco cambia la ruta para ganar tiempo ni apura al conductor: el minuto de cada punto es una referencia para aprender, no una alarma de atraso.</p>
+    <p>No avisa de un trancón ni de un cierre del momento, porque para eso necesitaría internet. Tampoco sabe si está nublado o si empezó a llover en el camino. Sí dice si va tarde o adelantado entre relojes, porque el nuevo que pierde tiempo no hace su producción y renuncia; pero nunca le pide correr.</p>
   </div>
-  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>7 de 12</span></div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia y Gestión Humana</span><span>9 de 14</span></div>
 </section>
 
-<!-- 8 -->
+<!-- 10 -->
 <section class="hoja">
   <div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
   <h2>Por qué una aplicación Android</h2>
@@ -454,10 +545,10 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
       <li><b>La regla nueva de Google</b> para instalar aplicaciones por fuera de su tienda. Ya rige en cuatro países y se anunció para el resto del mundo en 2027; falta confirmar cómo aplica en Colombia.</li>
     </ul>
   </div>
-  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>8 de 12</span></div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia y Gestión Humana</span><span>10 de 14</span></div>
 </section>
 
-<!-- 9 -->
+<!-- 11 -->
 <section class="hoja">
   <div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
   <h2>Qué tableta comprar y cuánto cuesta</h2>
@@ -492,10 +583,10 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
     </ul>
     <p class="nota" style="margin-top:2.5mm">El tiempo de desarrollo de Sistemas se estima al terminar la prueba técnica (etapa 2).</p>
   </div>
-  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>9 de 12</span></div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia y Gestión Humana</span><span>11 de 14</span></div>
 </section>
 
-<!-- 10 -->
+<!-- 12 -->
 <section class="hoja">
   <div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
   <h2>Cómo se manejan varias tabletas</h2>
@@ -525,7 +616,7 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
     <ol class="tres-pasos">
       <li><i>1</i><b>Se entrega</b>El coordinador escoge en Gestivo la tableta, la persona y la ruta. Queda la hora de salida.</li>
       <li><i>2</i><b>Se practica</b>La tableta ya abre con esa persona y esa ruta. Otra puede salir al tiempo con otra ruta.</li>
-      <li><i>3</i><b>Se recibe</b>Se conecta al wifi, sube el resumen y se pone a cargar. El coordinador revisa que esté en buen estado.</li>
+      <li><i>3</i><b>Se recibe</b>Se conecta al wifi, sube el resumen y el recorrido, y se pone a cargar. El coordinador revisa que esté en buen estado.</li>
     </ol>
   </div>
   <div class="seccion">
@@ -542,38 +633,38 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
     <h3>Cuántas hacen falta</h3>
     <p>Una vuelta dura entre 2 y 3 horas y media, según la ruta. Con la carga, calculamos dos o tres prácticas al día por tableta. Mientras está en la calle, Gestivo sabe quién la tiene, pero no dónde va, porque no lleva internet.</p>
   </div>
-  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>10 de 12</span></div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia y Gestión Humana</span><span>12 de 14</span></div>
 </section>
 
-<!-- 11 -->
+<!-- 13 -->
 <section class="hoja">
   <div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
   <h2>Las etapas</h2>
   <p class="intro">Son seis y van en orden. La segunda es la que dice si la idea funciona, y se hace con una sola tableta o con un celular.</p>
   <ol class="ruta">
     <li><span class="parada">1</span><h3>Completar una ruta</h3>
-      <div class="par"><div><p>Se elige la ruta para empezar, se confirman sus puntos de marcación y se revisa el trazado haciendo el recorrido.</p><p class="listo"><b>Termina cuando</b> esa ruta está completa en Gestivo.</p></div>
+      <div class="par"><div><p>Se elige la ruta para empezar, se confirman sus puntos de marcación y se revisa el trazado haciendo el recorrido, con la foto de cada reloj.</p><p class="listo"><b>Termina cuando</b> esa ruta está completa en Gestivo.</p></div>
       <div class="quien"><b>Operativo</b>Confirma los puntos y revisa el recorrido.</div></div></li>
     <li><span class="parada">2</span><h3>Prueba técnica</h3>
       <div class="par"><div><p>Se prueban en la calle la ubicación, la voz y el regreso a la ruta, sin internet.</p><p class="listo"><b>Termina cuando</b> muestra la posición correcta durante toda la ruta.</p></div>
       <div class="quien"><b>Sistemas</b>La construye, la prueba y estima el tiempo de lo que sigue.</div></div></li>
     <li><span class="parada">3</span><h3>Guía con voz y avisos</h3>
-      <div class="par"><div><p>Giros, límites, avisos automáticos y el editor de los propios.</p><p class="listo"><b>Termina cuando</b> cada aviso suena en su sitio y, si el bus se sale, lo devuelve a la ruta.</p></div>
+      <div class="par"><div><p>Giros, límites, tiempo entre relojes, avisos automáticos (también sol de frente y arroyos) y el editor de los propios.</p><p class="listo"><b>Termina cuando</b> cada aviso suena en su sitio y, si el bus se sale, lo devuelve a la ruta.</p></div>
       <div class="quien"><b>Coordinador de rutas</b>Revisa los avisos y escribe los propios.</div></div></li>
     <li><span class="parada">4</span><h3>Modo estudio</h3>
-      <div class="par"><div><p>El recorrido en la pantalla, para repasar sin salir.</p><p class="listo"><b>Termina cuando</b> una persona repasa la ruta completa sin ayuda.</p></div>
+      <div class="par"><div><p>El recorrido en la pantalla y la hoja de ruta, para repasar sin salir.</p><p class="listo"><b>Termina cuando</b> una persona repasa la ruta completa sin ayuda.</p></div>
       <div class="quien"><b>Coordinador de rutas</b>Lo prueba y pide ajustes.</div></div></li>
     <li><span class="parada">5</span><h3>Resumen en Gestivo</h3>
-      <div class="par"><div><p>Quién practicó, cuánto recorrió y dónde se salió. También el préstamo de las tabletas.</p><p class="listo"><b>Termina cuando</b> una práctica aparece sola en Gestivo al volver al wifi.</p></div>
+      <div class="par"><div><p>Quién practicó, dónde se salió y en qué tramo perdió o ganó tiempo, con el recorrido completo. También el nivel de cada ruta, la hoja de ruta en PDF y el préstamo de las tabletas.</p><p class="listo"><b>Termina cuando</b> una práctica aparece sola en Gestivo al volver al wifi.</p></div>
       <div class="quien"><b>Coordinador de rutas</b>Confirma que el resumen le sirve.</div></div></li>
     <li><span class="parada">6</span><h3>Uso real</h3>
       <div class="par"><div><p>Los aspirantes la usan en su reconocimiento. Se les pregunta si les ayudó, y se compara cuántas salidas necesitan para aprender una ruta con las que se necesitaban antes.</p><p class="listo"><b>Termina cuando</b> gerencia decide si se compran más y se completan las demás rutas.</p></div>
       <div class="quien"><b>Aspirantes, coordinador y gerencia</b>La usan, opinan y deciden.</div></div></li>
   </ol>
-  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>11 de 12</span></div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia y Gestión Humana</span><span>13 de 14</span></div>
 </section>
 
-<!-- 10 -->
+<!-- 14 -->
 <section class="hoja">
   <div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
   <h2>Riesgos y cómo se atienden</h2>
@@ -585,7 +676,7 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
     <tr><td>Que el regreso pase por una calle angosta</td><td>Prefiere las vías principales, y se puede marcar por dónde no debe pasar el bus.</td></tr>
     <tr><td>Demasiados avisos</td><td>Se prueban en el modo estudio. Lo que no ayuda se apaga.</td></tr>
     <tr><td>Pérdida o daño</td><td>Cada entrega y devolución queda en Gestivo, con nombre y hora. Lleva los datos mínimos de las personas y se puede desautorizar desde Gestivo.</td></tr>
-    <tr><td>Normas y datos personales</td><td>Por confirmar antes del uso real: pantallas en la cabina y el aviso a las personas sobre lo que se registra.</td></tr>
+    <tr><td>Normas y datos personales</td><td>Por confirmar antes del uso real: pantallas en la cabina y el aviso a las personas sobre lo que se registra, que incluye el recorrido completo de cada práctica. Proponemos guardarlo seis meses.</td></tr>
   </table>
   <div class="seccion">
     <h2>Cuatro decisiones</h2>
@@ -599,6 +690,6 @@ ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li
     <div class="dec"><span class="n">4</span><div><h3>¿Quién revisa los avisos y escribe los propios?</h3>
       <div class="ops"><span><i class="caja"></i>El coordinador de rutas, y los aprueba Operativo</span><span><i class="caja"></i>Una sola persona, que Operativo designe</span></div></div></div>
   </div>
-  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia</span><span>12 de 12</span></div>
+  <div class="pie"><span>Gestivo Ruta · Propuesta para gerencia y Gestión Humana</span><span>14 de 14</span></div>
 </section>
 </body></html>

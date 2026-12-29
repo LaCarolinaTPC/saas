@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cedulaPosible, corregirDatos, fechasEscritas, notaEdad, notasDeLoEscrito } from "./datos-escritos";
+import { cedulaCorregida, cedulaPosible, corregirDatos, esOtraCedula, fechasEscritas, notaEdad, notasDeLoEscrito, yaConfirmamosLaEdad } from "./datos-escritos";
 
 const HOY = "2026-12-15";
 const RANGO = { min: 20, max: 57 };
@@ -81,4 +81,26 @@ test("notasDeLoEscrito: la fecha de expedición no se confunde con la edad", () 
   assert.deepEqual(notasDeLoEscrito("1045678123 Pérez, expedida 19/08/2008", HOY, RANGO), []);
   assert.deepEqual(notasDeLoEscrito("1045678123 19/08/2018", HOY, RANGO), []);
   assert.deepEqual(fechasEscritas("07-27-1988", HOY).map((f) => f.fecha), ["1988-07-27"]);
+});
+
+test("cédula corregida en el chat (28-dic-2026)", () => {
+  assert.equal(cedulaCorregida("19769737", "19769739"), "19769737");
+  assert.equal(cedulaCorregida("me equivoqué, es 1.045.678.901", "72000111"), "1045678901");
+  assert.equal(cedulaCorregida("mi cédula es 72.000.112", "72000111"), "72000112");
+  assert.equal(cedulaCorregida("72000111", "72000111"), null, "la misma");
+  assert.equal(cedulaCorregida("no es 72000112, es 72000111", "72000111"), null, "repite la registrada");
+  assert.equal(cedulaCorregida("3001234567", "72000111"), null, "un celular");
+  assert.equal(cedulaCorregida("05/03/1985", "72000111"), null, "una fecha");
+  assert.equal(cedulaCorregida("gano 2.500.000", "72000111"), null, "un salario");
+  assert.equal(cedulaCorregida("72000112", null), null, "sin cédula registrada");
+  assert.equal(esOtraCedula("72.000.111", "72000111"), false);
+  assert.equal(esOtraCedula("72000111", "72000112"), true);
+  assert.equal(esOtraCedula("72000111", "3001234567"), false);
+});
+
+test("¿ya le pedimos confirmar la edad?", () => {
+  assert.equal(yaConfirmamosLaEdad(["Para confirmar: ¿naciste el 5 de marzo de 1965?"]), true);
+  assert.equal(yaConfirmamosLaEdad(["Gracias, Juan. Para confirmar: ¿tienes 61 años?"]), true);
+  assert.equal(yaConfirmamosLaEdad(["¿Cuál es tu fecha de nacimiento?", "¿Cuántos años tienes?"]), false);
+  assert.equal(yaConfirmamosLaEdad([]), false);
 });

@@ -52,7 +52,7 @@ async function leer(rango: Rango): Promise<IndicadoresSeleccion> {
   const q = (tabla: string) => (sel: string, conteo: boolean): Consulta =>
     db.from(tabla).select(sel, conteo ? { count: "exact", head: true } : undefined);
 
-  const [procesos, eventos, citasCrudas, verificaciones, consumos, ajustes, trmDias, cromaUsd] = await Promise.all([
+  const [procesos, eventos, citasCrudas, verificaciones, consumos, ajustes, trmDias, cromaUsd, pruebas] = await Promise.all([
     leerTodo<ProcesoInd>(
       "procesos_contratacion",
       ["id", "created_at", "estado", "medio_postulacion", "origen", "causa_no_contrato", "hoja_vida_recibida_at"],
@@ -99,19 +99,31 @@ async function leer(rango: Rango): Promise<IndicadoresSeleccion> {
     leerTrmDias(inicio),
     // Lo que vale una consulta a Croma, del plan (10-dic-2026).
     leerValoresCroma(),
+    leerTodo<{ proceso_id: string; fecha: string }>(
+      "seleccion_pruebas_manejo",
+      ["proceso_id", "fecha"],
+      [],
+      (sel, c) => q("seleccion_pruebas_manejo")(sel, c).gte("fecha", rango.desde).lte("fecha", rango.hasta),
+      ["fecha", "id"],
+      faltantes
+    ),
   ]);
 
   // Contratados en el periodo (cualquiera que sea su fecha de creación) y cuándo empezaron.
   const { data: contratadosEv } = await db
     .from("procesos_contratacion_eventos")
-    .select("proceso_id, created_at")
+    .select("proceso_id, tipo, created_at")
     .eq("estado_nuevo", "contratado")
+    // Los contratados de antes que se pusieron al día en bloque (30-nov-2026) no son contrataciones del periodo.
+    .is("detalle->>regularizacion", null)
     .gte("created_at", inicio)
     .lt("created_at", fin)
     .limit(5000);
   const contratadoAt = new Map<string, string>();
-  for (const e of (contratadosEv ?? []) as { proceso_id: string; created_at: string }[]) {
+  const creadoContratado = new Set<string>();
+  for (const e of (contratadosEv ?? []) as { proceso_id: string; tipo: string; created_at: string }[]) {
     if (!contratadoAt.has(e.proceso_id)) contratadoAt.set(e.proceso_id, e.created_at);
+    if (e.tipo === "creado") creadoContratado.add(e.proceso_id);
   }
   const idsContratados = [...contratadoAt.keys()];
   const inicioDe = new Map<string, string>();
@@ -132,7 +144,7 @@ async function leer(rango: Rango): Promise<IndicadoresSeleccion> {
   }
   const contrataciones: ContratacionInd[] = idsContratados
     .filter((id) => !deprueba.has(id) && inicioDe.has(id))
-    .map((id) => ({ proceso_id: id, contratado_at: contratadoAt.get(id)!, inicio: inicioDe.get(id)! }));
+    .map((id) => ({ proceso_id: id, contratado_at: contratadoAt.get(id)!, inicio: inicioDe.get(id)!, ...(creadoContratado.has(id) ? { sinRecorrido: true } : {}) }));
 
   const citas: CitaInd[] = citasCrudas
     .filter((c) => c.proceso?.origen !== "chat_prueba")
@@ -144,6 +156,7 @@ async function leer(rango: Rango): Promise<IndicadoresSeleccion> {
     procesos,
     eventos,
     citas,
+    pruebas,
     verificaciones,
     consumos,
     contrataciones,
@@ -242,6 +255,18 @@ async function leerRespuesta(rango: Rango): Promise<IndicadoresRespuesta> {
     );
   }
 
+  // Quiénes pidieron otra fecha, aunque la cita ya se haya movido o marcado (28-dic-2026).
+  const deEstos = new Set(idsProceso);
+  const pidieron = await leerTodo<{ proceso_id: string }>(
+    "procesos_contratacion_eventos",
+    ["proceso_id"],
+    [],
+    (sel, c) => q("procesos_contratacion_eventos")(sel, c).eq("tipo", "cita").in("detalle->>accion", ["pide_otra_fecha", "propuesta_otra_fecha"]).gte("created_at", inicio),
+    ["created_at", "id"],
+    faltantes
+  );
+  const pidieronOtra = [...new Set(pidieron.map((x) => x.proceso_id))].filter((id) => deEstos.has(id));
+
   // Registros vigentes del Plan Padrino de quienes vienen recomendados.
   const cedulas = [...new Set(procesos.filter((p) => p.recomendado === true && p.cedula).map((p) => String(p.cedula).trim()))];
   const referidos: ReferidoResp[] = [];
@@ -250,13 +275,13 @@ async function leerRespuesta(rango: Rango): Promise<IndicadoresRespuesta> {
     referidos.push(...((data ?? []) as ReferidoResp[]));
   }
 
-  return calcularIndicadoresRespuesta({ rango, conversaciones, mensajes, procesos, citas, referidos, faltantes: [...new Set(faltantes)] });
+  return calcularIndicadoresRespuesta({ rango, conversaciones, mensajes, procesos, citas, pidieronOtra, referidos, faltantes: [...new Set(faltantes)] });
 }
 
 // 24-nov-2026: lo calculado se comparte 5 minutos entre todos los servidores (la memoria de
 // arriba es solo de esta instancia); se recalcula en segundo plano al vencerse.
-const seleccionCompartida = guardadoCompartido((desde: string, hasta: string) => leer({ desde, hasta }), "indicadores-seleccion-v1", VIGENCIA_MS / 1000);
-const respuestaCompartida = guardadoCompartido((desde: string, hasta: string) => leerRespuesta({ desde, hasta }), "indicadores-respuesta-v1", VIGENCIA_MS / 1000);
+const seleccionCompartida = guardadoCompartido((desde: string, hasta: string) => leer({ desde, hasta }), "indicadores-seleccion-v2", VIGENCIA_MS / 1000);
+const respuestaCompartida = guardadoCompartido((desde: string, hasta: string) => leerRespuesta({ desde, hasta }), "indicadores-respuesta-v2", VIGENCIA_MS / 1000);
 
 /** Indicadores de respuesta de los aspirantes del periodo (guardados 5 minutos). null si la lectura falla. */
 export async function leerIndicadoresRespuesta(rango: Rango): Promise<IndicadoresRespuesta | null> {

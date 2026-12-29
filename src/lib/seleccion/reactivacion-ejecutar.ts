@@ -10,7 +10,7 @@ import { ACTOR_SISTEMA, cambiarEstadoProceso } from "@/lib/contratacion/servidor
 import { CAUSAS_NO_CONTRATO } from "@/lib/contratacion/constants";
 import { nombreParaSaludar } from "./nombres-pila";
 import { leerAjustes, leerMensajes, leerReglas, valoresFijos } from "./servidor";
-import { diceQueNoSigue, leDijimosQueNoSigue, requisitoIncumplido, soloFaltaHojaDeVida, type PreseleccionDelProceso } from "./a-quien-escribir";
+import { diceQueNoSigue, requisitoIncumplido, soloFaltaHojaDeVida, yaLeDijimosQueNo, type PreseleccionDelProceso } from "./a-quien-escribir";
 import { ultimosTextos } from "@/lib/comunicaciones/ultimos-textos";
 import { llegoAlTope } from "@/lib/comunicaciones/insistencias";
 import { insistenciasRecientes } from "@/lib/comunicaciones/insistencias-servidor";
@@ -19,6 +19,7 @@ import { permiteSeguir, type VeredictoAntecedentes } from "./antecedentes";
 import { accionReactivacion, desdeReactivable, tiemposDesdeAjustes, type ConversacionReactivacion } from "./reactivacion";
 import { topeAlcanzado } from "./consumos-servidor";
 import { conversacionesDeLaboratorio } from "./laboratorio-servidor";
+import { procesosEnEspera } from "./volver-a-contactar-servidor";
 import type { DatosPrefiltro } from "./extraccion";
 
 /** Tope de envíos por corrida (la siguiente, en 15 min, sigue con el resto). */
@@ -90,9 +91,12 @@ export async function ejecutarReactivacion(ahora: Date = new Date()): Promise<Re
   // Los que podrían recibir un aviso: cuántas veces se les ha insistido esta semana, contesten o no (16-dic-2026).
   const insistencias = await insistenciasRecientes(((data ?? []) as Fila[]).filter((f) => (f.reactivacion_paso ?? 0) < 2).map((f) => f.id), ahora);
 
+  // Gestión Humana puso una fecha para volver a contactarlos (28-dic-2026): hasta entonces no se les escribe ni se cierran.
+  const enEspera = await procesosEnEspera(ahora);
+
   let envios = 0;
   for (const f of (data ?? []) as Fila[]) {
-    if (laboratorios.has(f.id)) continue;
+    if (laboratorios.has(f.id) || (f.proceso_id && enEspera.has(f.proceso_id))) continue;
     const proceso = uno<{ estado: string; nombre: string | null; hoja_vida_recibida_at: string | null; preseleccion: PreseleccionDelProceso | null; antecedentes_resultado: VeredictoAntecedentes | null; antecedentes_decision: string | null }>(f.procesos_contratacion);
     const contacto = uno<{ telefono: string; nombre: string | null }>(f.wa_contactos);
     const c: ConversacionReactivacion = {
@@ -154,7 +158,7 @@ export async function ejecutarReactivacion(ahora: Date = new Date()): Promise<Re
     if (llegoAlTope(insistencias.get(f.id) ?? [], ahora, seguimiento.config.maxRecordatorios)) continue;
     // Lo último que se habló (15-dic-2026): la lectura de la IA no siempre marca el «ya no me interesa».
     const ultimos = await ultimosTextos(f.id);
-    if (diceQueNoSigue(ultimos.entrante) || leDijimosQueNoSigue(ultimos.nuestro)) {
+    if (diceQueNoSigue(ultimos.entrante) || yaLeDijimosQueNo(ultimos.nuestros)) {
       r.noToca++;
       continue;
     }
@@ -178,6 +182,9 @@ export async function ejecutarReactivacion(ahora: Date = new Date()): Promise<Re
       mensaje,
       valores: { ...fijos, nombre },
       ahora,
+      // Es silencio, no algo que atender (28-dic-2026: unos 550 borradores de estos tapaban en
+      // «Requieren humano» a los 35–50 chats que sí esperaban a una persona).
+      marcarHumano: false,
     });
     if (resultado === "enviado") r.avisos++;
     else if (resultado === "borrador") r.borradores++;

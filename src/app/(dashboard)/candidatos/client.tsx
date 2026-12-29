@@ -5,7 +5,7 @@ import { confirmar } from "@/components/ui/confirmar";
 import { leerFicha } from "@/lib/lectura-ficha";
 import { mesesParaElegir } from "@/lib/seleccion/resumen-mes";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { BarChart3, Brain, CalendarClock, ClipboardList, LayoutGrid, List, ListChecks, Users, Trash2, MoreHorizontal, Eye, Briefcase, X, Route, Stethoscope, FlaskConical, UserPlus } from "lucide-react";
+import { BarChart3, Brain, CalendarClock, ClipboardList, LayoutGrid, List, ListChecks, PhoneCall, Users, Trash2, MoreHorizontal, Eye, Briefcase, X, Route, Stethoscope, FlaskConical, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { KanbanProcesos } from "@/components/candidatos/kanban-procesos";
 import { AgendaDia } from "@/components/seleccion/agenda-dia";
@@ -133,6 +133,15 @@ export function CandidatosClient({ vacancies, tablero, procesos }: CandidatosCli
           className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-[#4F46E5] hover:bg-[#EEF2FF]"
         >
           <ListChecks className="h-4 w-4" /> Resumen
+        </Link>
+      )}
+      {/* 28-dic-2026: a quién hay que llamar, hasta que alguien registre la llamada. */}
+      {puede("candidatos.por_llamar") && (
+        <Link
+          href="/candidatos/por-llamar"
+          className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-[#4F46E5] hover:bg-[#EEF2FF]"
+        >
+          <PhoneCall className="h-4 w-4" /> Por llamar
         </Link>
       )}
       {/* 4-dic-2026: inscribir a mano con el mismo camino del asistente (RUNT, SIMIT, antecedentes, cita). */}

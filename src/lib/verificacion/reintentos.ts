@@ -44,6 +44,61 @@ export function porQueNoConsultarRnmc(
 export interface FallaFuente {
   fuente: string;
   created_at: string;
+  /** Para respetar lo que pide Croma («Try again in about 20 minutes»). */
+  error?: string | null;
+}
+
+// ── Espera por fuente (28-dic-2026) ────────────────────────────────────────
+// La Procuraduría y la Contraloría fallan por ratos largos. Repetir a los pocos
+// minutos no sirve (1 acierto de 46) y a las 4 horas sí (6 de 13); aun así se
+// llegó a 22 consultas por persona, casi todas porque escribía en el chat. Ahora
+// cada fuente espera más tras cada falla, igual en el chat y en el cron.
+
+/** Minutos de espera después de la 1.ª, 2.ª y 3.ª falla seguidas. */
+export interface EsperasFuente {
+  minutos: [number, number, number];
+  /** Después de la última, la revisa una persona y se sigue probando cada tantas horas. */
+  horasDespues: number;
+}
+export const ESPERAS_FUENTE: EsperasFuente = { minutos: [15, 60, 240], horasDespues: 12 };
+/** El cron pasa cada 15 minutos: sin este margen, «15 minutos» serían 30. */
+const HOLGURA_MIN = 2;
+
+export function esperasFuente(filas: readonly { clave: string; valor: unknown }[]): EsperasFuente {
+  const m = new Map(filas.map((f) => [f.clave, f.valor]));
+  const num = (clave: string, def: number) => {
+    const n = Number(m.get(clave) ?? NaN);
+    return Number.isFinite(n) && n > 0 ? n : def;
+  };
+  const [a, b, c] = ESPERAS_FUENTE.minutos;
+  return {
+    minutos: [num("fuente_reintento1_minutos", a), num("fuente_reintento2_minutos", b), num("fuente_reintento3_minutos", c)],
+    horasDespues: num("fuente_reintento_despues_horas", ESPERAS_FUENTE.horasDespues),
+  };
+}
+
+/** Los minutos que pide Croma cuando sabe que la fuente está caída; null si no dice. */
+export function minutosQuePide(error: string | null | undefined): number | null {
+  const m = /try again in (?:about )?(\d+) (second|minute|hour)/i.exec(error ?? "");
+  if (!m) return null;
+  const n = Number(m[1]);
+  return m[2].toLowerCase() === "second" ? Math.ceil(n / 60) : m[2].toLowerCase() === "hour" ? n * 60 : n;
+}
+
+/**
+ * Qué hacer con una fuente que viene fallando. `fallas`: las de esa fuente y esa
+ * cédula desde la última respuesta buena, en cualquier orden.
+ *  - consultar: ya se puede volver a preguntar;
+ *  - agotada: ya falló después de todas las esperas; la revisa una persona.
+ */
+export function pasoFuente(fallas: readonly Pick<FallaFuente, "created_at" | "error">[], e: EsperasFuente = ESPERAS_FUENTE, ahora: number = Date.now()): { consultar: boolean; agotada: boolean } {
+  if (!fallas.length) return { consultar: true, agotada: false };
+  const n = fallas.length;
+  const ultima = fallas.reduce((a, b) => (Date.parse(b.created_at) > Date.parse(a.created_at) ? b : a));
+  const agotada = n > e.minutos.length;
+  const base = agotada ? e.horasDespues * 60 : e.minutos[n - 1];
+  const espera = Math.max(base, Math.min(minutosQuePide(ultima.error) ?? 0, 24 * 60));
+  return { consultar: ahora - Date.parse(ultima.created_at) >= (espera - HOLGURA_MIN) * 60_000, agotada };
 }
 
 /** `fallas`: los errores pasajeros de las últimas 24 horas, en cualquier orden. */

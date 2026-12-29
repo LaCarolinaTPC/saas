@@ -111,6 +111,8 @@ export const MODULOS: ModuloDef[] = [
       EXPORTAR,
       // 16-dic-2026: la pantalla Candidatos › Resumen. De nivel «ver»: la reciben los roles que ya ven Candidatos.
       { clave: "resumen", etiqueta: "Ver el resumen: en qué va cada persona", nivel: "ver" },
+      // 28-dic-2026: la pantalla Candidatos › Por llamar. Registrar la llamada pide además «editar».
+      { clave: "por_llamar", etiqueta: "Ver a quién hay que llamar", nivel: "ver" },
       // Selección, entrega 3. Especiales: no las da «editar», se conceden a propósito.
       { clave: "decidir_antecedentes", etiqueta: "Selección · aprobar o rechazar a un aspirante con hallazgos de antecedentes", nivel: "especial" },
       { clave: "aprobar_contratacion", etiqueta: "Selección · dar el visto bueno para contratar (directora)", nivel: "especial" },
@@ -149,6 +151,15 @@ export const MODULOS: ModuloDef[] = [
     inicio: "/reconocimiento",
     rutas: ["/reconocimiento"],
     acciones: [VER, { clave: "editar", etiqueta: "Registrar rutas, citar al reconocimiento y darlo por terminado", nivel: "editar" }],
+  },
+  // Gestivo Ruta (28-dic-2026): la guía con que se aprende cada ruta (puntos de marcación, fotos y,
+  // más adelante, avisos, vista previa y publicación para la tableta). Está en el menú Operativo, con permiso propio.
+  {
+    clave: "guia_rutas",
+    etiqueta: "Guía de rutas (Gestivo Ruta)",
+    inicio: "/guia-rutas",
+    rutas: ["/guia-rutas"],
+    acciones: [VER, { clave: "editar", etiqueta: "Proponer, mover y confirmar puntos de marcación, subir fotos y editar la guía", nivel: "editar" }],
   },
   { clave: "empleados", etiqueta: "Empleados", inicio: "/empleados", rutas: ["/empleados"], acciones: [VER, { clave: "editar", etiqueta: "Editar, novedades, descargos y observaciones", nivel: "editar" }, ELIMINAR, EXPORTAR] },
   { clave: "conductores", etiqueta: "Conductores", inicio: "/conductores", rutas: ["/conductores"] },

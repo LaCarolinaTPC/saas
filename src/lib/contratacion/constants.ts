@@ -77,10 +77,33 @@ export const FILTRO_PSICO_INSCRIBIR = "psico_por_inscribir";
 /** Cierre automático: la cédula ya es de un conductor activo de la empresa (Gestivo). */
 export const CAUSA_YA_TRABAJA = "Ya trabaja en la empresa";
 
+/**
+ * 28-dic-2026: antes todo quedaba en «Desistimiento» y no se sabía si la persona ya no
+ * quería, si le quedaba lejos o si solo no podía por ahora.
+ */
+export const CAUSA_LEJOS = "Le queda lejos";
+export const CAUSA_POR_AHORA = "No puede por ahora";
+
+/** ¿La causa quiere decir que la persona no sigue (no que la empresa no la acepta)? */
+export function esDesistimiento(causa: string | null | undefined): boolean {
+  const c = (causa ?? "").trim().toLowerCase();
+  return /^desist/.test(c) || c === CAUSA_LEJOS.toLowerCase() || c === CAUSA_POR_AHORA.toLowerCase();
+}
+
+/** Qué quiere decir cada causa que se confunde con otra: se ve al elegirla. */
+export const AYUDA_CAUSA: Record<string, string> = {
+  Desistimiento: "La persona dijo que ya no quiere seguir.",
+  Incomunicado: "No contesta: se le escribió y se le llamó sin respuesta.",
+  [CAUSA_LEJOS]: "Quiere el trabajo, pero vive lejos y no se traslada.",
+  [CAUSA_POR_AHORA]: "Quiere seguir más adelante: ponga también la fecha en «Volver a contactar el» para que Gestivo le escriba ese día.",
+};
+
 /** Causas frecuentes de no contratación (la columna admite texto libre). */
 export const CAUSAS_NO_CONTRATO = [
   "No se ajusta al perfil",
   "Desistimiento",
+  CAUSA_LEJOS,
+  CAUSA_POR_AHORA,
   "Incomunicado",
   ...Object.values(CAUSAS_PRESELECCION),
   CAUSA_ANTECEDENTES,
@@ -94,6 +117,19 @@ export const CAUSAS_NO_CONTRATO = [
   "Laborando en otra empresa",
   "Deuda SIMIT",
 ] as const;
+
+/** Las del catálogo más las que agregó Gestión Humana (ajuste `causas_cierre_propias`), sin repetir. */
+export function causasDeCierre(propias: unknown): string[] {
+  const lista: string[] = [...CAUSAS_NO_CONTRATO];
+  const vistas = new Set(lista.map((c) => c.toLowerCase()));
+  for (const x of Array.isArray(propias) ? propias : []) {
+    const c = String(x ?? "").trim().slice(0, 100);
+    if (!c || vistas.has(c.toLowerCase())) continue;
+    vistas.add(c.toLowerCase());
+    lista.push(c);
+  }
+  return lista;
+}
 
 export const SIMIT_ESTADOS = [
   { value: "ok", label: "OK (sin deuda)" },

@@ -83,6 +83,10 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
     ajustes: {
       edad_minima: { etiqueta: "Edad mínima", sufijo: "años" },
       edad_maxima: { etiqueta: "Edad máxima", sufijo: "años" },
+      confirmar_edad: {
+        etiqueta: "Confirmar la edad antes de decirle que no cumple",
+        ayuda: "Sí: si la edad queda fuera del rango, el asistente primero pregunta «Para confirmar: ¿naciste el…?», porque a veces la fecha es la de expedición de la cédula o quedó mal escrita. No: le dice enseguida que no cumple.",
+      },
       ciudades: { etiqueta: "Ciudades", ayuda: "Donde debe vivir. Quien vive en otra y está dispuesto a trasladarse también cumple. Separadas por comas." },
       licencias: { etiqueta: "Categorías de licencia" },
       licencia_vigencia_minima_meses: {
@@ -91,6 +95,10 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
         sufijo: "meses",
       },
       simit_tope: { etiqueta: "Tope de multas en el SIMIT" },
+      licencia_insiste_revision: {
+        etiqueta: "Si el RUNT no le muestra la licencia y dice que sí la tiene, revisarlo a mano",
+        ayuda: "El RUNT puede tardar en mostrar una licencia recién sacada o renovada. Sí: el proceso no se cierra solo, el asistente pide la foto y llega el aviso para revisarla («Lo revisé a mano»). No: se cierra como los demás.",
+      },
       experiencia_meses: { etiqueta: "Experiencia pedida", ayuda: "No excluyente: quien tiene menos sigue el proceso.", sufijo: "meses" },
       preseleccion_cierre_minutos: {
         etiqueta: "Cerrar solo a quien no cumple, después de",
@@ -117,6 +125,13 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
         ayuda: "Para pasar a antecedentes. No: si Croma no responde el RUNT, el asistente pide la categoría y una foto de la licencia, y vale la que dice el aspirante (con la observación). Sí: hace falta el RUNT o que una persona verifique la licencia a mano.",
       },
       simit_obligatorio: { etiqueta: "SIMIT obligatorio", ayuda: "Para pasar a antecedentes." },
+      fuente_reintento1_minutos: {
+        etiqueta: "Procuraduría o Contraloría no responde: primer reintento",
+        ayuda: "Minutos desde que falló. Cada consulta fallida gasta tiempo y puede gastar créditos; por eso las siguientes van más espaciadas.",
+      },
+      fuente_reintento2_minutos: { etiqueta: "Segundo reintento", ayuda: "Minutos desde el primero." },
+      fuente_reintento3_minutos: { etiqueta: "Tercer reintento", ayuda: "Minutos desde el segundo. Si también falla, llega el aviso para revisarla a mano." },
+      fuente_reintento_despues_horas: { etiqueta: "Después, volver a intentar cada" },
       // croma_cache_dias se quitó el 30-nov-2026 (sin caché de Croma; migración 20261130144452).
     },
   },
@@ -130,6 +145,11 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
       cita_hora_semana: { etiqueta: "Hora de la cita, lunes a viernes" },
       cita_hora_sabado: { etiqueta: "Hora de la cita, sábados" },
       cita_limite_mismo_dia: { etiqueta: "Ofrecer cita el mismo día hasta", ayuda: "Hora límite para ofrecer la cita ese mismo día." },
+      recordatorio_vispera: {
+        etiqueta: "Recordar la prueba la tarde anterior",
+        ayuda: "No sale si la cita se guardó hace menos de 6 horas o pidió otra fecha.",
+      },
+      recordatorio_vispera_hora: { etiqueta: "Hora del recordatorio de la tarde anterior", ayuda: "Desde esta hora, el día anterior a la prueba. Debe estar dentro del horario de los mensajes de WhatsApp." },
       recordatorio_cita_hora: { etiqueta: "Recordatorio el día de la cita" },
       cambio_mismo_dia_minutos: {
         etiqueta: "El profesor cambia las citas de hoy hasta",
@@ -140,10 +160,28 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
       tolerancia_inasistencia_minutos: { etiqueta: "Tolerancia antes de marcar «No asistió»" },
       aviso_inasistencia_minutos: {
         etiqueta: "Escribirle a quien no asistió",
-        ayuda: "Minutos después de la hora de la cita. El mismo día le llega solo el mensaje para reprogramar. Ese tiempo es para corregir a quien sí llegó y quedó «No asistió». Para revisarlo antes de enviar, cambie el modo del mensaje «Inasistencia».",
+        ayuda: "Minutos después de la hora de la cita. El mismo día le llega solo el mensaje para reprogramar. Ese tiempo es para que el profesor registre la prueba de quien sí llegó y quedó «No asistió» (suele hacerlo entre 3 y 4 horas después). Para revisarlo antes de enviar, cambie el modo del mensaje «Inasistencia».",
         sufijo: "min después",
       },
+      otra_fecha_activa: {
+        etiqueta: "Ofrecer otra fecha a quien no asistió o pidió cambio",
+        ayuda: "Sí: desde el día siguiente Gestivo le propone una fecha concreta y, si dice que sí, la cita queda movida. No se le escribe a quien dijo que no sigue ni si el chat lo lleva una persona.",
+      },
+      otra_fecha_hora: { etiqueta: "Hora para ofrecer otra fecha", ayuda: "Desde esta hora, a partir del día siguiente, dentro del horario de los mensajes de WhatsApp." },
+      otra_fecha_intentos: { etiqueta: "Veces que se le ofrece otra fecha", ayuda: "Después pasa a «Por llamar»; el proceso no se cierra solo.", sufijo: "veces" },
+      otra_fecha_horas: { etiqueta: "Entre una oferta de fecha y la siguiente" },
+      lejos_espera_llegada: {
+        etiqueta: "A quien vive lejos, preguntarle qué día llega antes de citarlo",
+        ayuda: "Sí: si se va a trasladar y no ha dicho cuándo, Gestivo le pregunta el día y la cita se propone desde esa fecha. No: se le propone la cita como a los demás, con unos días para llegar.",
+      },
+      lejos_preguntar_dias: { etiqueta: "Volver a preguntarle qué día llega cada" },
+      lejos_preguntar_veces: { etiqueta: "Veces que se le pregunta qué día llega", ayuda: "Después pasa a «Por llamar»; el proceso no se cierra solo.", sufijo: "veces" },
       reprogramaciones_max: { etiqueta: "Reprogramaciones permitidas", ayuda: "Después, el proceso se cierra por desistimiento.", sufijo: "veces" },
+      volver_a_contactar_hora: {
+        etiqueta: "Hora para volver a contactar",
+        ayuda: "El día elegido en «Volver a contactar el…» (en la ficha), Gestivo le escribe desde esta hora, dentro del horario de los mensajes de WhatsApp.",
+      },
+      por_llamar_horas: { etiqueta: "Pasar a «Por llamar» a quien espera a una persona, después de", ayuda: "Horas desde su último mensaje sin que nadie del equipo le conteste en el chat." },
       direccion_sede: { etiqueta: "Dirección de la sede", ayuda: "Va en la citación como {direccion}." },
       contacto_cita: {
         etiqueta: "Persona por la que pregunta",
@@ -154,8 +192,12 @@ export const SECCIONES_AJUSTES: SeccionAjustes[] = [
   {
     id: "despues",
     titulo: "Escuela, exámenes y contratación",
-    detalle: "Lo que sigue a la prueba de manejo.",
+    detalle: "Lo que sigue a la prueba de manejo, y el cierre.",
     ajustes: {
+      causas_cierre_propias: {
+        etiqueta: "Otras causas de cierre",
+        ayuda: "Se suman a las que ya trae Gestivo al cerrar un proceso (tablero, ficha e «Inscribir a mano»). Separadas por comas o una por línea.",
+      },
       recordatorio_escuela_hora: { etiqueta: "Recordatorio diario de escuela" },
       laboratorio_hora: { etiqueta: "Hora en el laboratorio" },
       recordatorio_examen_f2_activo: {

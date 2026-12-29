@@ -10,6 +10,8 @@ import { cerrarPorExamenes, registrarExamen } from "@/lib/seleccion/examenes-ser
 import { anularAdjuntoSeleccion, carpetaDeProceso, guardarAdjuntoSeleccion, itemsCarpeta, marcarItemCarpeta, tipoDeItem } from "@/lib/seleccion/carpeta-servidor";
 import { aprobarContratacion, condicionesDeProceso } from "@/lib/seleccion/contratacion-servidor";
 import { gastoDelMes, registrarConsumo } from "@/lib/seleccion/consumos-servidor";
+import { conversorTrm } from "@/lib/seleccion/trm";
+import { leerTrmDias } from "@/lib/seleccion/trm-servidor";
 import { conversacionesDeLaboratorio, esConversacionDeLaboratorio, marcarTipoContacto } from "@/lib/seleccion/laboratorio-servidor";
 import { citasDeProceso } from "@/lib/seleccion/agenda-servidor";
 import { procesarMensajeLaboratorio } from "@/lib/seleccion/laboratorio-lectura";
@@ -244,7 +246,9 @@ try {
   const antes = await gastoDelMes();
   await registrarConsumo({ concepto: "asistente", modelo: "prueba-e3", tokensEntrada: 1_000_000, tokensSalida: 0, costoUsd: 1 });
   const despues = await gastoDelMes();
-  revisar("el consumo suma al gasto del mes", !!antes && !!despues && despues.gastoCop - antes.gastoCop === despues.trm, { antes: antes?.gastoCop, despues: despues?.gastoCop });
+  // Cada gasto va con la TRM oficial de su día (10-dic-2026), no con la escrita a mano.
+  const trmHoy = conversorTrm(await leerTrmDias(new Date(Date.now() - 86_400_000).toISOString()), despues?.trm ?? 0)(new Date().toISOString());
+  revisar("el consumo suma al gasto del mes", !!antes && !!despues && Math.abs((despues.porConceptoCop.asistente ?? 0) - (antes.porConceptoCop.asistente ?? 0) - trmHoy) <= 1, { trmHoy, antes: antes?.porConceptoCop, despues: despues?.porConceptoCop });
   console.log(`  (gasto del mes: $${despues?.gastoCop.toLocaleString("es-CO")} de $${despues?.topeCop.toLocaleString("es-CO")}, ${despues?.porcentaje} %)`);
 
   // ───────────────────────────────────────────────────────────────────────

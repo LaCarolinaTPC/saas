@@ -3,10 +3,11 @@
 import { useMemo, useState, useTransition } from "react";
 import { confirmar } from "@/components/ui/confirmar";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
-  Check, Download, Eye, EyeOff, FileUp, Loader2, MapPinned, Radio, Search, Trash2, TriangleAlert, X,
+  BookOpen, Check, Download, Eye, EyeOff, FileUp, Loader2, MapPinned, Radio, Search, Trash2, TriangleAlert, X,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { KML_ACCEPT, extensionKml, textoKml } from "@/lib/operativo/rutas-kml-archivo";
@@ -333,6 +334,11 @@ function DetalleRuta({ ruta, color, puedeEditar, versionVista, onVerVersion, onC
           {ruta.id_ruta != null && <span className="text-sm text-gray-500">Cód. {ruta.id_ruta}</span>}
         </div>
         <div className="flex gap-2">
+          {v && (
+            <Link href={`/guia-rutas/ruta?ruta=${encodeURIComponent(ruta.ruta)}`} className={btnCls} title="Puntos de marcación, salida y fotos para aprender la ruta">
+              <BookOpen className="h-3.5 w-3.5" /> Guía
+            </Link>
+          )}
           {puedeEditar && (
             <button type="button" className={btnCls} onClick={onCargar}>
               <FileUp className="h-3.5 w-3.5" /> {v ? "Cargar nueva versión" : "Cargar KML"}

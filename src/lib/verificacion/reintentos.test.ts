@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { porQueNoConsultarRnmc, quedaTiempo, tocaReintentar } from "./reintentos";
+import { esperasFuente, minutosQuePide, pasoFuente, porQueNoConsultarRnmc, quedaTiempo, tocaReintentar } from "./reintentos";
 import { errorDeCroma } from "./proveedores";
 
 const ahora = Date.parse("2026-12-07T20:00:00Z");
@@ -61,4 +61,28 @@ test("después del máximo se sigue intentando, cada tres horas", () => {
   const ocho = (ultima: number) => Array.from({ length: 8 }, (_, i) => hace(ultima + i * 31));
   assert.equal(tocaReintentar(ocho(31), 8, ahora), false);
   assert.equal(tocaReintentar(ocho(181), 8, ahora), true);
+});
+
+test("Procuraduría y Contraloría: 15 minutos, 1 hora, 4 horas y después a una persona", () => {
+  const f = (...min: number[]) => min.map((m) => ({ ...hace(m, "procuraduria"), error: "fetch failed" }));
+  assert.deepEqual(pasoFuente([], undefined, ahora), { consultar: true, agotada: false });
+  assert.equal(pasoFuente(f(5), undefined, ahora).consultar, false, "escribió a los 5 minutos");
+  assert.equal(pasoFuente(f(14), undefined, ahora).consultar, true, "la pasada del cron");
+  assert.equal(pasoFuente(f(30, 45), undefined, ahora).consultar, false);
+  assert.equal(pasoFuente(f(60, 75), undefined, ahora).consultar, true);
+  assert.equal(pasoFuente(f(120, 180, 195), undefined, ahora).consultar, false);
+  assert.deepEqual(pasoFuente(f(240, 300, 315), undefined, ahora), { consultar: true, agotada: false });
+  assert.deepEqual(pasoFuente(f(60, 300, 360, 375), undefined, ahora), { consultar: false, agotada: true });
+  assert.deepEqual(pasoFuente(f(720, 960, 1020, 1035), undefined, ahora), { consultar: true, agotada: true });
+});
+
+test("se respeta lo que pide Croma y lo que configure Gestión Humana", () => {
+  assert.equal(minutosQuePide("Procuraduría is down. Try again in about 45 minute(s); retrying sooner will fail the same way."), 45);
+  assert.equal(minutosQuePide("busy. Try again in 1 seconds."), 1);
+  assert.equal(minutosQuePide("fetch failed"), null);
+  const una = [{ ...hace(20, "procuraduria"), error: "Try again in about 45 minute(s)" }];
+  assert.equal(pasoFuente(una, undefined, ahora).consultar, false);
+  const e = esperasFuente([{ clave: "fuente_reintento1_minutos", valor: 5 }, { clave: "fuente_reintento3_minutos", valor: "xx" }]);
+  assert.deepEqual(e, { minutos: [5, 60, 240], horasDespues: 12 });
+  assert.equal(pasoFuente([hace(10, "contraloria")], e, ahora).consultar, true);
 });

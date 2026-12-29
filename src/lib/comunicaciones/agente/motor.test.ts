@@ -726,3 +726,10 @@ test("duda de estafa: el prompt pide responderla antes de pedir datos y ofrecer 
   assert.match(s, /no le pidas la cédula ni ningún otro dato/);
   assert.match(s, /prefiere que lo llamen/);
 });
+
+test("edad fuera del rango: se confirma una vez antes de decirle que no cumple (28-dic-2026)", () => {
+  const base = reglasSeleccion(CONFIG_POR_DEFECTO, "", "", { edadMinima: 20, edadMaxima: 57, ciudades: ["Barranquilla"], licencias: ["C2", "C3"] });
+  assert.match(construirSistema("", null, new Date(), { ...base, confirmarEdad: "preguntar" }), /Para confirmar: ¿naciste el/);
+  assert.match(construirSistema("", null, new Date(), { ...base, confirmarEdad: "preguntada" }), /ya le pediste que la confirmara/);
+  assert.doesNotMatch(construirSistema("", null, new Date(), base), /Para confirmar/);
+});

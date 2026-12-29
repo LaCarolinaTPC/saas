@@ -14,7 +14,8 @@ import { Bot, X } from "lucide-react";
 import { toast } from "sonner";
 import { usePermisos } from "@/components/permisos/permisos-provider";
 import { useAvisosProcesos } from "@/hooks/use-avisos-procesos";
-import { CAUSAS_NO_CONTRATO, PROCESO_ESTADOS, type ProcesoContratacion } from "@/lib/contratacion/constants";
+import { PROCESO_ESTADOS, type ProcesoContratacion } from "@/lib/contratacion/constants";
+import { AyudaCausa, ListaCausas, useCausasDeCierre } from "@/components/contratacion/causas-cierre";
 import { updateProcesoEstado } from "@/lib/contratacion/actions";
 import { movimientoAlSoltar, type EtapaConPaso } from "@/lib/seleccion/mover-tablero";
 import { ProcesoFormDialog, type VacanteOption } from "@/components/contratacion/procesos-client";
@@ -22,6 +23,8 @@ import { SemaforoPuntos } from "@/components/seleccion/semaforo";
 import type { PuntoTablero } from "@/lib/contratacion/semaforo-tablero";
 import { timeAgoBogota } from "@/lib/utils";
 import { leerFicha } from "@/lib/lectura-ficha";
+import { guardarVolverAContactar } from "@/app/(dashboard)/candidatos/por-llamar-actions";
+import { mananaBogota } from "@/components/seleccion/contacto-proceso";
 import { colores } from "@/lib/tema-color";
 
 type Columnas = Record<string, ProcesoContratacion[]>;
@@ -52,7 +55,8 @@ export function KanbanProcesos({ procesos, vacancies }: { procesos: ProcesoContr
   }, []);
   // Arrastrada hacia adelante: la ficha se abre con lo que pide esa etapa (24-nov-2026).
   const [destino, setDestino] = useState<EtapaConPaso | null>(null);
-  const [cierre, setCierre] = useState<{ proceso: ProcesoContratacion; causa: string; observaciones?: string } | null>(null);
+  const [cierre, setCierre] = useState<{ proceso: ProcesoContratacion; causa: string; observaciones?: string; volver?: string } | null>(null);
+  const causas = useCausasDeCierre(!!cierre);
 
   // Cada relectura del servidor trae el estado real: reemplaza lo local
   // (estado derivado de las props, sin efecto).
@@ -117,7 +121,7 @@ export function KanbanProcesos({ procesos, vacancies }: { procesos: ProcesoContr
 
   async function confirmarCierre() {
     if (!cierre?.causa.trim()) return;
-    const { proceso, causa, observaciones } = cierre;
+    const { proceso, causa, observaciones, volver } = cierre;
     setCierre(null);
     mover(proceso.id, proceso.estado, "cierre", 0);
     const r = await updateProcesoEstado(proceso.id, "cierre", causa.trim(), observaciones?.trim() || null).catch((e: unknown) => ({
@@ -125,6 +129,11 @@ export function KanbanProcesos({ procesos, vacancies }: { procesos: ProcesoContr
       error: e instanceof Error ? e.message : "No se pudo cerrar el proceso.",
     }));
     if (r.ok) {
+      // Quedaron en hablar después (28-dic-2026): Gestivo le escribe ese día.
+      if (volver) {
+        const v = await guardarVolverAContactar(proceso.id, volver, observaciones?.trim() || null).catch(() => ({ ok: false, error: "revise la conexión" }));
+        if (!v.ok) toast.error(`El proceso se cerró, pero no se guardó la fecha para volver a contactarlo: ${v.error}`, { duration: 10_000 });
+      }
       router.refresh();
     } else {
       setColumnas(agrupar(procesos));
@@ -262,11 +271,8 @@ export function KanbanProcesos({ procesos, vacancies }: { procesos: ProcesoContr
               placeholder="Selecciona o escribe la causa"
               className="h-9 w-full rounded-lg border border-[#E2E8F0] px-3 text-sm outline-none focus:border-[#4F46E5]"
             />
-            <datalist id="causas-cierre-tablero">
-              {CAUSAS_NO_CONTRATO.map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
+            <ListaCausas id="causas-cierre-tablero" causas={causas} />
+            <AyudaCausa causa={cierre.causa} />
             <label className="mt-3 block text-sm text-gray-600" htmlFor="observaciones-cierre-tablero">
               Observaciones <span className="text-xs text-gray-400">(opcional)</span>
             </label>
@@ -280,6 +286,16 @@ export function KanbanProcesos({ procesos, vacancies }: { procesos: ProcesoContr
               className="mt-1 w-full resize-y rounded-lg border border-[#E2E8F0] px-3 py-2 text-sm outline-none focus:border-[#4F46E5]"
             />
             <p className="mt-1 text-[11px] text-gray-400">Quedan en el historial y en la observación del proceso.</p>
+            <label className="mt-3 block text-sm text-gray-600">
+              Volver a contactar el <span className="text-xs text-gray-400">(opcional: ese día Gestivo le escribe)</span>
+              <input
+                type="date"
+                min={mananaBogota()}
+                value={cierre.volver ?? ""}
+                onChange={(e) => setCierre({ ...cierre, volver: e.target.value })}
+                className="mt-1 block h-9 rounded-lg border border-[#E2E8F0] px-3 text-sm outline-none focus:border-[#4F46E5]"
+              />
+            </label>
             <div className="mt-5 flex justify-end gap-2">
               <button onClick={() => setCierre(null)} className="rounded-lg border border-[#E2E8F0] px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
                 Cancelar
