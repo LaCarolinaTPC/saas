@@ -9,6 +9,9 @@ import {
 
 import { cambiarEstadoAviso, quitarAviso } from "@/lib/ruta/avisos-servidor";
 import { ESTADOS_AVISO, type EstadoAviso } from "@/lib/ruta/avisos-reglas";
+import { agregarGiro, calcularConOsm, cambiarGiro, cambiarLimite, quitarGiro, type ResultadoCalculo } from "@/lib/ruta/calculo-servidor";
+import { MANIOBRAS, type Maniobra } from "@/lib/ruta/giros-reglas";
+import { LIMITES_KPH } from "@/lib/ruta/propuesta-reglas";
 
 type Resultado<T = undefined> = { success: true; data?: T } | { success: false; error: string };
 
@@ -114,6 +117,70 @@ export async function quitarAvisoDeRuta(id: string, ruta: string): Promise<Resul
   return correr(async () => {
     const perms = await exigirGuia();
     await quitarAviso(idValido(id), rutaValida(ruta), perms.userEmail);
+    return undefined;
+  });
+}
+
+const maniobraValida = (m: Maniobra) => {
+  if (!MANIOBRAS.includes(m)) throw new Error("Maniobra no válida.");
+  return m;
+};
+const calleValida = (c: string | null) => {
+  const t = (c ?? "").replace(/\s+/g, " ").trim();
+  if (t.length > 60) throw new Error("El nombre de la calle no puede pasar de 60 letras.");
+  return t || null;
+};
+const metros = (m: number) => {
+  if (!Number.isFinite(m) || m < 0) throw new Error("Ubicación no válida.");
+  return m;
+};
+
+/** Giros, límites y avisos automáticos con OpenStreetMap; respeta lo corregido a mano. */
+export async function calcularGuiaConMapa(ruta: string): Promise<Resultado<ResultadoCalculo>> {
+  return correr(async () => {
+    const perms = await exigirGuia();
+    return calcularConOsm(rutaValida(ruta), perms.userEmail);
+  });
+}
+
+export async function guardarGiro(
+  ruta: string,
+  id: string,
+  cambios: { maniobra?: Maniobra; calle?: string | null; apagado?: boolean; dificil?: boolean }
+): Promise<Resultado> {
+  return correr(async () => {
+    const perms = await exigirGuia();
+    const c: Parameters<typeof cambiarGiro>[2] = {};
+    if (cambios.maniobra !== undefined) c.maniobra = maniobraValida(cambios.maniobra);
+    if (cambios.calle !== undefined) c.calle = calleValida(cambios.calle);
+    if (cambios.apagado !== undefined) c.apagado = Boolean(cambios.apagado);
+    if (cambios.dificil !== undefined) c.dificil = Boolean(cambios.dificil);
+    await cambiarGiro(rutaValida(ruta), idValido(id), c, perms.userEmail);
+    return undefined;
+  });
+}
+
+export async function nuevoGiro(ruta: string, avanceM: number, maniobra: Maniobra, calle: string | null): Promise<Resultado<string>> {
+  return correr(async () => {
+    const perms = await exigirGuia();
+    return agregarGiro(rutaValida(ruta), metros(avanceM), maniobraValida(maniobra), calleValida(calle), perms.userEmail);
+  });
+}
+
+export async function eliminarGiro(ruta: string, id: string): Promise<Resultado> {
+  return correr(async () => {
+    const perms = await exigirGuia();
+    await quitarGiro(rutaValida(ruta), idValido(id), perms.userEmail);
+    return undefined;
+  });
+}
+
+/** `kph` null: vuelve al límite propuesto. */
+export async function guardarLimite(ruta: string, desdeM: number, hastaM: number, kph: number | null): Promise<Resultado> {
+  return correr(async () => {
+    const perms = await exigirGuia();
+    if (kph !== null && !(LIMITES_KPH as readonly number[]).includes(kph)) throw new Error("Límite no válido.");
+    await cambiarLimite(rutaValida(ruta), metros(desdeM), metros(hastaM), kph, perms.userEmail);
     return undefined;
   });
 }

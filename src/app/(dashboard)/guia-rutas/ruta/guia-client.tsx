@@ -4,15 +4,16 @@ import { useMemo, useRef, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Camera, Check, Loader2, MapPin, RefreshCw, Trash2, TriangleAlert, Undo2 } from "lucide-react";
+import { Camera, Check, Loader2, Map as MapaIcono, MapPin, RefreshCw, Trash2, TriangleAlert, Undo2 } from "lucide-react";
 import { confirmar } from "@/components/ui/confirmar";
 import { validarOrden, type PuntoPlanilla } from "@/lib/ruta/marcacion-reglas";
 import { reducirFoto } from "@/lib/ruta/fotos-navegador";
 import type { DatosGuia, FotoGuia, PuntoMarcacion, TiempoAviso } from "@/lib/ruta/guia-servidor";
-import { cambiarRadio, confirmarPunto, guardarAjustes, moverPunto, proponerPuntosDesdeGema, quitarFoto } from "./actions";
+import { calcularGuiaConMapa, cambiarRadio, confirmarPunto, guardarAjustes, moverPunto, proponerPuntosDesdeGema, quitarFoto } from "./actions";
 import type { PuntoMapa } from "./mapa-guia";
 import type { AvisoGuia } from "@/lib/ruta/avisos-servidor";
 import { AvisosPanel } from "./avisos-panel";
+import { GirosPanel, LimitesPanel } from "./calles-panel";
 
 const MapaGuia = dynamic(() => import("./mapa-guia"), {
   ssr: false,
@@ -177,14 +178,19 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
   puedeEditar: boolean;
 }) {
   const router = useRouter();
-  const [pestana, setPestana] = useState<"puntos" | "avisos">("puntos");
+  const [pestana, setPestana] = useState<"puntos" | "giros" | "limites" | "avisos">("puntos");
   const [pendiente, iniciar] = useTransition();
   const [ocupado, setOcupado] = useState(false);
   const [seleccionado, setSeleccionado] = useState<string | null>(null);
   const [redibujar, setRedibujar] = useState(0);
   const [avisosGema, setAvisosGema] = useState<string[]>([]);
+  const [calculando, setCalculando] = useState(false);
 
   const { ruta, trazado, guia, puntos, fotos, planilla } = datos;
+  const giros = guia?.giros ?? [];
+  const limites = guia?.limites ?? [];
+  // Calculados con un trazado anterior.
+  const girosViejos = Boolean(trazado && giros.some((g) => g.kml_id !== trazado.id));
   const [salidaTexto, setSalidaTexto] = useState(guia?.salida_texto ?? "");
   const [tiempoAviso, setTiempoAviso] = useState<TiempoAviso>(guia?.tiempo_aviso ?? "tarde_y_adelanto");
   const [margen, setMargen] = useState(String(guia?.tiempo_margen_min ?? 2));
@@ -238,6 +244,26 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
     refrescar();
   };
 
+  const calcular = async () => {
+    if (giros.length && !(await confirmar("Se vuelven a calcular los giros, los límites y los avisos automáticos. Lo que alguien corrigió, apagó o agregó a mano se respeta. ¿Continuar?"))) return;
+    setCalculando(true);
+    try {
+      const r = await calcularGuiaConMapa(ruta);
+      if (!r.success) {
+        toast.error(r.error);
+        return;
+      }
+      const d = r.data!;
+      toast.success(`Mapa: ${d.giros} giros, ${d.limites} tramos de límite y ${d.avisos} avisos (${d.avisosNuevos} nuevos)`);
+      if (d.perdidos) toast.warning(`${d.perdidos} correcciones a mano ya no caben en el trazado y se quitaron. Revise los giros y los límites.`, { duration: 15_000 });
+      refrescar();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCalculando(false);
+    }
+  };
+
   if (!trazado) {
     return (
       <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
@@ -262,6 +288,18 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
           {puntos.length > 0 && sinFoto > 0 && <> · <b className="text-amber-700">{sinFoto} sin foto</b></>}
           {" · "}<b className="text-gray-900">{avisos.length}</b> aviso{avisos.length === 1 ? "" : "s"}
         </p>
+        {puedeEditar && pestana !== "puntos" && !errorAvisos && (
+          <button
+            type="button"
+            className={btnPrimario}
+            onClick={calcular}
+            disabled={calculando || trabajando}
+            title="Saca los giros, los límites y los avisos de colegios, cámaras, glorietas y puentes de OpenStreetMap"
+          >
+            {calculando ? <Loader2 className="h-4 w-4 animate-spin" /> : <MapaIcono className="h-4 w-4" />}
+            {calculando ? "Calculando… (unos 15 segundos)" : "Calcular con el mapa"}
+          </button>
+        )}
         {puedeEditar && pestana === "puntos" && (
           <button type="button" className={btnPrimario} onClick={proponer} disabled={trabajando}>
             {trabajando ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
@@ -269,6 +307,12 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
           </button>
         )}
       </div>
+
+      {girosViejos && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          El trazado cambió después de calcular los giros, los límites y los avisos. Use «Calcular con el mapa» en esas pestañas y revíselos.
+        </div>
+      )}
 
       {(trazadoCambio || errorOrden || faltanEnGuia.length > 0 || avisosGema.length > 0) && (
         <div className="space-y-1 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
@@ -282,7 +326,7 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
       )}
 
       <div className="flex gap-1 border-b border-[#E2E8F0]" role="tablist">
-        {([["puntos", "Puntos de marcación"], ["avisos", `Avisos (${avisos.length})`]] as const).map(([k, texto]) => (
+        {([["puntos", "Puntos de marcación"], ["giros", `Giros (${giros.length})`], ["limites", "Límites"], ["avisos", `Avisos (${avisos.length})`]] as const).map(([k, texto]) => (
           <button
             key={k}
             type="button"
@@ -295,6 +339,14 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
           </button>
         ))}
       </div>
+
+      {pestana === "giros" && (
+        <GirosPanel ruta={ruta} linea={trazado.linea} puntos={puntosMapa} giros={giros} puedeEditar={puedeEditar} refrescando={pendiente} alCambiar={refrescar} />
+      )}
+
+      {pestana === "limites" && (
+        <LimitesPanel ruta={ruta} linea={trazado.linea} puntos={puntosMapa} limites={limites} puedeEditar={puedeEditar} refrescando={pendiente} alCambiar={refrescar} />
+      )}
 
       {pestana === "avisos" && (
         <AvisosPanel ruta={ruta} linea={trazado.linea} puntos={puntosMapa} avisos={avisos} error={errorAvisos} puedeEditar={puedeEditar} alCambiar={refrescar} />

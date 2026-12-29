@@ -7,6 +7,8 @@ import { getAvisosRuta, type AvisoGuia } from "@/lib/ruta/avisos-servidor";
 import { GuiaClient } from "./guia-client";
 
 export const dynamic = "force-dynamic";
+// «Calcular con el mapa» baja las calles de OpenStreetMap (unos 10 s; hasta 90 si toca el segundo servidor).
+export const maxDuration = 120;
 
 /**
  * Guía de una ruta (Gestivo Ruta). Fase 1: puntos de marcación (dónde se

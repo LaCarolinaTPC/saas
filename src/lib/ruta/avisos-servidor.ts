@@ -29,6 +29,8 @@ export interface AnclaGuia {
 export interface AvisoGuia {
   id: string;
   origen: "manual" | "auto";
+  /** Peligro combinado: suena también a 50 m. */
+  critico: boolean;
   tipo: TipoAviso;
   icono: IconoAviso;
   texto: string;
@@ -50,7 +52,7 @@ export interface AvisoGuia {
 }
 
 const COLS_AVISO =
-  "id, origen, tipo, icono, texto, voz_modo, voz_texto, voz_audio, voz_audio_seg, solo_con_lluvia, metros_antes, repetir_cada_m, estado, lat, lon, updated_by, updated_at";
+  "id, origen, critico, tipo, icono, texto, voz_modo, voz_texto, voz_audio, voz_audio_seg, solo_con_lluvia, metros_antes, repetir_cada_m, estado, lat, lon, updated_by, updated_at";
 
 /** Los avisos que suenan en una ruta, en el orden en que se encuentran. */
 export async function getAvisosRuta(ruta: string): Promise<AvisoGuia[]> {
@@ -119,8 +121,8 @@ async function borrarAudio(archivo: string | null | undefined): Promise<void> {
   if (error) console.error("storage ruta-audios (borrar):", error.message);
 }
 
-/** El aviso, si es propio y suena en esa ruta. */
-async function avisoDeRuta(id: string, ruta: string): Promise<{ id: string; voz_audio: string | null; voz_audio_seg: number | null; voz_audio_sha256: string | null }> {
+/** El aviso, si suena en esa ruta. */
+async function avisoDeRuta(id: string, ruta: string): Promise<{ id: string; origen: string; voz_audio: string | null; voz_audio_seg: number | null; voz_audio_sha256: string | null }> {
   const db = createAdminClient();
   const [{ data, error }, { data: anclas, error: eAnclas }] = await Promise.all([
     db.from("ruta_avisos").select("id, origen, voz_audio, voz_audio_seg, voz_audio_sha256").eq("id", id).maybeSingle(),
@@ -128,12 +130,12 @@ async function avisoDeRuta(id: string, ruta: string): Promise<{ id: string; voz_
   ]);
   if (error || eAnclas) throw new Error((error ?? eAnclas)!.message);
   if (!data || !anclas?.length) throw new Error("El aviso no existe en esta ruta.");
-  if (data.origen !== "manual") throw new Error("Este aviso es automático: no se edita aquí.");
   return data;
 }
 
 /**
- * Crea o cambia un aviso propio de una ruta. `audio` es la grabación nueva
+ * Crea un aviso propio, o cambia uno (también los automáticos: al cambiarlos
+ * quedan con autor y el cálculo ya no los toca). `audio` es la grabación nueva
  * (del micrófono o de un archivo), ya lista; sin ella se conserva la que
  * tenía. Si la voz deja de ser «grabada», la grabación se borra.
  */
@@ -242,6 +244,8 @@ export async function cambiarEstadoAviso(id: string, ruta: string, estado: Estad
 /** Borra un aviso propio, con su grabación. */
 export async function quitarAviso(id: string, ruta: string, email: string | null): Promise<void> {
   const previo = await avisoDeRuta(id, ruta);
+  // Borrado volvería a salir al recalcular.
+  if (previo.origen !== "manual") throw new Error("Este aviso sale del mapa: apáguelo en vez de eliminarlo.");
   const { error } = await createAdminClient().from("ruta_avisos").delete().eq("id", id);
   if (error) throw new Error(error.message);
   await borrarAudio(previo.voz_audio);

@@ -28,6 +28,23 @@ export interface AvisoMapa {
   apagado: boolean;
 }
 
+/** Un giro en el mapa. */
+export interface MarcaMapa {
+  id: string;
+  pos: Coord;
+  simbolo: string;
+  color: string;
+  titulo: string;
+}
+
+/** Un pedazo de la ruta pintado de un color (límites de velocidad). */
+export interface TramoMapa {
+  id: string;
+  linea: Coord[];
+  color: string;
+  titulo: string;
+}
+
 export const COLOR_AVISO: Record<AvisoMapa["tipo"], string> = { peligro: "#DC2626", advertencia: "#D97706", recomendacion: "#2563EB" };
 const COLOR_APAGADO = "#94A3B8";
 const COLOR_LINEA = "#4F46E5";
@@ -66,7 +83,8 @@ function flechas(linea: Coord[]): { pos: Coord; grados: number }[] {
  * lugar: cambie `redibujar`).
  */
 export default function MapaGuia({
-  linea, puntos, seleccionado, redibujar, onSeleccionar, onMover, avisosRuta, avisoSel, onAviso, borrador, onClicMapa, className = "h-[620px]",
+  linea, puntos, seleccionado, redibujar, onSeleccionar, onMover, avisosRuta, avisoSel, onAviso, borrador, onClicMapa,
+  marcas, tramos, marcaSel, onMarca, className = "h-[620px]",
 }: {
   linea: Coord[];
   puntos: PuntoMapa[];
@@ -83,6 +101,13 @@ export default function MapaGuia({
   borrador?: Omit<AvisoMapa, "id" | "apagado"> | null;
   /** Con esto el mapa espera un clic (cursor de cruz) y avisa dónde fue. */
   onClicMapa?: (lat: number, lon: number) => void;
+  /** Giros (pestaña Giros). */
+  marcas?: MarcaMapa[];
+  /** Límites (pestaña Límites). */
+  tramos?: TramoMapa[];
+  /** La marca o el tramo escogido. */
+  marcaSel?: string | null;
+  onMarca?: (id: string) => void;
   className?: string;
 }) {
   const divRef = useRef<HTMLDivElement>(null);
@@ -91,13 +116,15 @@ export default function MapaGuia({
   const puntosRef = useRef<LType.LayerGroup | null>(null);
   const avisosRef = useRef<LType.LayerGroup | null>(null);
   const focoAvisoRef = useRef<string | null>(null);
+  const marcasRef = useRef<LType.LayerGroup | null>(null);
+  const focoMarcaRef = useRef<string | null>(null);
   const encuadradoRef = useRef(false);
   const focoRef = useRef<string | null>(null);
   const [L, setL] = useState<typeof LType | null>(null);
   // Los avisos cambian en cada render: se leen de una referencia para no rehacer los marcadores.
-  const avisos = useRef({ onSeleccionar, onMover, onAviso, onClicMapa });
+  const avisos = useRef({ onSeleccionar, onMover, onAviso, onClicMapa, onMarca });
   useEffect(() => {
-    avisos.current = { onSeleccionar, onMover, onAviso, onClicMapa };
+    avisos.current = { onSeleccionar, onMover, onAviso, onClicMapa, onMarca };
   });
 
   useEffect(() => {
@@ -121,6 +148,7 @@ export default function MapaGuia({
     lineaRef.current = L.layerGroup().addTo(map);
     puntosRef.current = L.layerGroup().addTo(map);
     avisosRef.current = L.layerGroup().addTo(map);
+    marcasRef.current = L.layerGroup().addTo(map);
     map.on("click", (e) => avisos.current.onClicMapa?.(e.latlng.lat, e.latlng.lng));
     const obs = new ResizeObserver(() => map.invalidateSize());
     obs.observe(divRef.current);
@@ -131,6 +159,7 @@ export default function MapaGuia({
       lineaRef.current = null;
       puntosRef.current = null;
       avisosRef.current = null;
+      marcasRef.current = null;
       encuadradoRef.current = false;
     };
   }, [L]);
@@ -230,6 +259,56 @@ export default function MapaGuia({
     }
     if (borrador) pintar(borrador, COLOR_AVISO[borrador.tipo], true, null);
   }, [L, avisosRuta, avisoSel, borrador]);
+
+  // Giros y tramos de límite.
+  useEffect(() => {
+    const grupo = marcasRef.current;
+    if (!L || !grupo) return;
+    grupo.clearLayers();
+    const alClic = (id: string) => (e: LType.LeafletMouseEvent) => {
+      // Sin quien lo reciba, el clic es del mapa (se está agregando un giro).
+      if (!avisos.current.onMarca) return;
+      L.DomEvent.stopPropagation(e);
+      avisos.current.onMarca(id);
+    };
+    for (const t of tramos ?? []) {
+      if (t.linea.length < 2) continue;
+      const sel = t.id === marcaSel;
+      if (sel) L.polyline(t.linea.map(ll), { color: "#0F172A", weight: 14, opacity: 0.9, interactive: false }).addTo(grupo);
+      L.polyline(t.linea.map(ll), { color: t.color, weight: sel ? 9 : 7, opacity: 0.95 }).bindTooltip(escapar(t.titulo), { sticky: true }).on("click", alClic(t.id)).addTo(grupo);
+    }
+    for (const m of marcas ?? []) {
+      const sel = m.id === marcaSel;
+      const t = sel ? 32 : 22;
+      L.marker(ll(m.pos), {
+        zIndexOffset: sel ? 2000 : 500,
+        icon: L.divIcon({
+          className: "",
+          iconSize: [t, t],
+          iconAnchor: [t / 2, t / 2],
+          html: `<div style="width:${t}px;height:${t}px;border-radius:7px;background:${m.color};border:2px solid #fff;box-shadow:0 0 0 ${sel ? 3 : 1}px ${m.color};color:#fff;font-size:${sel ? 18 : 13}px;font-weight:700;display:flex;align-items:center;justify-content:center">${escapar(m.simbolo)}</div>`,
+        }),
+      }).bindTooltip(escapar(m.titulo), { direction: "top", offset: [0, -t / 2] }).on("click", alClic(m.id)).addTo(grupo);
+    }
+  }, [L, marcas, tramos, marcaSel]);
+
+  // Al escoger un giro o un tramo en la lista, el mapa va a él.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!L || !map) return;
+    if (!marcaSel) {
+      focoMarcaRef.current = null;
+      return;
+    }
+    if (marcaSel === focoMarcaRef.current) return;
+    const m = marcas?.find((x) => x.id === marcaSel);
+    const t = tramos?.find((x) => x.id === marcaSel);
+    if (m) map.setView(ll(m.pos), Math.max(map.getZoom(), 17));
+    else if (t && t.linea.length > 1) map.fitBounds(L.latLngBounds(t.linea.map(ll)), { padding: [60, 60], maxZoom: 17 });
+    // Recién agregado todavía no llega en los datos: se espera.
+    else return;
+    focoMarcaRef.current = marcaSel;
+  }, [L, marcaSel, marcas, tramos]);
 
   // Mientras espera un clic, el cursor es una cruz.
   const esperaClic = Boolean(onClicMapa);

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
-import { CloudRain, Loader2, MapPin, Mic, Plus, Square, Trash2, TriangleAlert, Upload, Volume2, VolumeX, X } from "lucide-react";
+import { CloudRain, ExternalLink, Loader2, MapPin, Mic, Plus, Square, Trash2, TriangleAlert, Upload, Volume2, VolumeX, X } from "lucide-react";
 import { confirmar } from "@/components/ui/confirmar";
 import { indexarLinea } from "@/lib/operativo/rutas-gps-reglas";
 import type { Coord } from "@/lib/operativo/rutas-kml-reglas";
@@ -15,7 +15,8 @@ import {
 } from "@/lib/ruta/avisos-reglas";
 import { grabar, leerEnVozAlta, prepararAudio, type AudioListo, type Grabacion } from "@/lib/ruta/audio-navegador";
 import type { AvisoGuia } from "@/lib/ruta/avisos-servidor";
-import { quitarAvisoDeRuta } from "./actions";
+import { streetViewEnAvance } from "@/lib/ruta/street-view";
+import { cambiarEstadoDeAviso, quitarAvisoDeRuta } from "./actions";
 import type { AvisoMapa, PuntoMapa } from "./mapa-guia";
 
 const MapaGuia = dynamic(() => import("./mapa-guia"), {
@@ -39,8 +40,18 @@ const TIPO_CLS: Record<TipoAviso, string> = {
 const km = (m: number) => (m / 1000).toLocaleString("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const seg = (s: number) => s.toLocaleString("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
+type Filtro = "todos" | "propios" | "automaticos" | "apagados";
+const FILTROS: Record<Filtro, { texto: string; pasa: (a: AvisoGuia) => boolean }> = {
+  todos: { texto: "Todos", pasa: () => true },
+  propios: { texto: "Propios", pasa: (a) => a.origen === "manual" },
+  automaticos: { texto: "Del mapa", pasa: (a) => a.origen === "auto" },
+  apagados: { texto: "Apagados", pasa: (a) => a.estado !== "publicado" },
+};
+
 interface Formulario {
   id: string | null;
+  /** Sale del mapa: se apaga, no se elimina. */
+  automatico: boolean;
   tipo: TipoAviso;
   icono: IconoAviso;
   texto: string;
@@ -60,12 +71,13 @@ interface Formulario {
 }
 
 const NUEVO: Formulario = {
-  id: null, tipo: "advertencia", icono: "otro", texto: "", vozModo: "igual", vozTexto: "", soloConLluvia: false,
+  id: null, automatico: false, tipo: "advertencia", icono: "otro", texto: "", vozModo: "igual", vozTexto: "", soloConLluvia: false,
   metrosAntes: String(METROS_ANTES.porDefecto), repetirCadaM: "", encendido: true, pasadas: [], elegida: 0, avanceFinM: null, audioGuardado: null,
 };
 
 const deAviso = (a: AvisoGuia): Formulario => ({
   id: a.id,
+  automatico: a.origen === "auto",
   tipo: a.tipo,
   icono: a.icono,
   texto: a.texto,
@@ -118,6 +130,7 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, a
   const [grabando, setGrabando] = useState<number | null>(null);
   const [preparando, setPreparando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
+  const [filtro, setFiltro] = useState<Filtro>("todos");
   const grabacion = useRef<Grabacion | null>(null);
   const urlAudio = useRef<string | null>(null);
   const entradaAudio = useRef<HTMLInputElement>(null);
@@ -282,6 +295,20 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, a
     }
   };
 
+  /** Encender o apagar desde la lista, sin abrir el aviso. */
+  const alternar = async (a: AvisoGuia) => {
+    setOcupado(true);
+    try {
+      const r = await cambiarEstadoDeAviso(a.id, ruta, a.estado === "publicado" ? "apagado" : "publicado");
+      if (!r.success) toast.error(r.error);
+      else alCambiar();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setOcupado(false);
+    }
+  };
+
   const eliminar = async () => {
     if (!form?.id) return;
     if (!(await confirmar(`¿Eliminar el aviso «${form.texto}»?${form.audioGuardado ? " Su grabación también se borra." : ""}`))) return;
@@ -338,10 +365,24 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, a
                 Esta ruta todavía no tiene avisos.{puedeEditar ? " Use «Nuevo aviso» y marque el sitio en el mapa." : ""}
               </p>
             ) : (
-              <ul className="divide-y divide-[#F1F5F9]">
-                {avisos.map((a) => (
-                  <li key={a.id}>
-                    <button type="button" onClick={() => abrir(a)} className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-[#F8FAFC]">
+              <>
+              <div className="flex flex-wrap gap-1 border-b border-[#F1F5F9] p-2">
+                {(Object.keys(FILTROS) as Filtro[]).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={filtro === k}
+                    onClick={() => setFiltro(k)}
+                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${filtro === k ? "bg-[#EEF2FF] text-[#4338CA]" : "text-gray-600 hover:bg-[#F8FAFC]"}`}
+                  >
+                    {FILTROS[k].texto} ({avisos.filter(FILTROS[k].pasa).length})
+                  </button>
+                ))}
+              </div>
+              <ul className="max-h-[560px] divide-y divide-[#F1F5F9] overflow-y-auto">
+                {avisos.filter(FILTROS[filtro].pasa).map((a) => (
+                  <li key={a.id} className="flex items-start">
+                    <button type="button" onClick={() => abrir(a)} className="flex min-w-0 flex-1 items-start gap-2 px-3 py-2 text-left hover:bg-[#F8FAFC]">
                       <span className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${a.estado === "publicado" ? TIPO_CLS[a.tipo] : "bg-slate-100 text-slate-600"}`}>
                         {ETIQUETA_TIPO[a.tipo]}
                       </span>
@@ -349,7 +390,10 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, a
                         <span className={`block truncate text-sm font-medium ${a.estado === "publicado" ? "text-gray-900" : "text-gray-500 line-through"}`}>{a.texto}</span>
                         <span className="block text-xs text-gray-500">
                           {sitio(a.anclas)} · {a.metros_antes} m antes
+                          {a.origen === "auto" && " · del mapa"}
                           {a.estado !== "publicado" && " · apagado"}
+                          {a.critico && <b className="text-red-700"> · crítico</b>}
+                          {a.anclas.some((x) => x.por_revisar) && <b className="text-amber-700"> · revisar el sitio</b>}
                         </span>
                       </span>
                       <span className="flex shrink-0 items-center gap-1.5 pt-0.5 text-gray-500">
@@ -363,9 +407,15 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, a
                         )}
                       </span>
                     </button>
+                    {puedeEditar && (
+                      <button type="button" className={`${btnCls} m-2 ml-0 shrink-0`} disabled={ocupado} onClick={() => alternar(a)}>
+                        {a.estado === "publicado" ? "Apagar" : "Encender"}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
+              </>
             )}
           </section>
         ) : (
@@ -376,6 +426,12 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, a
                 <X className="h-3.5 w-3.5" /> {puedeEditar ? "Cancelar" : "Cerrar"}
               </button>
             </div>
+
+            {form.automatico && (
+              <p className="rounded-lg bg-[#F1F5F9] p-2 text-xs text-gray-600">
+                Este aviso salió del mapa. Si otra ruta pasa por el mismo sitio, también cambia allá. Al guardarlo, «Calcular con el mapa» ya no lo toca.
+              </p>
+            )}
 
             {/* ── Dónde ── */}
             <div className="space-y-2">
@@ -388,6 +444,11 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, a
                     <MapPin className="h-4 w-4 text-[#4F46E5]" />
                     {sitio(anclas.map((a) => ({ avance_m: a.avanceM, avance_fin_m: a.avanceFinM })))}
                   </p>
+                  {anclas[0] && (
+                    <a href={streetViewEnAvance(lineaIdx, Math.max(0, anclas[0].avanceM - 25))} target="_blank" rel="noopener noreferrer" className={btnCls} title="Google Maps a nivel de calle, mirando hacia donde va la ruta. Las imágenes pueden ser viejas.">
+                      <ExternalLink className="h-3.5 w-3.5" /> Ver en Street View
+                    </a>
+                  )}
                   {form.pasadas.length > 1 && (
                     <label className="block text-xs text-gray-600">
                       La ruta pasa {form.pasadas.length} veces por ese sitio. ¿Cuándo suena?
@@ -626,7 +687,7 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, a
                       <input type="checkbox" checked={form.encendido} disabled={ocupado} onChange={(e) => cambiar({ encendido: e.target.checked })} />
                       Encendido
                     </label>
-                    {form.id && (
+                    {form.id && !form.automatico && (
                       <button type="button" className={`${btnCls} ml-auto text-red-700`} onClick={eliminar} disabled={ocupado}>
                         <Trash2 className="h-3.5 w-3.5" /> Eliminar
                       </button>
