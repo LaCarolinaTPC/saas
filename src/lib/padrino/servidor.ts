@@ -409,7 +409,8 @@ const fechaBogota = (ts: string) => new Intl.DateTimeFormat("en-CA", { timeZone:
 
 /**
  * Cálculo diario (spec RQ-05): crea los hitos que falten y reevalúa los
- * pendientes cuya fecha ya llegó. Corre después del sync de GEMA (cron de
+ * pendientes cuya fecha ya llegó, y también los futuros de un referido que ya
+ * se retiró, para que no siga «En seguimiento». Corre después del sync de GEMA (cron de
  * las 3:00 a. m.) y a mano desde la bandeja. Devuelve un resumen.
  */
 export async function evaluarHitos(hoy: string, actor: Actor) {
@@ -426,12 +427,11 @@ export async function evaluarHitos(hoy: string, actor: Actor) {
     resumen.hitosCreados++;
   }
 
-  // 2. Pendientes ya vencidos de referidos vigentes.
+  // 2. Pendientes de referidos vigentes: los futuros solo cambian si el referido se retiró.
   const { data: pendientes, error } = await admin
     .from("padrino_hitos")
     .select("*, padrino_referidos!inner(cedula_referido, cedula_padrino, fecha_ingreso, politica_id, anulado_at)")
     .eq("estado", "pendiente")
-    .lte("fecha_causacion", hoy)
     .is("padrino_referidos.anulado_at", null)
     .order("fecha_causacion")
     .order("numero");
@@ -458,6 +458,8 @@ export async function evaluarHitos(hoy: string, actor: Actor) {
       modoEmpleados: params?.padrino.modo_empleados ?? "lista_blanca",
       padrinoDebeSeguirActivo: params?.padrino.debe_seguir_activo_para_cobrar ?? true,
     });
+    // Su fecha no ha llegado y el referido sigue: no hay nada que evaluar todavía.
+    if (res.estado === "pendiente" && (f.fecha_causacion as string) > hoy) continue;
     resumen.evaluados++;
     const ahora = new Date().toISOString();
 

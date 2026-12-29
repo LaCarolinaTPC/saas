@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { MODULO_POR_CLAVE } from "@/lib/permisos/catalogo";
 import { destinoDeRuta, inicioDe, rutaPermitida, tieneModulo } from "@/lib/permisos/motor";
 import { INICIO_POR_ROL, permisosDeUsuario } from "@/lib/permisos/fuente";
+import { retornoDeAviso } from "@/lib/padrino/aviso-aprobacion";
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -96,6 +97,9 @@ export async function proxy(request: NextRequest) {
     if (!user) {
       const url = request.nextUrl.clone();
       url.pathname = "/login";
+      // Enlaces de los correos del Plan Padrino: al entrar vuelve a ellos.
+      const volver = retornoDeAviso(pathname, request.nextUrl.searchParams);
+      if (volver) url.search = `?siguiente=${encodeURIComponent(volver)}`;
       return NextResponse.redirect(url);
     }
 

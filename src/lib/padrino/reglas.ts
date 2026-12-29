@@ -606,7 +606,7 @@ export const bloqueantesNoCumplidos = (rs: Requisito[]) => rs.filter((r) => r.es
  */
 export function bloqueoPorRecomendado(recomendado: boolean | null): string | null {
   return recomendado === false
-    ? "En el chat dijo que no venía recomendado por nadie de la empresa. Solo quien tenga el permiso «Plan Padrino · aprobación» puede corregirlo en Candidatos (con el motivo) antes de registrarle padrino."
+    ? "Quedó marcado que no viene recomendado por nadie de la empresa. Quien tenga el permiso «Plan Padrino · aprobación» (en un candidato creado a mano, también «Plan Padrino · registro») puede corregirlo en Candidatos, con el motivo, antes de registrarle padrino."
     : null;
 }
 

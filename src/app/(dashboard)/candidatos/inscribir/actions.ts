@@ -6,7 +6,7 @@
  * src/lib/seleccion/inscripcion-servidor.ts.
  */
 import { revalidatePath } from "next/cache";
-import { canAccess, getCurrentPermissions, mensajeSinPermiso, puedeEditarEn } from "@/lib/permissions";
+import { canAccess, getCurrentPermissions, mensajeSinPermiso, puedeEditarEn, tienePermiso } from "@/lib/permissions";
 import { actorUsuario } from "@/lib/contratacion/servidor";
 import {
   cerrarInscripcion,
@@ -85,7 +85,13 @@ export async function buscarInscripciones(q: string) {
 }
 
 export async function guardarPasoDatos(d: DatosPaso1): Promise<Resultado> {
-  return correr(async () => guardarDatos(d, await exigirEdicion()));
+  return correr(async () => {
+    const actor = await exigirEdicion();
+    // «Viene recomendado»: los mismos permisos que en la ficha del candidato.
+    const perms = await getCurrentPermissions();
+    const alcance = tienePermiso(perms, "candidatos.padrino_aprobacion.editar") ? "todos" : tienePermiso(perms, "candidatos.padrino_registro.editar") ? "manuales" : "ninguno";
+    return guardarDatos(d, actor, alcance);
+  });
 }
 
 export async function guardarResultadoRunt(procesoId: string, modo: ModoFuente, d: DatosRunt | null): Promise<Resultado> {

@@ -475,21 +475,25 @@ export interface ApadrinadoPendiente {
   /** Quién dijo que lo recomendó (texto libre, sin validar). */
   recomendadoPor: string | null;
   fechaCreacion: string;
+  /** Fecha de contrato, solo si ya se contrató (R13 se mide contra ella). */
+  contratadoEl: string | null;
 }
 
 /**
- * Candidatos en curso que vienen recomendados por alguien de la empresa
+ * Candidatos en curso o ya contratados que vienen recomendados por alguien de la empresa
  * («apadrinados») y a los que Gestión Humana no les ha asignado padrino: no
- * tienen un registro vigente en el plan. Vale para cualquier versión de la
+ * tienen un registro vigente en el plan. Los contratados siguen en la lista
+ * (29-dic-2026): al contratar antes de asignar el padrino, o al marcarlo
+ * después, desaparecían y nadie lo registraba. Vale para cualquier versión de la
  * política: asignar el padrino es registrar el referido con la versión vigente.
  * Sin la migración 20261121181420 (no existe la columna), lista vacía.
  */
 export async function getApadrinadosPendientes(admin: Admin = createAdminClient()): Promise<ApadrinadoPendiente[]> {
   const { data, error } = await admin
     .from("procesos_contratacion")
-    .select("id, cedula, nombre, estado, fecha_creacion, recomendado_at, recomendado_por")
+    .select("id, cedula, nombre, estado, fecha_creacion, fecha_contrato, recomendado_at, recomendado_por")
     .eq("recomendado", true)
-    .in("estado", ESTADOS_EN_CURSO)
+    .in("estado", [...ESTADOS_EN_CURSO, "contratado"])
     .order("recomendado_at", { ascending: true, nullsFirst: false })
     .limit(1000);
   if (error || !data?.length) return [];
@@ -509,6 +513,7 @@ export async function getApadrinadosPendientes(admin: Admin = createAdminClient(
       recomendadoEl: fechaDe(p.recomendado_at as string | null),
       recomendadoPor: (p.recomendado_por as string | null) ?? null,
       fechaCreacion: p.fecha_creacion as string,
+      contratadoEl: p.estado === "contratado" ? ((p.fecha_contrato as string | null) ?? null) : null,
     }));
 }
 

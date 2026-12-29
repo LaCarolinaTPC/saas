@@ -54,12 +54,15 @@ export const CAUSA_ANTECEDENTES = "Antecedentes";
 export const FILTRO_REINGRESOS = "reingresos_por_revisar";
 
 /**
- * Filtro «Apadrinados sin padrino»: candidatos en curso que dijeron venir
+ * Filtro «Apadrinados sin padrino»: candidatos en curso o contratados que dijeron venir
  * recomendados por alguien de la empresa (primera pregunta del asistente, o
  * marcados a mano) y todavía no tienen registro en el Plan Padrino. Gestión
  * Humana les asigna el padrino; al asignarlo salen de la lista.
  */
 export const FILTRO_APADRINADOS = "apadrinados_sin_padrino";
+
+/** Al crear un candidato a mano hay que responder «¿Viene recomendado?» (29-dic-2026): sin respuesta no llega al Plan Padrino. */
+export const FALTA_RECOMENDADO = "Responda «¿Viene recomendado?» (sí o no): si viene recomendado, queda pendiente de asignarle el padrino en el Plan Padrino.";
 export const ESTADOS_REVISION_REINGRESO = ["pendiente", "antecedentes"] as const;
 
 /**

@@ -92,7 +92,7 @@ async function creadoAMano(n: string, nombre: string, extra: Record<string, unkn
 
 /** Con «Inscribir a mano», paso a paso y con Croma simulado: hasta los antecedentes (o hasta `hasta`). */
 async function inscrito(n: string, hasta: "datos" | "antecedentes" = "antecedentes"): Promise<string> {
-  const d = await guardarDatos({ cedula: `${PREFIJO}${n}`, primerApellido: "PRUEBA", nombre: `INSCRITO PRUEBA ${n}`, celular: `30000097${n}`, autorizacion: true }, actor);
+  const d = await guardarDatos({ cedula: `${PREFIJO}${n}`, primerApellido: "PRUEBA", nombre: `INSCRITO PRUEBA ${n}`, celular: `30000097${n}`, autorizacion: true, recomendado: false }, actor);
   if (!d.ok) throw new Error(`Paso 1 (${n}): ${d.error}`);
   const id = d.procesoId;
   if (hasta === "datos") return id;

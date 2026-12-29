@@ -1,9 +1,11 @@
 import { HandCoins } from "lucide-react";
 import { redirect } from "next/navigation";
-import { canAccessSub, getCurrentPermissions, puedeEditarEn } from "@/lib/permissions";
+import { canAccessSub, getCurrentPermissions, puedeAdministrarPoliticaPadrino, puedeEditarEn } from "@/lib/permissions";
 import { MODULE_HOME } from "@/lib/permissions-shared";
 import { PageHeader } from "@/components/layout/page-header";
 import { cedulaDelUsuario, hoyBogota, listarHitos, VISTAS_HITOS } from "@/lib/padrino/datos";
+import { idDeHito, motivoNoSeDecide } from "@/lib/padrino/aviso-aprobacion";
+import { correosAprobacion } from "@/lib/padrino/aviso-aprobacion-servidor";
 import { NavPadrino } from "../nav-padrino";
 import { HitosClient } from "./hitos-client";
 
@@ -21,7 +23,9 @@ export default async function HitosPage({ searchParams }: { searchParams: Promis
   const puedeAprobar = edita && canAccessSub(perms, "candidatos", "padrino_aprobacion");
   const puedePagar = edita && canAccessSub(perms, "candidatos", "padrino_pago");
   const vistaDefecto = puedePagar && !puedeAprobar ? "aprobado" : "por_aprobar";
-  const filtros = {
+  // Enlace del correo de aprobación: abre ese hito, sin los filtros de la pantalla.
+  const hitoEnlace = idDeHito(sp.hito);
+  const filtros = hitoEnlace ? { vista: "por_aprobar", desde: null, hasta: null, q: "" } : {
     vista: VISTAS_HITOS.some((v) => v.value === sp.vista) ? (sp.vista as string) : vistaDefecto,
     desde: FECHA_RE.test(sp.desde ?? "") ? (sp.desde as string) : null,
     hasta: FECHA_RE.test(sp.hasta ?? "") ? (sp.hasta as string) : null,
@@ -33,6 +37,17 @@ export default async function HitosPage({ searchParams }: { searchParams: Promis
     (h) => ({ hitos: h, error: null as string | null }),
     (e: Error) => ({ hitos: [], error: e.message })
   );
+  let enlace: { id: string | null; motivo: string | null } | null = null;
+  if (hitoEnlace && !error) {
+    // Si ya no está por aprobar, se busca entre todos para decir en qué quedó.
+    const h =
+      hitos.find((x) => x.id === hitoEnlace) ??
+      (await listarHitos({ ...filtros, vista: "todos" }, cedula).catch(() => [])).find((x) => x.id === hitoEnlace) ??
+      null;
+    const motivo = motivoNoSeDecide(h, { puedeAprobar, usuarioId: perms.userId });
+    enlace = { id: motivo ? null : hitoEnlace, motivo };
+  }
+  const correosAviso = puedeAdministrarPoliticaPadrino(perms) ? await correosAprobacion().catch(() => ({ para: [], copia: [] })) : null;
 
   return (
     <div className="min-h-screen shrink-0 bg-[#F8FAFC]">
@@ -45,6 +60,9 @@ export default async function HitosPage({ searchParams }: { searchParams: Promis
         <NavPadrino activa="hitos" />
       </PageHeader>
       <HitosClient
+        key={hitoEnlace ?? ""}
+        enlace={enlace}
+        correosAviso={correosAviso}
         hitos={hitos}
         error={error}
         filtros={filtros}

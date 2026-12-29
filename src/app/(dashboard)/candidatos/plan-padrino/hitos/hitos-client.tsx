@@ -3,13 +3,13 @@
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { FileSpreadsheet, FileText, RefreshCw, X } from "lucide-react";
+import { FileSpreadsheet, FileText, Mail, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Paginador, usePaginacion } from "@/components/shared/paginacion";
 import { formatDateBogota } from "@/lib/utils";
 import { BENEFICIARIO_LABEL, VISTAS_HITOS, estadoHito, type FiltrosHitos, type HitoFila } from "@/lib/padrino/hitos";
-import { decidirHito, evaluarHitosAhora, hitosParaPdf, marcarPagados } from "@/lib/padrino/actions";
+import { decidirHito, evaluarHitosAhora, guardarCorreosAprobacion, hitosParaPdf, marcarPagados, reenviarAvisoAprobacion } from "@/lib/padrino/actions";
 import { descargarPdfHitos } from "@/lib/padrino/hitos-pdf";
 import { colores } from "@/lib/tema-color";
 
@@ -29,8 +29,12 @@ export function HitoBadge({ estado }: { estado: string }) {
 }
 
 export function HitosClient({
-  hitos, error, filtros, hoy, usuarioId, puedeAprobar, puedePagar, puedeExportar,
+  enlace, correosAviso, hitos, error, filtros, hoy, usuarioId, puedeAprobar, puedePagar, puedeExportar,
 }: {
+  /** Se entró por el enlace del correo: qué hito abrir, o por qué no se puede. */
+  enlace: { id: string | null; motivo: string | null } | null;
+  /** Quién recibe los avisos de los pagos; null si no puede configurarlo. */
+  correosAviso: { para: string[]; copia: string[] } | null;
   hitos: HitoFila[];
   error: string | null;
   filtros: FiltrosHitos;
@@ -44,7 +48,8 @@ export function HitosClient({
   const pathname = usePathname();
   const [pendiente, start] = useTransition();
   const [q, setQ] = useState(filtros.q);
-  const [decidiendo, setDecidiendo] = useState<HitoFila | null>(null);
+  const [decidiendo, setDecidiendo] = useState<HitoFila | null>(() => hitos.find((h) => h.id === enlace?.id) ?? null);
+  const [avisos, setAvisos] = useState(false);
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [pagando, setPagando] = useState(false);
   const [generandoPdf, setGenerandoPdf] = useState(false);
@@ -59,6 +64,13 @@ export function HitosClient({
     if (f.q) p.set("q", f.q);
     setSeleccion(new Set());
     router.push(`${pathname}?${p}`);
+  }
+
+  /** Cierra la decisión; si venía del enlace, lo quita de la dirección para que no se vuelva a abrir. */
+  function cerrarDecision() {
+    setDecidiendo(null);
+    if (enlace) router.replace(`${pathname}?vista=por_aprobar`);
+    else router.refresh();
   }
 
   const exportar = new URLSearchParams({ vista: filtros.vista });
@@ -106,11 +118,18 @@ export function HitosClient({
                   if (!r.ok) return void toast.error(r.error);
                   const s = r.resumen;
                   toast.success(`Evaluados ${s.evaluados}: ${s.porAprobar} por aprobar, ${s.noCausados} no causados, ${s.cancelados} cancelados, ${s.enEspera} en espera.`);
+                  if (r.aviso.avisados) toast.success(`Aviso de ${r.aviso.avisados} pago(s) por aprobar enviado a ${r.aviso.para.join(", ")}.`);
+                  if (r.aviso.error) toast.warning(`No salió el correo de pagos por aprobar: ${r.aviso.error}`);
                   router.refresh();
                 })
               }
             >
               <RefreshCw className="h-4 w-4" /> Evaluar ahora
+            </Button>
+          )}
+          {correosAviso && (
+            <Button variant="outline" onClick={() => setAvisos(true)}>
+              <Mail className="h-4 w-4" /> Avisos por correo{correosAviso.para.length === 0 && <span className="text-amber-700"> · sin destinatario</span>}
             </Button>
           )}
           {puedeExportar && (
@@ -179,6 +198,7 @@ export function HitosClient({
       </div>
 
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
+      {enlace?.motivo && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{enlace.motivo}</p>}
 
       <section ref={ancla} className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white">
         <div className="overflow-x-auto">
@@ -267,13 +287,11 @@ export function HitosClient({
       {decidiendo && (
         <DecidirDialog
           hito={decidiendo}
-          onClose={() => setDecidiendo(null)}
-          onListo={() => {
-            setDecidiendo(null);
-            router.refresh();
-          }}
+          onClose={() => (enlace ? cerrarDecision() : setDecidiendo(null))}
+          onListo={cerrarDecision}
         />
       )}
+      {avisos && correosAviso && <AvisosDialog correos={correosAviso} onClose={() => setAvisos(false)} />}
       {pagando && (
         <PagoDialog
           hitos={seleccionados}
@@ -302,6 +320,67 @@ function Modal({ titulo, onClose, children }: { titulo: string; onClose: () => v
         {children}
       </div>
     </div>
+  );
+}
+
+function AvisosDialog({ correos, onClose }: { correos: { para: string[]; copia: string[] }; onClose: () => void }) {
+  const router = useRouter();
+  const [texto, setTexto] = useState(correos.para.join(", "));
+  const [copia, setCopia] = useState(correos.copia.join(", "));
+  const [error, setError] = useState<string | null>(null);
+  const [pendiente, start] = useTransition();
+  const sinGuardar = texto.trim() !== correos.para.join(", ") || copia.trim() !== correos.copia.join(", ");
+  return (
+    <Modal titulo="Avisos por correo" onClose={onClose}>
+      <p className="mb-3 text-sm text-gray-600">
+        Cada vez que un pago queda por aprobar, Gestivo lo avisa con un enlace directo para aprobarlo. Cada pago se avisa una sola vez.
+      </p>
+      <label className="block text-xs font-medium text-gray-600">
+        Quién aprueba (correos separados por coma)
+        <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={2} maxLength={1000} className={`${areaCls} mt-1`} placeholder="nombre@empresa.com" />
+      </label>
+      <label className="mt-3 block text-xs font-medium text-gray-600">
+        En copia, para seguimiento
+        <textarea value={copia} onChange={(e) => setCopia(e.target.value)} rows={2} maxLength={1000} className={`${areaCls} mt-1`} placeholder="nombre@empresa.com" />
+      </label>
+      <p className="mt-2 text-xs text-gray-500">También reciben un correo cuando el pago se aprueba, para verificar que se pague.</p>
+      <p className="mt-2 text-xs text-gray-500">Para aprobar, la persona debe tener usuario en Gestivo con el permiso «Plan Padrino · aprobación». Si nadie aprueba, no sale el aviso de pagos por aprobar.</p>
+      {error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <Button
+          variant="outline"
+          disabled={pendiente || sinGuardar || !correos.para.length}
+          title={sinGuardar ? "Guarde primero los correos" : undefined}
+          onClick={() =>
+            start(async () => {
+              setError(null);
+              const r = await reenviarAvisoAprobacion();
+              if (!r.ok) return setError(r.error);
+              toast.success(r.aviso.avisados ? `Aviso de ${r.aviso.avisados} pago(s) enviado a ${[...r.aviso.para, ...(r.aviso.copia ?? [])].join(", ")}` : "No hay pagos por aprobar");
+            })
+          }
+        >
+          Enviar ahora lo pendiente
+        </Button>
+        <Button
+          disabled={pendiente || !sinGuardar}
+          onClick={() =>
+            start(async () => {
+              setError(null);
+              const r = await guardarCorreosAprobacion(texto, copia);
+              if (!r.ok) return setError(r.error);
+              setTexto(r.para.join(", "));
+              setCopia(r.copia.join(", "));
+              toast.success(r.para.length || r.copia.length ? "Correos guardados" : "Avisos apagados: no hay correos");
+              router.refresh();
+            })
+          }
+          className="bg-[#4F46E5] text-white hover:bg-[#4338CA]"
+        >
+          Guardar
+        </Button>
+      </div>
+    </Modal>
   );
 }
 

@@ -26,7 +26,7 @@ import {
 } from "@/lib/verificacion/servidor";
 import { revisarFuenteManual, type FuenteRevision } from "@/lib/contratacion/revision-manual";
 import { enlazarPrerregistro } from "@/lib/padrino/servidor";
-import type { ResultadoPreseleccionGuardado } from "@/lib/contratacion/constants";
+import { FALTA_RECOMENDADO, type ResultadoPreseleccionGuardado } from "@/lib/contratacion/constants";
 import { edadEfectiva } from "./extraccion";
 import { NOMBRE_FUENTE, type FuenteAntecedentes } from "./antecedentes";
 import { consultaVigente } from "./consultas-vigentes";
@@ -83,6 +83,9 @@ export interface VistaInscripcion {
   vacancyId: string | null;
   medio: string | null;
   autorizacion: string | null;
+  /** Viene recomendado por alguien de la empresa (Plan Padrino); null sin respuesta. */
+  recomendado: boolean | null;
+  recomendadoPor: string | null;
   primerApellido: string | null;
   fechaNacimiento: string | null;
   edad: number | null;
@@ -230,6 +233,8 @@ export async function vistaInscripcion(procesoId: string): Promise<VistaInscripc
     vacancyId: (p.vacancy_id as string | null) ?? null,
     medio: (p.medio_postulacion as string | null) ?? null,
     autorizacion: (p.autorizacion_datos as string | null) ?? null,
+    recomendado: (p.recomendado as boolean | null | undefined) ?? null,
+    recomendadoPor: (p.recomendado_por as string | null | undefined) ?? null,
     primerApellido,
     fechaNacimiento: (p.fecha_nacimiento as string | null) ?? null,
     edad: (p.edad as number | null) ?? null,
@@ -334,12 +339,18 @@ export interface DatosPaso1 {
   vacancyId?: string | null;
   medio?: string | null;
   autorizacion: boolean;
+  /** Viene recomendado (Plan Padrino). Obligatorio al crear; después solo se guarda si el proceso no tiene respuesta. */
+  recomendado?: boolean | null;
+  recomendadoPor?: string | null;
 }
+
+/** En qué procesos ya creados puede marcar «viene recomendado» quien guarda (la misma regla de la ficha). Al crear, cualquiera. */
+export type AlcanceRecomendado = "todos" | "manuales" | "ninguno";
 
 type Resultado<T extends object = object> = ({ ok: true } & T) | { ok: false; error: string; existenteId?: string };
 
 /** Paso 1: crea el proceso (o completa el que va) con la autorización. No consulta nada todavía. */
-export async function guardarDatos(d: DatosPaso1, actor: ActorProceso): Promise<Resultado<{ procesoId: string; cerrado: boolean }>> {
+export async function guardarDatos(d: DatosPaso1, actor: ActorProceso, alcance: AlcanceRecomendado = "ninguno"): Promise<Resultado<{ procesoId: string; cerrado: boolean }>> {
   const cedula = String(d.cedula ?? "").replace(/\D/g, "");
   if (cedula.length < 5 || cedula.length > 12) return { ok: false, error: "Escriba la cédula (solo números)." };
   const apellido = String(d.primerApellido ?? "").trim().toUpperCase();
@@ -351,9 +362,15 @@ export async function guardarDatos(d: DatosPaso1, actor: ActorProceso): Promise<
   const nombre = String(d.nombre ?? "").trim().toUpperCase() || null;
   const db = createAdminClient();
   const texto = await textoAutorizacion().catch(() => null);
+  // Sin chat, lo responde quien inscribe (29-dic-2026): así entra a «Apadrinados sin padrino» con la fecha de hoy.
+  const marca =
+    typeof d.recomendado === "boolean"
+      ? { recomendado: d.recomendado, recomendado_at: new Date().toISOString(), recomendado_por: d.recomendado ? d.recomendadoPor?.trim().slice(0, 120) || null : null }
+      : null;
+  let marcado = false;
   let procesoId = d.procesoId ?? null;
   if (procesoId) {
-    const { data: p } = await db.from("procesos_contratacion").select("id, cedula, estado, autorizacion_datos, nombre").eq("id", procesoId).maybeSingle();
+    const { data: p } = await db.from("procesos_contratacion").select("id, cedula, estado, autorizacion_datos, nombre, origen, recomendado").eq("id", procesoId).maybeSingle();
     if (!p) return { ok: false, error: "El proceso no existe." };
     if (p.estado === "cierre" || p.estado === "contratado") return { ok: false, error: "El proceso ya está cerrado o contratado." };
     if (String(p.cedula) !== cedula) {
@@ -362,6 +379,11 @@ export async function guardarDatos(d: DatosPaso1, actor: ActorProceso): Promise<
     }
     const cambios: Record<string, unknown> = { cedula, celular, vacancy_id: d.vacancyId || null, medio_postulacion: d.medio || null };
     if (nombre) cambios.nombre = nombre;
+    // Una respuesta que ya está solo se corrige en la ficha, con el motivo.
+    if (marca && p.recomendado == null && (alcance === "todos" || (alcance === "manuales" && (p.origen == null || p.origen === "manual")))) {
+      Object.assign(cambios, marca);
+      marcado = true;
+    }
     if (p.autorizacion_datos !== "si") Object.assign(cambios, { autorizacion_datos: "si", autorizacion_datos_at: new Date().toISOString(), autorizacion_datos_texto: texto });
     // Si cambió la cédula, lo consultado con la anterior deja de valer.
     if (String(p.cedula) !== cedula) Object.assign(cambios, { licencia_runt: null, simit: null, simit_valor: 0, preseleccion: null });
@@ -371,6 +393,7 @@ export async function guardarDatos(d: DatosPaso1, actor: ActorProceso): Promise<
   } else {
     const existente = await procesoAbiertoPorCedula(cedula);
     if (existente) return { ok: false, error: `Ya hay un proceso abierto con la cédula ${cedula}.`, existenteId: existente.id };
+    if (!marca) return { ok: false, error: FALTA_RECOMENDADO };
     const fila = {
       fecha_creacion: hoyBogota(),
       nombre: nombre ?? NOMBRE_POR_CONFIRMAR,
@@ -386,7 +409,9 @@ export async function guardarDatos(d: DatosPaso1, actor: ActorProceso): Promise<
       autorizacion_datos_at: new Date().toISOString(),
       autorizacion_datos_texto: texto,
       created_by: actor.userId,
+      ...marca,
     };
+    marcado = true;
     const candidateId = await asegurarCandidato({ cedula, nombre: fila.nombre, celular, medio_postulacion: fila.medio_postulacion });
     const { data, error } = await db.from("procesos_contratacion").insert({ ...fila, candidate_id: candidateId }).select("id").single();
     if (error || !data) return { ok: false, error: `No se pudo crear el proceso (${error?.message ?? "sin respuesta"}).` };
@@ -396,6 +421,7 @@ export async function guardarDatos(d: DatosPaso1, actor: ActorProceso): Promise<
     await vincularCandidatoVacante(candidateId, fila.vacancy_id, "pendiente");
     await enlazarPrerregistro(procesoId, actor);
   }
+  if (marcado && marca) await registrarEvento(procesoId, { tipo: "recomendado", detalle: { anterior: null, nuevo: marca.recomendado, motivo: "Marcado al inscribir a mano.", origen: "creacion" } }, actor);
   await registrarEvento(procesoId, { tipo: "dato", detalle: { inscripcion_manual: { primer_apellido: apellido } } }, actor);
   // Como el asistente (GH, 18-nov-2026): lo primero, ¿ya trabaja o trabajó en la empresa?
   const vinculo = await aplicarVinculo(procesoId, cedula).catch(() => null);

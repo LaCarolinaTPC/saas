@@ -13,6 +13,7 @@ import { ArrowLeft, ArrowRight, CalendarClock, Check, CheckCircle2, CircleAlert,
 import { AyudaCausa, useCausasDeCierre } from "@/components/contratacion/causas-cierre";
 import { CAUSAS_PRESELECCION, MEDIOS_POSTULACION, estadoInfo } from "@/lib/contratacion/constants";
 import { PASOS_INSCRIPCION, queFaltaEnElPaso, soloFaltaReingreso, type PasoInscripcion } from "@/lib/seleccion/fases";
+import { usePermisos } from "@/components/permisos/permisos-provider";
 import { SinPermiso } from "@/components/permisos/sin-permiso";
 import type { EntornoInscripcion, ModoFuente, ProcesoEnCurso, VistaInscripcion } from "@/lib/seleccion/inscripcion-servidor";
 import { decidirAntecedentes } from "@/lib/contratacion/actions";
@@ -503,6 +504,13 @@ function PasoDatos({ vista, entorno, vacantes, ocupado, correr }: { vista: Vista
   const [vacante, setVacante] = useState(vista?.vacancyId ?? vacantes[0]?.id ?? "");
   const [medio, setMedio] = useState(vista?.medio ?? "");
   const [autoriza, setAutoriza] = useState(vista?.autorizacion === "si");
+  // Plan Padrino (29-dic-2026): sin chat, lo responde quien inscribe. Ya respondido, solo se corrige en la ficha.
+  const permisos = usePermisos();
+  const [recomendado, setRecomendado] = useState<boolean | null>(vista?.recomendado ?? null);
+  const [recomendadoPor, setRecomendadoPor] = useState(vista?.recomendadoPor ?? "");
+  const yaRespondio = vista?.recomendado != null;
+  const sinChat = !vista || !vista.origen || vista.origen === "manual";
+  const puedeRecomendar = !vista || permisos("candidatos.padrino_aprobacion.editar") || (sinChat && permisos("candidatos.padrino_registro.editar"));
   // RUNT
   const cat0 = vista?.runt?.categorias?.[0];
   const [categorias, setCategorias] = useState(vista?.runt?.categorias?.map((c) => c.categoria).join(", ") ?? vista?.licencia ?? "");
@@ -519,7 +527,7 @@ function PasoDatos({ vista, entorno, vacantes, ocupado, correr }: { vista: Vista
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          correr(() => guardarPasoDatos({ procesoId: vista?.id ?? null, cedula, primerApellido: apellido, nombre, celular, vacancyId: vacante || null, medio: medio || null, autorizacion: autoriza }), "Datos guardados. Ahora el RUNT.");
+          correr(() => guardarPasoDatos({ procesoId: vista?.id ?? null, cedula, primerApellido: apellido, nombre, celular, vacancyId: vacante || null, medio: medio || null, autorizacion: autoriza, ...(yaRespondio || !puedeRecomendar ? {} : { recomendado, recomendadoPor }) }), "Datos guardados. Ahora el RUNT.");
         }}
       >
         <h2 className="text-base font-semibold text-gray-900">1. Datos y autorización</h2>
@@ -563,6 +571,33 @@ function PasoDatos({ vista, entorno, vacantes, ocupado, correr }: { vista: Vista
               ))}
             </select>
           </label>
+          <label className={etiqueta}>
+            ¿Viene recomendado? (Plan Padrino){vista ? "" : " *"}
+            <select
+              required={!vista}
+              className={campo}
+              value={recomendado == null ? "" : recomendado ? "si" : "no"}
+              onChange={(e) => setRecomendado(e.target.value === "" ? null : e.target.value === "si")}
+              disabled={yaRespondio || !puedeRecomendar}
+            >
+              <option value="">{vista ? "Sin respuesta" : "Elija sí o no"}</option>
+              <option value="si">Sí, viene recomendado</option>
+              <option value="no">No</option>
+            </select>
+            <span className="text-xs font-normal text-gray-500">
+              {yaRespondio
+                ? "Ya quedó respondido: se corrige en la ficha del candidato, con el motivo."
+                : puedeRecomendar
+                  ? "Márquelo antes de contratarlo: ese día cuenta como fecha de registro en el Plan Padrino."
+                  : "Lo marca quien tiene el permiso «Plan Padrino · registro» o «Plan Padrino · aprobación»."}
+            </span>
+          </label>
+          {recomendado === true && (
+            <label className={etiqueta}>
+              Quién lo recomendó
+              <input className={campo} value={recomendadoPor} onChange={(e) => setRecomendadoPor(e.target.value)} maxLength={120} placeholder="Nombre del padrino, si se sabe" disabled={yaRespondio || !puedeRecomendar} />
+            </label>
+          )}
         </div>
         <label className="flex items-start gap-2 rounded-lg border border-[#E2E8F0] bg-gray-50 p-3 text-sm text-gray-700">
           <input type="checkbox" className="mt-1" checked={autoriza} onChange={(e) => setAutoriza(e.target.checked)} />

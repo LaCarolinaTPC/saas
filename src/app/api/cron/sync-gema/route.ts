@@ -4,6 +4,7 @@ import { runSync } from "@/lib/gema/sync";
 import { abrirCorridaGema, cerrarCorridaGema, CorridaEnCurso } from "@/lib/gema/corridas";
 import { consolidarAbiertos } from "@/lib/financiera/consolidacion";
 import { evaluarHitos } from "@/lib/padrino/servidor";
+import { avisarHitosAprobados, avisarHitosPorAprobar } from "@/lib/padrino/aviso-aprobacion-servidor";
 import { hoyBogota } from "@/lib/padrino/datos";
 import { sincronizarControlExamenes } from "@/lib/sst/examenes-sincronizar";
 import { registrarPasosGema } from "@/lib/sincronizacion/servidor";
@@ -122,7 +123,12 @@ export async function GET(request: NextRequest) {
     // Financiera para ir aquí; un fallo suyo no oculta el resultado del sync.
     let planPadrino: Record<string, unknown>;
     try {
-      planPadrino = { ok: true, ...(await evaluarHitos(hoyBogota(), { userId: null, userEmail: "cron" })) };
+      const actor = { userId: null, userEmail: "cron" };
+      planPadrino = { ok: true, ...(await evaluarHitos(hoyBogota(), actor)) };
+      // Correo a quien aprueba, con lo que quedó por aprobar y no se ha avisado. No lanza.
+      planPadrino.aviso = await avisarHitosPorAprobar(actor);
+      // Reintenta los avisos de «ya se aprobó» que no salieron en su momento.
+      planPadrino.avisoAprobados = await avisarHitosAprobados(actor);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       console.error("[cron sync-gema] hitos del Plan Padrino:", e);

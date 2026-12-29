@@ -46,6 +46,8 @@ const ACCIONES: Record<string, string> = {
   anulacion: "Anuló el registro",
   hitos_creados: "Se crearon los hitos de pago",
   hito_por_aprobar: "Un hito se cumplió y quedó por aprobar",
+  hito_aviso_aprobacion: "Se avisó por correo que estaba por aprobar",
+  hito_aviso_aprobado: "Se avisó por correo que se aprobó, para seguir el pago",
   hito_no_causado: "Un hito no se causó",
   hitos_cancelados: "Se cancelaron los hitos siguientes",
   hito_aprobado: "Aprobó un hito",
