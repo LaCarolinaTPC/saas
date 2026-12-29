@@ -10,8 +10,10 @@ import {
 import { cambiarEstadoAviso, quitarAviso } from "@/lib/ruta/avisos-servidor";
 import { ESTADOS_AVISO, type EstadoAviso } from "@/lib/ruta/avisos-reglas";
 import { agregarGiro, calcularConOsm, cambiarGiro, cambiarLimite, quitarGiro, type ResultadoCalculo } from "@/lib/ruta/calculo-servidor";
+import { compararConBuses, leerCapaPasos, revisarDiferencia, type ResultadoPasos } from "@/lib/ruta/pasos-servidor";
+import type { CeldaPaso } from "@/lib/ruta/pasos-reglas";
 import { MANIOBRAS, type Maniobra } from "@/lib/ruta/giros-reglas";
-import { LIMITES_KPH } from "@/lib/ruta/propuesta-reglas";
+import { LIMITES_KPH, type CambiosGiro } from "@/lib/ruta/propuesta-reglas";
 
 type Resultado<T = undefined> = { success: true; data?: T } | { success: false; error: string };
 
@@ -37,10 +39,14 @@ const rutaValida = (ruta: string) => {
   return r;
 };
 
-async function correr<T>(fn: () => Promise<T>): Promise<Resultado<T>> {
+/**
+ * Con `releer` en false la respuesta no trae la página de nuevo: es para los
+ * cambios de un clic, que la pantalla ya muestra (use-guia-rapida.ts).
+ */
+async function correr<T>(fn: () => Promise<T>, releer = true): Promise<Resultado<T>> {
   try {
     const data = await fn();
-    revalidatePath("/guia-rutas", "layout");
+    if (releer) revalidatePath("/guia-rutas", "layout");
     return { success: true, data };
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : String(e) };
@@ -104,13 +110,12 @@ export async function quitarFoto(id: string): Promise<Resultado> {
   });
 }
 
-export async function cambiarEstadoDeAviso(id: string, ruta: string, estado: EstadoAviso): Promise<Resultado> {
+export async function cambiarEstadoDeAviso(id: string, ruta: string, estado: EstadoAviso): Promise<Resultado<string>> {
   return correr(async () => {
     const perms = await exigirGuia();
     if (!ESTADOS_AVISO.includes(estado)) throw new Error("Estado no válido.");
-    await cambiarEstadoAviso(idValido(id), rutaValida(ruta), estado, perms.userEmail);
-    return undefined;
-  });
+    return cambiarEstadoAviso(idValido(id), rutaValida(ruta), estado, perms.userEmail);
+  }, false);
 }
 
 export async function quitarAvisoDeRuta(id: string, ruta: string): Promise<Resultado> {
@@ -146,18 +151,17 @@ export async function calcularGuiaConMapa(ruta: string): Promise<Resultado<Resul
 export async function guardarGiro(
   ruta: string,
   id: string,
-  cambios: { maniobra?: Maniobra; calle?: string | null; apagado?: boolean; dificil?: boolean }
-): Promise<Resultado> {
+  cambios: CambiosGiro
+): Promise<Resultado<string>> {
   return correr(async () => {
     const perms = await exigirGuia();
-    const c: Parameters<typeof cambiarGiro>[2] = {};
+    const c: CambiosGiro = {};
     if (cambios.maniobra !== undefined) c.maniobra = maniobraValida(cambios.maniobra);
     if (cambios.calle !== undefined) c.calle = calleValida(cambios.calle);
     if (cambios.apagado !== undefined) c.apagado = Boolean(cambios.apagado);
     if (cambios.dificil !== undefined) c.dificil = Boolean(cambios.dificil);
-    await cambiarGiro(rutaValida(ruta), idValido(id), c, perms.userEmail);
-    return undefined;
-  });
+    return cambiarGiro(rutaValida(ruta), idValido(id), c, perms.userEmail);
+  }, false);
 }
 
 export async function nuevoGiro(ruta: string, avanceM: number, maniobra: Maniobra, calle: string | null): Promise<Resultado<string>> {
@@ -167,20 +171,42 @@ export async function nuevoGiro(ruta: string, avanceM: number, maniobra: Maniobr
   });
 }
 
-export async function eliminarGiro(ruta: string, id: string): Promise<Resultado> {
+export async function eliminarGiro(ruta: string, id: string): Promise<Resultado<string>> {
   return correr(async () => {
     const perms = await exigirGuia();
-    await quitarGiro(rutaValida(ruta), idValido(id), perms.userEmail);
-    return undefined;
-  });
+    return quitarGiro(rutaValida(ruta), idValido(id), perms.userEmail);
+  }, false);
 }
 
 /** `kph` null: vuelve al límite propuesto. */
-export async function guardarLimite(ruta: string, desdeM: number, hastaM: number, kph: number | null): Promise<Resultado> {
+export async function guardarLimite(ruta: string, desdeM: number, hastaM: number, kph: number | null): Promise<Resultado<string>> {
   return correr(async () => {
     const perms = await exigirGuia();
     if (kph !== null && !(LIMITES_KPH as readonly number[]).includes(kph)) throw new Error("Límite no válido.");
-    await cambiarLimite(rutaValida(ruta), metros(desdeM), metros(hastaM), kph, perms.userEmail);
+    return cambiarLimite(rutaValida(ruta), metros(desdeM), metros(hastaM), kph, perms.userEmail);
+  }, false);
+}
+
+/** Trae de GEMA el recorrido de unos viajes y los compara con el trazado (hasta un minuto). */
+export async function traerPasosDeGema(ruta: string): Promise<Resultado<ResultadoPasos>> {
+  return correr(async () => {
+    const perms = await exigirGuia();
+    return compararConBuses(rutaValida(ruta), perms.userEmail);
+  });
+}
+
+export async function capaDePasos(ruta: string): Promise<Resultado<CeldaPaso[]>> {
+  return correr(async () => {
+    const perms = await getCurrentPermissions();
+    if (!perms.isAdmin && !tienePermiso(perms, "guia_rutas.ver")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para ver la guía de las rutas."));
+    return leerCapaPasos(rutaValida(ruta));
+  }, false);
+}
+
+export async function marcarDiferencia(ruta: string, desdeM: number, hastaM: number, revisada: boolean): Promise<Resultado> {
+  return correr(async () => {
+    const perms = await exigirGuia();
+    await revisarDiferencia(rutaValida(ruta), metros(desdeM), metros(hastaM), Boolean(revisada), perms.userEmail);
     return undefined;
   });
 }

@@ -16,7 +16,8 @@ import {
 import { grabar, leerEnVozAlta, prepararAudio, type AudioListo, type Grabacion } from "@/lib/ruta/audio-navegador";
 import type { AvisoGuia } from "@/lib/ruta/avisos-servidor";
 import { streetViewEnAvance } from "@/lib/ruta/street-view";
-import { cambiarEstadoDeAviso, quitarAvisoDeRuta } from "./actions";
+import { quitarAvisoDeRuta } from "./actions";
+import type { CambioRapido } from "./use-guia-rapida";
 import type { AvisoMapa, PuntoMapa } from "./mapa-guia";
 
 const MapaGuia = dynamic(() => import("./mapa-guia"), {
@@ -113,7 +114,7 @@ function sitio(anclas: { avance_m: number; avance_fin_m: number | null }[]): str
  * la tableta y se escoge cómo suena (la voz lee, una grabación o nada). La
  * grabación se hace aquí con el micrófono o se sube como archivo.
  */
-export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, alCambiar }: {
+export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, cambiar: cambiarRapido, alCambiar }: {
   ruta: string;
   linea: Coord[];
   /** Puntos de marcación, para ubicarse en el mapa. */
@@ -121,6 +122,7 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, a
   avisos: AvisoGuia[];
   error: string | null;
   puedeEditar: boolean;
+  cambiar: (c: CambioRapido) => void;
   alCambiar: () => void;
 }) {
   const [form, setForm] = useState<Formulario | null>(null);
@@ -296,18 +298,7 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, error, puedeEditar, a
   };
 
   /** Encender o apagar desde la lista, sin abrir el aviso. */
-  const alternar = async (a: AvisoGuia) => {
-    setOcupado(true);
-    try {
-      const r = await cambiarEstadoDeAviso(a.id, ruta, a.estado === "publicado" ? "apagado" : "publicado");
-      if (!r.success) toast.error(r.error);
-      else alCambiar();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setOcupado(false);
-    }
-  };
+  const alternar = (a: AvisoGuia) => cambiarRapido({ que: "aviso", id: a.id, estado: a.estado === "publicado" ? "apagado" : "publicado" });
 
   const eliminar = async () => {
     if (!form?.id) return;

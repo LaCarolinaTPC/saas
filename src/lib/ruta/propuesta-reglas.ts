@@ -87,6 +87,22 @@ export function unirGiros(
   return { giros: giros.sort((a, b) => a.avance_m - b.avance_m), perdidos };
 }
 
+export interface CambiosGiro {
+  maniobra?: Maniobra;
+  calle?: string | null;
+  apagado?: boolean;
+  dificil?: boolean;
+}
+
+/** Cambia un giro. Corregir la maniobra o la calle lo protege del próximo cálculo. */
+export function aplicarGiro(giros: GiroGuia[], id: string, cambios: CambiosGiro): GiroGuia[] {
+  return giros.map((g) => {
+    if (g.id !== id) return g;
+    const n = { ...g, ...cambios };
+    return { ...n, corregido: g.corregido || n.maniobra !== g.maniobra || n.calle !== g.calle };
+  });
+}
+
 /** Pone un tramo de Operativo encima de los demás. */
 function encima(base: LimiteGuia[], nuevo: LimiteGuia): LimiteGuia[] {
   const out: LimiteGuia[] = [];

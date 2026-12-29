@@ -6,8 +6,8 @@
  * Un viaje suelto no prueba nada (un desvío por un cierre, un GPS malo): cada
  * viaje vota por celdas del trazado y solo cuenta lo que hace la mayoría.
  */
-import { DIF_RUMBO_MAX_GRADOS, difAngular, rumbo, type LineaIndexada } from "../operativo/rutas-gps-reglas";
-import { distanciaM, type Coord } from "../operativo/rutas-kml-reglas";
+import { DIF_RUMBO_MAX_GRADOS, difAngular, proyectar, rumbo, type LineaIndexada } from "../operativo/rutas-gps-reglas";
+import { distanciaM, proyector, type Coord } from "../operativo/rutas-kml-reglas";
 import { candidatos, longitudDe, proyectarEnVentana, rumboEnAvance } from "./avance-reglas";
 
 /** Más lejos que esto del trazado, el bus va por otra parte (GPS y ancho de la vía incluidos). */
@@ -141,5 +141,65 @@ export function diferenciasDePasos(linea: LineaIndexada, viajes: Coord[][], tole
       if (fueras.length) lejos.push(Math.max(...fueras));
     }
     return { desde_m: Math.round(g.desde), hasta_m: Math.round(g.hasta), distancia_m: Math.round(mediana(lejos)), viajes: lejos.length, de };
+  });
+}
+
+// ── Lo que se guarda y se muestra ───────────────────────────────────────────
+
+/** Un sitio por donde pasaron: longitud, latitud, cuántos viajes, y 1 si queda por fuera del trazado. */
+export type CeldaPaso = [number, number, number, 0 | 1];
+
+/** Tamaño de las celdas de la capa. */
+const CELDA_CAPA_M = 20;
+
+/** Junta las lecturas de todos los viajes en celdas de 20 m: cada viaje cuenta una vez por celda. */
+export function densidadDePasos(linea: LineaIndexada, viajes: Coord[][], toleranciaM = PASO_TOLERANCIA_M): CeldaPaso[] {
+  const p = proyector(linea.latRef);
+  const celdas = new Map<string, { lon: number; lat: number; n: number; viajes: Set<number> }>();
+  viajes.forEach((v, i) => {
+    for (const q of v) {
+      const [x, y] = p(q);
+      const k = `${Math.floor(x / CELDA_CAPA_M)},${Math.floor(y / CELDA_CAPA_M)}`;
+      const c = celdas.get(k) ?? { lon: 0, lat: 0, n: 0, viajes: new Set<number>() };
+      c.lon += q[0];
+      c.lat += q[1];
+      c.n++;
+      c.viajes.add(i);
+      celdas.set(k, c);
+    }
+  });
+  const r5 = (n: number) => Math.round(n * 1e5) / 1e5;
+  return [...celdas.values()].map((c) => {
+    const en: Coord = [c.lon / c.n, c.lat / c.n];
+    return [r5(en[0]), r5(en[1]), c.viajes.size, proyectar(linea, en).distanciaM > toleranciaM ? 1 : 0];
+  });
+}
+
+export interface DiferenciaGuia extends DiferenciaPaso {
+  /** Una persona la miró y el trazado está bien (o es un desvío pasajero). */
+  revisada: boolean;
+  revisada_por: string | null;
+}
+
+/** `ruta_guias.pasos_diferencias`. */
+export interface PasosGuia {
+  consultado_at: string;
+  /** Trazado con el que se comparó. */
+  kml_id: number;
+  viajes: number;
+  buses: number;
+  desde: string;
+  hasta: string;
+  diferencias: DiferenciaGuia[];
+}
+
+/** Conserva lo revisado si la diferencia es la misma (se cruzan en más de la mitad) y el trazado no cambió. */
+export function conRevision(nuevas: DiferenciaPaso[], previas: DiferenciaGuia[]): DiferenciaGuia[] {
+  return nuevas.map((d) => {
+    const misma = previas.find((x) => {
+      const cruce = Math.min(d.hasta_m, x.hasta_m) - Math.max(d.desde_m, x.desde_m);
+      return x.revisada && cruce > 0.5 * Math.max(d.hasta_m - d.desde_m, x.hasta_m - x.desde_m);
+    });
+    return { ...d, revisada: Boolean(misma), revisada_por: misma?.revisada_por ?? null };
   });
 }

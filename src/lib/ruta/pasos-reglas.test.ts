@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { indexarLinea } from "../operativo/rutas-gps-reglas";
 import type { Coord } from "../operativo/rutas-kml-reglas";
-import { diferenciasDePasos, seguirViaje } from "./pasos-reglas";
+import { conRevision, densidadDePasos, diferenciasDePasos, seguirViaje } from "./pasos-reglas";
 import { streetViewEnAvance } from "./street-view";
 
 // Metros a grados cerca de Barranquilla (lat 11°).
@@ -89,6 +89,21 @@ test("ruta que sale y llega a la misma terminal: da vueltas en el patio y no con
   const t = seguirViaje(terminal, viaje);
   const dentro = t.filter((x) => x.fueraM == null).reduce((s, x) => s + x.hastaM - x.desdeM, 0);
   assert.ok(dentro > 14_500, `por el trazado ${dentro} de unos 14.940 m`);
+});
+
+test("la capa cuenta cada viaje una vez por celda y separa lo que va por fuera", () => {
+  const c = densidadDePasos(linea, [lecturas(DESVIO), lecturas(DESVIO), lecturas(VERTICES)]);
+  const fuera = c.filter((x) => x[3] === 1);
+  assert.ok(fuera.length > 5 && fuera.every((x) => x[2] === 2), JSON.stringify(fuera.slice(0, 3)));
+  assert.ok(Math.max(...c.map((x) => x[2])) === 3);
+  assert.ok(c.some((x) => x[3] === 0));
+});
+
+test("al traer viajes de nuevo se conserva lo revisado solo si es el mismo tramo", () => {
+  const d = { desde_m: 1000, hasta_m: 2000, distancia_m: 100, viajes: 9, de: 10 };
+  const previas = [{ ...d, desde_m: 1050, hasta_m: 2050, revisada: true, revisada_por: "a@b.co" }];
+  const r = conRevision([d, { ...d, desde_m: 1900, hasta_m: 3000 }], previas);
+  assert.deepEqual(r.map((x) => [x.revisada, x.revisada_por]), [[true, "a@b.co"], [false, null]]);
 });
 
 test("Street View mira hacia donde va la ruta: distinto en la ida y en la vuelta", () => {

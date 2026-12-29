@@ -108,11 +108,13 @@ async function trazadoDe(ruta: string): Promise<{ id: number; linea: Coord[] }> 
 }
 
 /** Anota en la guía de la ruta quién la tocó (crea la fila si falta). */
-async function tocarGuia(ruta: string, email: string | null): Promise<void> {
+async function tocarGuia(ruta: string, email: string | null): Promise<string> {
+  const ahora = new Date().toISOString();
   const { error } = await createAdminClient()
     .from("ruta_guias")
-    .upsert({ ruta, updated_by: email, updated_at: new Date().toISOString() }, { onConflict: "ruta" });
+    .upsert({ ruta, updated_by: email, updated_at: ahora }, { onConflict: "ruta" });
   if (error) console.error("ruta_guias (tocar):", error.message);
+  return ahora;
 }
 
 async function borrarAudio(archivo: string | null | undefined): Promise<void> {
@@ -231,14 +233,14 @@ export async function guardarAviso(input: {
   }
 }
 
-export async function cambiarEstadoAviso(id: string, ruta: string, estado: EstadoAviso, email: string | null): Promise<void> {
+export async function cambiarEstadoAviso(id: string, ruta: string, estado: EstadoAviso, email: string | null): Promise<string> {
   await avisoDeRuta(id, ruta);
   const { error } = await createAdminClient()
     .from("ruta_avisos")
     .update({ estado, updated_by: email, updated_at: new Date().toISOString() })
     .eq("id", id);
   if (error) throw new Error(error.message);
-  await tocarGuia(ruta, email);
+  return tocarGuia(ruta, email);
 }
 
 /** Borra un aviso propio, con su grabación. */

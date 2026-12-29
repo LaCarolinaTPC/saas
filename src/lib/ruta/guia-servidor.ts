@@ -13,6 +13,7 @@ import { sumarDias } from "@/lib/operativo/velocidad-reglas";
 import { indexarLinea } from "@/lib/operativo/rutas-gps-reglas";
 import type { Coord } from "@/lib/operativo/rutas-kml-reglas";
 import { longitudDe } from "./avance-reglas";
+import type { PasosGuia } from "./pasos-reglas";
 import type { GiroGuia, LimiteGuia } from "./propuesta-reglas";
 import {
   moverPunto, planillaDesdeGema, ubicarEnOrden, type FilaGema, type Geocerca, type OrigenPunto, type PuntoPlanilla,
@@ -38,6 +39,8 @@ export interface GuiaRuta {
   estado: string;
   giros: GiroGuia[];
   limites: LimiteGuia[];
+  /** Comparación con los buses; null si no se ha hecho. */
+  pasos_diferencias: PasosGuia | null;
   updated_by: string | null;
   updated_at: string;
 }
@@ -89,7 +92,7 @@ export interface DatosGuia {
   planilla: PuntoPlanilla[];
 }
 
-const COLS_GUIA = "ruta, kml_id, salida_texto, tiempo_aviso, tiempo_margen_min, estado, giros, limites, updated_by, updated_at";
+const COLS_GUIA = "ruta, kml_id, salida_texto, tiempo_aviso, tiempo_margen_min, estado, giros, limites, pasos_diferencias, updated_by, updated_at";
 const COLS_PUNTO = "id, ruta, abreviatura, nombre, orden, lat, lon, radio_m, avance_m, origen, confirmado, confirmado_por, confirmado_at";
 const COLS_FOTO = "id, punto_id, salida_ruta, orden, archivo, ancho, alto, tomada_at, created_by, created_at";
 

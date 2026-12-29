@@ -12,7 +12,8 @@ import { pasadasEnClic } from "@/lib/ruta/avisos-reglas";
 import { MANIOBRAS, type Maniobra } from "@/lib/ruta/giros-reglas";
 import { LIMITES_KPH, type GiroGuia, type LimiteGuia } from "@/lib/ruta/propuesta-reglas";
 import { streetViewEnAvance } from "@/lib/ruta/street-view";
-import { eliminarGiro, guardarGiro, guardarLimite, nuevoGiro } from "./actions";
+import { nuevoGiro } from "./actions";
+import type { CambioRapido } from "./use-guia-rapida";
 import type { MarcaMapa, PuntoMapa, TramoMapa } from "./mapa-guia";
 
 const MapaGuia = dynamic(() => import("./mapa-guia"), {
@@ -70,7 +71,6 @@ function useAccion(alCambiar: () => void) {
   return { ocupado, hacer };
 }
 
-/** Se queda hasta que la pantalla muestra lo guardado. */
 function Guardando({ si }: { si: boolean }) {
   return si ? (
     <span role="status" className="inline-flex shrink-0 items-center gap-1 text-xs text-gray-500">
@@ -98,22 +98,22 @@ function useIrA(sel: string | null) {
 
 const LISTA_CLS = "max-h-[560px] divide-y divide-[#F1F5F9] overflow-y-auto";
 
-export function GirosPanel({ ruta, linea, puntos, giros, puedeEditar, refrescando, alCambiar }: {
+export function GirosPanel({ ruta, linea, puntos, giros, puedeEditar, guardando, cambiar, alCambiar }: {
   ruta: string;
   linea: Coord[];
   puntos: PuntoMapa[];
   giros: GiroGuia[];
   puedeEditar: boolean;
-  /** Ya guardó y está volviendo a leer los datos. */
-  refrescando: boolean;
+  /** Hay cambios saliendo por detrás; no impide seguir. */
+  guardando: boolean;
+  cambiar: (c: CambioRapido, exito?: string) => void;
   alCambiar: () => void;
 }) {
   const [sel, setSel] = useState<string | null>(null);
   const [agregando, setAgregando] = useState(false);
   /** Donde se hizo clic la ruta pasa varias veces: hay que escoger. */
   const [pasadas, setPasadas] = useState<number[]>([]);
-  const { ocupado: guardando, hacer } = useAccion(alCambiar);
-  const ocupado = guardando || refrescando;
+  const { ocupado, hacer } = useAccion(alCambiar);
   const idx = useMemo(() => indexarLinea(linea), [linea]);
   const lista = useIrA(sel);
 
@@ -210,29 +210,29 @@ export function GirosPanel({ ruta, linea, puntos, giros, puedeEditar, refrescand
                         key={`${g.id}-${g.maniobra}-${g.calle}`}
                         giro={g}
                         ocupado={ocupado}
-                        guardar={(maniobra, calle) => hacer(() => guardarGiro(ruta, g.id, { maniobra, calle }), "Giro guardado")}
+                        guardar={(maniobra, calle) => cambiar({ que: "giro", id: g.id, cambios: { maniobra, calle } }, "Giro guardado")}
                       />
                     )}
                     <div className="flex flex-wrap items-center gap-2">
                       {puedeEditar && (
                         <>
-                          <button type="button" className={btnCls} disabled={ocupado} onClick={() => hacer(() => guardarGiro(ruta, g.id, { apagado: !g.apagado }))}>
+                          <button type="button" className={btnCls} disabled={ocupado} onClick={() => cambiar({ que: "giro", id: g.id, cambios: { apagado: !g.apagado } })}>
                             {g.apagado ? "Encender" : "Apagar"}
                           </button>
-                          <button type="button" className={btnCls} disabled={ocupado} onClick={() => hacer(() => guardarGiro(ruta, g.id, { dificil: !g.dificil }))}>
+                          <button type="button" className={btnCls} disabled={ocupado} onClick={() => cambiar({ que: "giro", id: g.id, cambios: { dificil: !g.dificil } })}>
                             {g.dificil ? "Quitar «difícil»" : "Marcar difícil"}
                           </button>
                         </>
                       )}
                       <StreetView url={streetViewEnAvance(idx, Math.max(0, g.avance_m - 25))} />
-                      <Guardando si={ocupado} />
+                      <Guardando si={guardando} />
                       {puedeEditar && g.origen === "manual" && (
                         <button
                           type="button"
                           className={`${btnCls} text-red-700`}
                           disabled={ocupado}
                           onClick={async () => {
-                            if (await confirmar("¿Quitar este giro agregado a mano?")) await hacer(() => eliminarGiro(ruta, g.id), "Giro quitado");
+                            if (await confirmar("¿Quitar este giro agregado a mano?")) cambiar({ que: "quitar_giro", id: g.id }, "Giro quitado");
                           }}
                         >
                           <Trash2 className="h-3.5 w-3.5" /> Quitar
@@ -278,19 +278,16 @@ function FormGiro({ giro, ocupado, guardar }: { giro: GiroGuia; ocupado: boolean
   );
 }
 
-export function LimitesPanel({ ruta, linea, puntos, limites, puedeEditar, refrescando, alCambiar }: {
-  ruta: string;
+export function LimitesPanel({ linea, puntos, limites, puedeEditar, guardando, cambiar }: {
   linea: Coord[];
   puntos: PuntoMapa[];
   limites: LimiteGuia[];
   puedeEditar: boolean;
-  /** Ya guardó y está volviendo a leer los datos. */
-  refrescando: boolean;
-  alCambiar: () => void;
+  /** Hay cambios saliendo por detrás; no impide seguir. */
+  guardando: boolean;
+  cambiar: (c: CambioRapido, exito?: string) => void;
 }) {
   const [sel, setSel] = useState<string | null>(null);
-  const { ocupado: guardando, hacer } = useAccion(alCambiar);
-  const ocupado = guardando || refrescando;
   const idx = useMemo(() => indexarLinea(linea), [linea]);
   const lista = useIrA(sel);
   const llave = (l: LimiteGuia) => `${l.desde_m}-${l.hasta_m}`;
@@ -347,20 +344,19 @@ export function LimitesPanel({ ruta, linea, puntos, limites, puedeEditar, refres
                           <select
                             className={`${inputCls} mt-0.5 block w-24`}
                             value={l.kph}
-                            disabled={ocupado}
-                            onChange={(e) => { const v = Number(e.target.value); void hacer(() => guardarLimite(ruta, l.desde_m, l.hasta_m, v), "Límite guardado"); }}
+                            onChange={(e) => cambiar({ que: "limite", desdeM: l.desde_m, hastaM: l.hasta_m, kph: Number(e.target.value) })}
                           >
                             {[...new Set([...LIMITES_KPH, l.kph])].sort((a, b) => a - b).map((k) => <option key={k} value={k}>{k}</option>)}
                           </select>
                         </label>
                       )}
                       {puedeEditar && l.fuente === "operativo" && l.propuesto && (
-                        <button type="button" className={btnCls} disabled={ocupado} onClick={() => hacer(() => guardarLimite(ruta, l.desde_m, l.hasta_m, null), "Volvió al límite propuesto")}>
+                        <button type="button" className={btnCls} onClick={() => cambiar({ que: "limite", desdeM: l.desde_m, hastaM: l.hasta_m, kph: null })}>
                           <Undo2 className="h-3.5 w-3.5" /> Volver a {l.propuesto.kph}
                         </button>
                       )}
                       <StreetView url={streetViewEnAvance(idx, l.desde_m + 5)} />
-                      <Guardando si={ocupado} />
+                      <Guardando si={guardando} />
                     </div>
                   )}
                 </li>

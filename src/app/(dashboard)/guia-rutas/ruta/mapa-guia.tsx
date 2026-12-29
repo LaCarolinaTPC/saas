@@ -5,6 +5,7 @@ import type * as LType from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { distanciaM, type Coord } from "@/lib/operativo/rutas-kml-reglas";
 import { rumbo } from "@/lib/operativo/rutas-gps-reglas";
+import type { CeldaPaso } from "@/lib/ruta/pasos-reglas";
 
 export interface PuntoMapa {
   id: string;
@@ -84,7 +85,7 @@ function flechas(linea: Coord[]): { pos: Coord; grados: number }[] {
  */
 export default function MapaGuia({
   linea, puntos, seleccionado, redibujar, onSeleccionar, onMover, avisosRuta, avisoSel, onAviso, borrador, onClicMapa,
-  marcas, tramos, marcaSel, onMarca, className = "h-[620px]",
+  marcas, tramos, marcaSel, onMarca, pasos, className = "h-[620px]",
 }: {
   linea: Coord[];
   puntos: PuntoMapa[];
@@ -108,6 +109,8 @@ export default function MapaGuia({
   /** La marca o el tramo escogido. */
   marcaSel?: string | null;
   onMarca?: (id: string) => void;
+  /** Por dónde pasaron los buses. */
+  pasos?: CeldaPaso[];
   className?: string;
 }) {
   const divRef = useRef<HTMLDivElement>(null);
@@ -117,6 +120,7 @@ export default function MapaGuia({
   const avisosRef = useRef<LType.LayerGroup | null>(null);
   const focoAvisoRef = useRef<string | null>(null);
   const marcasRef = useRef<LType.LayerGroup | null>(null);
+  const pasosRef = useRef<LType.LayerGroup | null>(null);
   const focoMarcaRef = useRef<string | null>(null);
   const encuadradoRef = useRef(false);
   const focoRef = useRef<string | null>(null);
@@ -149,6 +153,11 @@ export default function MapaGuia({
     puntosRef.current = L.layerGroup().addTo(map);
     avisosRef.current = L.layerGroup().addTo(map);
     marcasRef.current = L.layerGroup().addTo(map);
+    // Encima de la línea y sin recibir clics: son miles de puntos.
+    const panel = map.createPane("pasos");
+    panel.style.zIndex = "450";
+    panel.style.pointerEvents = "none";
+    pasosRef.current = L.layerGroup().addTo(map);
     map.on("click", (e) => avisos.current.onClicMapa?.(e.latlng.lat, e.latlng.lng));
     const obs = new ResizeObserver(() => map.invalidateSize());
     obs.observe(divRef.current);
@@ -160,6 +169,7 @@ export default function MapaGuia({
       puntosRef.current = null;
       avisosRef.current = null;
       marcasRef.current = null;
+      pasosRef.current = null;
       encuadradoRef.current = false;
     };
   }, [L]);
@@ -259,6 +269,26 @@ export default function MapaGuia({
     }
     if (borrador) pintar(borrador, COLOR_AVISO[borrador.tipo], true, null);
   }, [L, avisosRuta, avisoSel, borrador]);
+
+  // Por dónde pasaron los buses: más fuerte donde pasaron más viajes.
+  useEffect(() => {
+    const grupo = pasosRef.current;
+    if (!L || !grupo) return;
+    grupo.clearLayers();
+    if (!pasos?.length) return;
+    const renderer = L.canvas({ pane: "pasos", padding: 0.3 });
+    for (const [lon, lat, n, fuera] of pasos) {
+      L.circleMarker([lat, lon], {
+        renderer,
+        pane: "pasos",
+        interactive: false,
+        stroke: false,
+        radius: fuera ? 4 : 2.5,
+        fillColor: fuera ? "#EA580C" : "#0891B2",
+        fillOpacity: Math.min(0.9, 0.35 + n * 0.15),
+      }).addTo(grupo);
+    }
+  }, [L, pasos]);
 
   // Giros y tramos de límite.
   useEffect(() => {

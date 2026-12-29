@@ -13,6 +13,8 @@ import { calcularGuiaConMapa, cambiarRadio, confirmarPunto, guardarAjustes, move
 import type { PuntoMapa } from "./mapa-guia";
 import type { AvisoGuia } from "@/lib/ruta/avisos-servidor";
 import { AvisosPanel } from "./avisos-panel";
+import { PasosPanel } from "./pasos-panel";
+import { useGuiaRapida } from "./use-guia-rapida";
 import { GirosPanel, LimitesPanel } from "./calles-panel";
 
 const MapaGuia = dynamic(() => import("./mapa-guia"), {
@@ -170,7 +172,7 @@ function MinutosPorHora({ planilla }: { planilla: PuntoPlanilla | undefined }) {
   );
 }
 
-export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
+export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, puedeEditar }: {
   datos: DatosGuia;
   avisos: AvisoGuia[];
   /** No se pudieron leer los avisos (falta su migración). */
@@ -178,7 +180,7 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
   puedeEditar: boolean;
 }) {
   const router = useRouter();
-  const [pestana, setPestana] = useState<"puntos" | "giros" | "limites" | "avisos">("puntos");
+  const [pestana, setPestana] = useState<"puntos" | "pasos" | "giros" | "limites" | "avisos">("puntos");
   const [pendiente, iniciar] = useTransition();
   const [ocupado, setOcupado] = useState(false);
   const [seleccionado, setSeleccionado] = useState<string | null>(null);
@@ -187,8 +189,14 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
   const [calculando, setCalculando] = useState(false);
 
   const { ruta, trazado, guia, puntos, fotos, planilla } = datos;
-  const giros = guia?.giros ?? [];
-  const limites = guia?.limites ?? [];
+  const deServidor = useMemo(
+    () => ({ giros: datos.guia?.giros ?? [], limites: datos.guia?.limites ?? [], avisos: avisosServidor, sello: datos.guia?.updated_at ?? null }),
+    [datos, avisosServidor]
+  );
+  const { giros, limites, avisos, guardando, cambiar } = useGuiaRapida(ruta, trazado?.linea ?? null, deServidor);
+  const pasos = guia?.pasos_diferencias ?? null;
+  /** Tramos del trazado por donde no pasan los buses, sin revisar. */
+  const porCorregir = pasos && pasos.kml_id === trazado?.id ? pasos.diferencias.filter((d) => !d.revisada) : [];
   // Calculados con un trazado anterior.
   const girosViejos = Boolean(trazado && giros.some((g) => g.kml_id !== trazado.id));
   const [salidaTexto, setSalidaTexto] = useState(guia?.salida_texto ?? "");
@@ -224,7 +232,8 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
     if (!r.success) toast.error(r.error ?? "No se pudo guardar.");
     else if (exito) toast.success(exito);
     setRedibujar((n) => n + 1);
-    refrescar();
+    // La acción ya trae la página al día; si falló, se relee por si otra persona cambió algo.
+    if (!r.success) refrescar();
     return r.success;
   };
 
@@ -241,7 +250,6 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
     setAvisosGema(d.avisos);
     toast.success(`GEMA: ${d.nuevos} nuevos, ${d.actualizados} actualizados, ${d.respetados} sin tocar${d.quitados ? `, ${d.quitados} quitados` : ""}`);
     setRedibujar((n) => n + 1);
-    refrescar();
   };
 
   const calcular = async () => {
@@ -256,7 +264,6 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
       const d = r.data!;
       toast.success(`Mapa: ${d.giros} giros, ${d.limites} tramos de límite y ${d.avisos} avisos (${d.avisosNuevos} nuevos)`);
       if (d.perdidos) toast.warning(`${d.perdidos} correcciones a mano ya no caben en el trazado y se quitaron. Revise los giros y los límites.`, { duration: 15_000 });
-      refrescar();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -288,12 +295,12 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
           {puntos.length > 0 && sinFoto > 0 && <> · <b className="text-amber-700">{sinFoto} sin foto</b></>}
           {" · "}<b className="text-gray-900">{avisos.length}</b> aviso{avisos.length === 1 ? "" : "s"}
         </p>
-        {puedeEditar && pestana !== "puntos" && !errorAvisos && (
+        {puedeEditar && pestana !== "puntos" && pestana !== "pasos" && !errorAvisos && (
           <button
             type="button"
             className={btnPrimario}
             onClick={calcular}
-            disabled={calculando || trabajando}
+            disabled={calculando || trabajando || guardando}
             title="Saca los giros, los límites y los avisos de colegios, cámaras, glorietas y puentes de OpenStreetMap"
           >
             {calculando ? <Loader2 className="h-4 w-4 animate-spin" /> : <MapaIcono className="h-4 w-4" />}
@@ -307,6 +314,13 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
           </button>
         )}
       </div>
+
+      {porCorregir.length > 0 && pestana !== "pasos" && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          Los buses no pasan por el trazado en {porCorregir.map((d) => `el km ${km(d.desde_m)} a ${km(d.hasta_m)}`).join(" y en ")}. Lo que revise ahí va a cambiar cuando se corrija.{" "}
+          <button type="button" className="font-semibold underline" onClick={() => setPestana("pasos")}>Ver por dónde pasan</button>
+        </div>
+      )}
 
       {girosViejos && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
@@ -326,7 +340,7 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
       )}
 
       <div className="flex gap-1 border-b border-[#E2E8F0]" role="tablist">
-        {([["puntos", "Puntos de marcación"], ["giros", `Giros (${giros.length})`], ["limites", "Límites"], ["avisos", `Avisos (${avisos.length})`]] as const).map(([k, texto]) => (
+        {([["puntos", "Puntos de marcación"], ["pasos", `Por dónde pasan${porCorregir.length ? ` (${porCorregir.length})` : ""}`], ["giros", `Giros (${giros.length})`], ["limites", "Límites"], ["avisos", `Avisos (${avisos.length})`]] as const).map(([k, texto]) => (
           <button
             key={k}
             type="button"
@@ -340,16 +354,20 @@ export function GuiaClient({ datos, avisos, errorAvisos, puedeEditar }: {
         ))}
       </div>
 
+      {pestana === "pasos" && (
+        <PasosPanel ruta={ruta} linea={trazado.linea} kmlId={trazado.id} puntos={puntosMapa} pasos={pasos} puedeEditar={puedeEditar} alCambiar={refrescar} />
+      )}
+
       {pestana === "giros" && (
-        <GirosPanel ruta={ruta} linea={trazado.linea} puntos={puntosMapa} giros={giros} puedeEditar={puedeEditar} refrescando={pendiente} alCambiar={refrescar} />
+        <GirosPanel ruta={ruta} linea={trazado.linea} puntos={puntosMapa} giros={giros} puedeEditar={puedeEditar} guardando={guardando} cambiar={cambiar} alCambiar={refrescar} />
       )}
 
       {pestana === "limites" && (
-        <LimitesPanel ruta={ruta} linea={trazado.linea} puntos={puntosMapa} limites={limites} puedeEditar={puedeEditar} refrescando={pendiente} alCambiar={refrescar} />
+        <LimitesPanel linea={trazado.linea} puntos={puntosMapa} limites={limites} puedeEditar={puedeEditar} guardando={guardando} cambiar={cambiar} />
       )}
 
       {pestana === "avisos" && (
-        <AvisosPanel ruta={ruta} linea={trazado.linea} puntos={puntosMapa} avisos={avisos} error={errorAvisos} puedeEditar={puedeEditar} alCambiar={refrescar} />
+        <AvisosPanel ruta={ruta} linea={trazado.linea} puntos={puntosMapa} avisos={avisos} error={errorAvisos} puedeEditar={puedeEditar} cambiar={cambiar} alCambiar={refrescar} />
       )}
 
       {pestana === "puntos" && (

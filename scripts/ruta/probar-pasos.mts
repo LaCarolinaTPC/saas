@@ -10,11 +10,12 @@
  */
 import fs from "node:fs";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { callProc, closeGemaPool } from "@/lib/gema/client";
+import { closeGemaPool } from "@/lib/gema/client";
 import { indexarLinea } from "@/lib/operativo/rutas-gps-reglas";
 import type { Coord } from "@/lib/operativo/rutas-kml-reglas";
 import { longitudDe } from "@/lib/ruta/avance-reglas";
 import { diferenciasDePasos, seguirViaje } from "@/lib/ruta/pasos-reglas";
+import { traerRecorridos, type RecorridoGema } from "@/lib/ruta/pasos-servidor";
 import { streetViewEnAvance } from "@/lib/ruta/street-view";
 
 const ruta = process.argv[2] ?? "A - 16 MIRAMAR";
@@ -22,36 +23,9 @@ const cuantos = Math.min(40, Math.max(3, Number(process.argv[3]) || 20));
 const archivo = process.argv[4];
 const db = createAdminClient();
 
-interface Recorrido { viaje: string; puntos: Coord[] }
-
-async function bajar(): Promise<Recorrido[]> {
+async function bajar(): Promise<RecorridoGema[]> {
   if (archivo && fs.existsSync(archivo)) return JSON.parse(fs.readFileSync(archivo, "utf8"));
-  const { data, error } = await db
-    .from("historico_despacho")
-    .select("fecha_viaje, codigo, hora_despacho, hora_llegada")
-    .eq("ruta_reprogramada", ruta)
-    .eq("estado", "DESPACHADO")
-    .gt("hora_llegada", "00:00:00")
-    .order("fecha_viaje", { ascending: false })
-    .order("hora_despacho")
-    .limit(600);
-  if (error) throw new Error(error.message);
-  const buenos = (data ?? []).filter((v) => v.codigo && v.hora_despacho && v.hora_llegada > v.hora_despacho);
-  // Repartidos entre días, horas y buses.
-  const paso = Math.max(1, buenos.length / cuantos);
-  const escogidos = Array.from({ length: Math.min(cuantos, buenos.length) }, (_, i) => buenos[Math.floor(i * paso)]);
-  const out: Recorrido[] = [];
-  for (const v of escogidos) {
-    const filas = await callProc("pa_ext_get_RecorridoByFecha", [v.fecha_viaje, v.hora_despacho, v.hora_llegada, v.codigo]);
-    const puntos = filas
-      // Las filas del contador de pasajeros traen otra ubicación, sin rumbo.
-      .filter((f) => f.Registradora == null || f.Registradora === "")
-      .sort((a, b) => String(a.FechaHora).localeCompare(String(b.FechaHora)))
-      .map((f): Coord => [Number(f.longitud), Number(f.latitud)])
-      .filter(([lon, lat]) => lon < -74 && lon > -76 && lat > 10 && lat < 12);
-    out.push({ viaje: `${v.fecha_viaje} ${v.hora_despacho} bus ${v.codigo}`, puntos });
-    await new Promise((r) => setTimeout(r, 300));
-  }
+  const out = await traerRecorridos(ruta, cuantos);
   if (archivo) fs.writeFileSync(archivo, JSON.stringify(out));
   return out;
 }
@@ -68,7 +42,7 @@ try {
   for (const v of viajes) {
     const t = seguirViaje(linea, v.puntos);
     const suma = (f: boolean) => t.filter((x) => (x.fueraM != null) === f).reduce((s, x) => s + x.hastaM - x.desdeM, 0);
-    console.log(`${v.viaje}: ${v.puntos.length} lecturas · por el trazado ${((100 * suma(false)) / largo).toFixed(0)} % · por fuera ${((100 * suma(true)) / largo).toFixed(0)} % · llegó al km ${km(t.at(-1)?.hastaM ?? 0)}`);
+    console.log(`${v.fecha} ${v.despacho} bus ${v.bus}: ${v.puntos.length} lecturas · por el trazado ${((100 * suma(false)) / largo).toFixed(0)} % · por fuera ${((100 * suma(true)) / largo).toFixed(0)} % · llegó al km ${km(t.at(-1)?.hastaM ?? 0)}`);
   }
   for (const tol of [30, 40, 60]) {
     const d = diferenciasDePasos(linea, viajes.map((v) => v.puntos), tol);

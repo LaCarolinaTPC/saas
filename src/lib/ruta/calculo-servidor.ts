@@ -17,7 +17,7 @@ import { asignarCalles, limitesDeTramos } from "./calles-reglas";
 import { proponerGiros, type Maniobra } from "./giros-reglas";
 import { bajarOsm, leerOsm } from "./osm-servidor";
 import { proponerAvisos, zonasEscolares, type AvisoPropuesto } from "./peligros-reglas";
-import { corregirLimite, unirGiros, unirLimites, type GiroGuia, type LimiteGuia } from "./propuesta-reglas";
+import { aplicarGiro, corregirLimite, unirGiros, unirLimites, type CambiosGiro, type GiroGuia, type LimiteGuia } from "./propuesta-reglas";
 
 export interface ResultadoCalculo {
   giros: number;
@@ -55,8 +55,8 @@ async function leerEstado(ruta: string): Promise<Estado> {
   };
 }
 
-/** Guarda solo si nadie cambió la guía desde que se leyó: son listas completas. */
-async function guardarListas(ruta: string, e: Estado, cambios: { giros?: GiroGuia[]; limites?: LimiteGuia[] }, email: string | null): Promise<void> {
+/** Guarda solo si nadie cambió la guía desde que se leyó: son listas completas. Devuelve su nuevo `updated_at`. */
+async function guardarListas(ruta: string, e: Estado, cambios: { giros?: GiroGuia[]; limites?: LimiteGuia[] }, email: string | null): Promise<string> {
   const db = createAdminClient();
   const fila = { ...cambios, updated_by: email, updated_at: new Date().toISOString() };
   const r = e.updatedAt
@@ -64,6 +64,7 @@ async function guardarListas(ruta: string, e: Estado, cambios: { giros?: GiroGui
     : await db.from("ruta_guias").insert({ ruta, ...fila }).select("ruta");
   if (r.error && r.error.code !== "23505") throw new Error(`ruta_guias: ${r.error.message}`);
   if (r.error || !r.data?.length) throw new Error("Otra persona cambió esta guía al mismo tiempo. Recargue la página e intente de nuevo.");
+  return fila.updated_at;
 }
 
 const llave = (a: { fuente: string; ref: string }) => `${a.fuente}|${a.ref}`;
@@ -155,20 +156,10 @@ export async function calcularConOsm(ruta: string, email: string | null): Promis
   return { giros: g.giros.length, limites: l.limites.length, avisos: a.total, avisosNuevos: a.nuevos, perdidos: g.perdidos + l.perdidos };
 }
 
-export async function cambiarGiro(
-  ruta: string,
-  id: string,
-  cambios: { maniobra?: Maniobra; calle?: string | null; apagado?: boolean; dificil?: boolean },
-  email: string | null
-): Promise<void> {
+export async function cambiarGiro(ruta: string, id: string, cambios: CambiosGiro, email: string | null): Promise<string> {
   const e = await leerEstado(ruta);
   if (!e.giros.some((g) => g.id === id)) throw new Error("Ese giro ya no existe: recargue la página.");
-  const giros = e.giros.map((g) => {
-    if (g.id !== id) return g;
-    const n = { ...g, ...cambios };
-    return { ...n, corregido: g.corregido || n.maniobra !== g.maniobra || n.calle !== g.calle };
-  });
-  await guardarListas(ruta, e, { giros }, email);
+  return guardarListas(ruta, e, { giros: aplicarGiro(e.giros, id, cambios) }, email);
 }
 
 export async function agregarGiro(ruta: string, avanceM: number, maniobra: Maniobra, calle: string | null, email: string | null): Promise<string> {
@@ -183,17 +174,17 @@ export async function agregarGiro(ruta: string, avanceM: number, maniobra: Manio
 }
 
 /** Solo los agregados a mano se quitan; los calculados se apagan. */
-export async function quitarGiro(ruta: string, id: string, email: string | null): Promise<void> {
+export async function quitarGiro(ruta: string, id: string, email: string | null): Promise<string> {
   const e = await leerEstado(ruta);
   const g = e.giros.find((x) => x.id === id);
   if (!g) throw new Error("Ese giro ya no existe: recargue la página.");
   if (g.origen !== "manual") throw new Error("Este giro sale del mapa: apáguelo en vez de quitarlo.");
-  await guardarListas(ruta, e, { giros: e.giros.filter((x) => x.id !== id) }, email);
+  return guardarListas(ruta, e, { giros: e.giros.filter((x) => x.id !== id) }, email);
 }
 
-export async function cambiarLimite(ruta: string, desdeM: number, hastaM: number, kph: number | null, email: string | null): Promise<void> {
+export async function cambiarLimite(ruta: string, desdeM: number, hastaM: number, kph: number | null, email: string | null): Promise<string> {
   const e = await leerEstado(ruta);
   const limites = corregirLimite(e.limites, desdeM, hastaM, kph, e.linea);
   if (!limites) throw new Error("Ese tramo cambió: recargue la página.");
-  await guardarListas(ruta, e, { limites }, email);
+  return guardarListas(ruta, e, { limites }, email);
 }
