@@ -7,6 +7,7 @@ import { indexarLinea } from "../operativo/rutas-gps-reglas";
 import type { Coord } from "../operativo/rutas-kml-reglas";
 import { longitudDe } from "./avance-reglas";
 import type { IconoAviso, TipoAviso, VozModo } from "./avisos-reglas";
+import type { FichaDificultad } from "./dificultad-reglas";
 import type { Maniobra } from "./giros-reglas";
 import type { GiroGuia, LimiteGuia } from "./propuesta-reglas";
 
@@ -89,6 +90,8 @@ export interface PaqueteRuta {
   /** Con qué mapa base se comprobó que cabe la ruta. */
   baseVersion: number | null;
   medios: MedioPaquete[];
+  /** Desde el 29-dic-2026; se calcula al publicar. */
+  dificultad?: FichaDificultad;
 }
 
 export const MOTOR_INICIAL: PaqueteRuta["motor"] = { toleranciaM: 30, umbralGpsM: 45, lecturasFuera: 3 };
@@ -182,6 +185,6 @@ export function resumen(s: string): string {
 /** Lo mismo que se recorrió es lo que se publica: compara el contenido, no cuándo ni con qué versión. */
 export function huellaDe(p: PaqueteRuta): string {
   const contenido: Partial<PaqueteRuta> = { ...p };
-  for (const k of ["version", "generado", "baseVersion", "medios"] as const) delete contenido[k];
+  for (const k of ["version", "generado", "baseVersion", "medios", "dificultad"] as const) delete contenido[k];
   return resumen(JSON.stringify(contenido));
 }

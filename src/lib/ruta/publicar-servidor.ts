@@ -12,6 +12,7 @@ import { indexarLinea } from "@/lib/operativo/rutas-gps-reglas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAvisosRuta } from "./avisos-servidor";
 import { tramosSinCobertura } from "./cobertura-reglas";
+import { fichaDe } from "./dificultad-reglas";
 import { recorrerCompleta } from "./estudio-reglas";
 import { prepararGuia } from "./guia-reglas";
 import { getDatosGuia } from "./guia-servidor";
@@ -125,6 +126,7 @@ export async function publicarRuta(ruta: string, huella: string, email: string |
   paquete.version = (ultimas[0]?.version ?? 0) + 1;
   paquete.baseVersion = base.data.version as number;
   paquete.medios = await copiarMedios(paquete);
+  paquete.dificultad = fichaDe(paquete);
   const bytes = Buffer.from(JSON.stringify(paquete));
   const sha256 = sha(bytes);
   const archivo = `rutas/${sha(Buffer.from(ruta)).slice(0, 32)}/v${paquete.version}-${sha256.slice(0, 12)}.json`;
@@ -138,5 +140,8 @@ export async function publicarRuta(ruta: string, huella: string, email: string |
     await db.storage.from(BUCKET).remove([archivo]);
     throw new Error(error.code === "23505" ? "Otra persona publicó esta ruta al mismo tiempo. Recargue la página." : `ruta_publicar: ${error.message}`);
   }
+  // Copia para las listas; si falla, se calcula del archivo.
+  const ficha = await db.from("ruta_guias").update({ dificultad: paquete.dificultad }).eq("ruta", ruta);
+  if (ficha.error) console.error("ruta_guias (dificultad):", ficha.error.message);
   return { version: paquete.version, tamano: bytes.length + paquete.medios.reduce((s, m) => s + m.tamano, 0) };
 }

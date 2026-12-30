@@ -6,8 +6,8 @@ import "leaflet/dist/leaflet.css";
 import { distanciaM, type Coord } from "@/lib/operativo/rutas-kml-reglas";
 import type { LineaIndexada } from "@/lib/operativo/rutas-gps-reglas";
 import { longitudDe, puntoEnAvance, rumboEnAvance, tramoDeLinea } from "@/lib/ruta/avance-reglas";
+import { COLOR_TIPO } from "@/lib/ruta/avisos-reglas";
 import type { PaqueteRuta } from "@/lib/ruta/paquete";
-import { COLOR_AVISO } from "./mapa-guia";
 
 /** Lo que viene se resalta y lleva flechas: donde la ida y la vuelta se montan, solo se ve el sentido en curso. */
 const ADELANTE_M = 1200;
@@ -80,7 +80,7 @@ export default function MapaVista({ linea, paquete, avanceM }: { linea: LineaInd
         }),
       }).bindTooltip(escapar(texto), { permanent: fijo, direction: "top", offset: [0, -12] }).addTo(c.sitios);
     };
-    for (const a of paquete.avisos) poner(a.avanceM, a.texto, COLOR_AVISO[a.tipo], "!", a.fotos.length > 0);
+    for (const a of paquete.avisos) poner(a.avanceM, a.texto, COLOR_TIPO[a.tipo], "!", a.fotos.length > 0);
     for (const p of paquete.puntos) poner(p.avanceM, p.nombre, "#0F172A", String(p.orden), true);
   }, [mapa, paquete, linea]);
 

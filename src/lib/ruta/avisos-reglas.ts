@@ -19,6 +19,9 @@ export const ETIQUETA_TIPO: Record<TipoAviso, string> = {
   recomendacion: "Recomendación",
 };
 
+/** Color de cada tipo en los mapas: fijo, igual en claro y en oscuro. */
+export const COLOR_TIPO: Record<TipoAviso, string> = { peligro: "#DC2626", advertencia: "#D97706", recomendacion: "#2563EB" };
+
 export const ICONOS_AVISO = [
   "otro", "arroyo", "colegio", "curva", "giro", "carril", "accidente", "camara", "confuso", "glorieta", "reductor", "puente", "angosta", "velocidad",
 ] as const;

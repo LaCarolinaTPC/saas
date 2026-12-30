@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Check, ChevronRight, MapPinned, TriangleAlert } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { getCurrentPermissions, tienePermiso } from "@/lib/permissions";
+import { COLOR_NIVEL, ETIQUETA_NIVEL } from "@/lib/ruta/dificultad-reglas";
 import { listarGuias, type ResumenGuia } from "@/lib/ruta/guia-lista-servidor";
 
 export const dynamic = "force-dynamic";
@@ -77,6 +78,9 @@ export default async function GuiaRutasPage() {
                   </span>
                   {r.publicada != null && (
                     <span className="ml-1.5 mt-3 inline-flex rounded-full bg-[#EEF2FF] px-2 py-0.5 text-xs font-medium text-[#4338CA]">Publicada v{r.publicada}</span>
+                  )}
+                  {r.nivel && (
+                    <span className="ml-1.5 mt-3 inline-flex rounded-full px-2 py-0.5 text-xs font-medium" style={{ background: COLOR_NIVEL[r.nivel], color: "#fff" }}>{ETIQUETA_NIVEL[r.nivel]}</span>
                   )}
                 </>
               );

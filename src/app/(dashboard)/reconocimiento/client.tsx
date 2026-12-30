@@ -7,7 +7,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { ArrowLeft, CalendarClock, CalendarPlus, CheckCircle2, ChevronDown, ChevronUp, Loader2, Phone, Plus, Route, Trash2, XCircle } from "lucide-react";
+import { ArrowLeft, CalendarClock, CalendarPlus, CheckCircle2, ChevronDown, ChevronUp, GraduationCap, Loader2, Phone, Plus, Route, Trash2, XCircle } from "lucide-react";
 import { fechaEnTexto, horaEnTexto } from "@/lib/seleccion/agenda";
 import { PROCESO_ESTADOS } from "@/lib/contratacion/constants";
 import type { AspiranteReconocimiento, EstadoReconocimiento, PantallaReconocimiento } from "@/lib/seleccion/reconocimiento-servidor";
@@ -171,6 +171,12 @@ export function ReconocimientoClient({
           </label>
         )}
       </div>
+
+      {!modoPrueba && (
+        <Link href="/reconocimiento/estudiar" className={`${botonSec} w-full sm:w-fit`}>
+          <GraduationCap className="h-4 w-4 text-[#4F46E5]" /> Estudiar las rutas y hoja de ruta
+        </Link>
+      )}
 
       {datos && !datos.disponible && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">Falta aplicar la migración 20261124203802: el estado del reconocimiento se deduce y no se puede dar por terminado.</p>

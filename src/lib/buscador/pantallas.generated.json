@@ -475,6 +475,11 @@
     "soloAdmin": false
   },
   {
+    "href": "/reconocimiento/estudiar",
+    "titulo": "Estudiar",
+    "soloAdmin": false
+  },
+  {
     "href": "/rendimiento",
     "titulo": "Rendimiento del día",
     "soloAdmin": false

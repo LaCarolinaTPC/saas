@@ -90,7 +90,8 @@ src/lib/ruta/                   ← compartido, lógica pura con pruebas
   pasos-reglas.ts                 recorridos reales contra el trazado → tramos que no coinciden
   street-view.ts                  enlace de Google Maps a nivel de calle para un punto y un rumbo
   sol-reglas.ts                   posición del sol (fecha, hora, lugar) y tramos con sol de frente
-  hoja-mapas.ts                   hojas a escala de la hoja de ruta (en el navegador, con MapLibre y el mapa de la base)
+  hoja-mapas-navegador.ts         mapas de la hoja de ruta, dibujados con la red de calles de la base
+  hoja-pdf-navegador.ts           arma y descarga el PDF de la hoja de ruta
   tiempo-reglas.ts                tarde o adelantado contra el minuto programado de cada reloj
   regreso-reglas.ts               camino de vuelta a la ruta (A*)
   practica-reglas.ts              resumen de una práctica
@@ -422,7 +423,7 @@ Publicar crea la fila en `ruta_publicaciones`, arma el archivo, lo sube al bucke
 
 **Hoja de ruta** (`hoja-ruta-reglas.ts`, idea de komoot del 23-dic): sale del paquete publicado, así que dice lo mismo que la tableta. En orden de avance: salida (con su foto), cada reloj (km, minuto, foto), giros a la izquierda y difíciles (km, calle), peligros y críticos, arroyos (con «con lluvia»), tramos con sol de frente para la hora de salida escogida y la fecha del día (calculados al armarla, no guardados), y llegada; arriba, la ficha de dificultad y un mapa pequeño de la ruta numerada. El PDF se arma con jsPDF, como los demás PDF de Gestivo (por ejemplo `src/lib/exportar/pdf-tabla.ts`), y se descarga desde la guía y desde el reconocimiento. En la tableta es la misma lista, en pantalla.
 
-**Hojas ampliadas** (`hoja-mapas.ts`, idea de SolarPlot del 23-dic): después de la lista, una hoja A4 por sitio difícil: salida, relojes, críticos, glorietas, giros marcados como difíciles en el editor y arroyos; por defecto hasta 12, y quien arma el PDF marca o desmarca. Cada hoja: mapa a 1:2.500 centrado en el sitio, con el norte arriba, nombres de calles, trazado con flechas de sentido, el sitio numerado como en la lista, flecha del norte, barra de escala, foto y texto del aviso si los tiene. La primera hoja es la ruta completa numerada, ajustada a la página. Los mapas se dibujan **en el navegador** con MapLibre y el mismo `mapa.pmtiles` de la `ruta_base` vigente (URL firmada), con `preserveDrawingBuffer` para pasar cada vista a imagen; así no se piden teselas a servidores de terceros (los de OpenStreetMap no permiten uso masivo) y el mapa es idéntico al de la tableta. Sin foto de satélite: tiene dueño. La escala se fija con el zoom que da 1:2.500 a la resolución de impresión.
+**Hojas ampliadas** (`hoja-mapas-navegador.ts`, idea de SolarPlot del 23-dic): después de la lista, una hoja A4 por sitio difícil: salida, relojes, críticos, glorietas, giros marcados como difíciles en el editor y arroyos; por defecto hasta 12, y quien arma el PDF marca o desmarca. Cada hoja: mapa a 1:2.500 centrado en el sitio, con el norte arriba, nombres de calles, trazado con flechas de sentido, el sitio numerado como en la lista, flecha del norte, barra de escala, foto y texto del aviso si los tiene. La primera hoja es la ruta completa numerada, ajustada a la página. Los mapas se dibujan **en el navegador** con MapLibre y el mismo `mapa.pmtiles` de la `ruta_base` vigente (URL firmada), con `preserveDrawingBuffer` para pasar cada vista a imagen; así no se piden teselas a servidores de terceros (los de OpenStreetMap no permiten uso masivo) y el mapa es idéntico al de la tableta. Sin foto de satélite: tiene dueño. La escala se fija con el zoom que da 1:2.500 a la resolución de impresión.
 
 **Trazado en GPX** (pedido del 23-dic; opcional, no frena ninguna fase): el cargue de Operativo › Rutas acepta también .gpx, para que el profesor grabe el recorrido con el celular (Strava, OsmAnd) y lo suba. Sirve para la B-17 o para corregir un tramo; las otras cinco rutas no lo necesitan. Qué se toca:
 
@@ -548,10 +549,15 @@ No frena nada; conviene hacerla mientras corren las fases 1 y 2. Medio día, sin
 
 ### Fase 5 · Hoja de ruta y ficha de dificultad
 - `dificultad-reglas.ts`: la ficha se calcula al publicar, va en el paquete y encabeza la hoja de ruta.
-- `hoja-ruta-reglas.ts` y `hoja-mapas.ts`: hoja de ruta en PDF, con los tramos de sol de frente para la hora de salida y las hojas ampliadas.
+- `hoja-ruta-reglas.ts` y `hoja-mapas-navegador.ts`: hoja de ruta en PDF, con los tramos de sol de frente para la hora de salida y las hojas ampliadas.
 - Nivel y PDF en la guía, la lista de rutas y `/reconocimiento`. La vista previa se abre también como «Estudiar la ruta» (solo lectura) para quien tiene el permiso de Reconocimiento: es el modo estudio en un computador de la oficina, antes de que exista la app.
 - **Personas:** el coordinador de rutas ajusta los cortes de fácil, moderado y difícil.
 - **Lista cuando:** se descarga el PDF de la A -- 16 y una persona repasa la ruta completa en un computador. Es la primera entrega que sirve sin tableta.
+
+- **Avance (29-dic, probada en desarrollo; no lleva migración):** ficha y nivel al publicar, hoja de ruta en PDF desde la guía y desde Reconocimiento, y «Estudiar la ruta» en `/reconocimiento/estudiar` (solo rutas publicadas; lo repasado se guarda en ese navegador).
+- **Cambios frente al diseño:** los mapas del PDF se dibujan con líneas desde la red de calles de `ruta_base`, no con MapLibre: no agrega paquetes, se imprime nítido y pesa menos de 1 MB con 12 hojas. El papel es carta. En Reconocimiento hay un solo botón que lleva a las rutas con su nivel y su PDF, no uno junto a cada ruta pendiente del aspirante.
+- **Cortes provisionales** (en `CORTES`, `dificultad-reglas.ts`): moderado desde 80 y difícil desde 125. Dan A -- 16 fácil (60), A - 16 moderado (119), GAVIOTAS moderado (116), D - 6 difícil (128) y D - 7 difícil (138). Los confirma el coordinador.
+- **Falta:** que un aspirante la use y que el coordinador confirme los cortes.
 
 ### Fase 6 · App en la tableta y prueba en la calle (decide si sigue lo de Android)
 - La app de verdad sobre el `ruta-app/` de la fase P: mapa local, GPS, voz y el motor de la fase 4, leyendo el paquete publicado de la A -- 16. El mapa, la red y el paquete se copian a la tableta a mano.

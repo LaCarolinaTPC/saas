@@ -5,6 +5,7 @@ import type * as LType from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { distanciaM, type Coord } from "@/lib/operativo/rutas-kml-reglas";
 import { rumbo } from "@/lib/operativo/rutas-gps-reglas";
+import { COLOR_TIPO } from "@/lib/ruta/avisos-reglas";
 import type { CeldaPaso } from "@/lib/ruta/pasos-reglas";
 
 export interface PuntoMapa {
@@ -46,7 +47,7 @@ export interface TramoMapa {
   titulo: string;
 }
 
-export const COLOR_AVISO: Record<AvisoMapa["tipo"], string> = { peligro: "#DC2626", advertencia: "#D97706", recomendacion: "#2563EB" };
+export const COLOR_AVISO = COLOR_TIPO;
 const COLOR_APAGADO = "#94A3B8";
 const COLOR_LINEA = "#4F46E5";
 const COLOR_CONFIRMADO = "#059669";
