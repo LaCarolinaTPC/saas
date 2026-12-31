@@ -79,6 +79,8 @@ const NUNCA = new Set([
   "afiliado_portal_config",
   "pantalla_dispositivos",
   "pantalla_vinculaciones",
+  "ruta_tabletas",
+  "ruta_vinculaciones",
   "api_keys",
   "oauth_clientes",
   "oauth_codigos",

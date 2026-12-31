@@ -10,6 +10,7 @@ export const ALL_MODULES = [
   "profesor",
   "reconocimiento",
   "guia_rutas",
+  "tabletas",
   "empleados",
   "conductores",
   "ausentismo",
@@ -56,6 +57,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   profesor: "Profesor de manejo",
   reconocimiento: "Reconocimiento de ruta",
   guia_rutas: "Guía de rutas",
+  tabletas: "Tabletas",
   empleados: "Empleados",
   conductores: "Conductores",
   ausentismo: "Ausentismo",
@@ -98,6 +100,7 @@ export const MODULE_HOME: Record<ModuleKey, string> = {
   profesor: "/profesor",
   reconocimiento: "/reconocimiento",
   guia_rutas: "/guia-rutas",
+  tabletas: "/tabletas",
   empleados: "/empleados",
   conductores: "/conductores",
   ausentismo: "/ausentismo",
@@ -376,6 +379,7 @@ export function hrefToModule(href: string): ModuleKey | null {
   if (href.startsWith("/profesor")) return "profesor";
   if (href.startsWith("/reconocimiento")) return "reconocimiento";
   if (href.startsWith("/guia-rutas")) return "guia_rutas";
+  if (href.startsWith("/tabletas")) return "tabletas";
   if (href.startsWith("/empleados")) return "empleados";
   if (href.startsWith("/conductores")) return "conductores";
   if (href.startsWith("/ausentismo")) return "ausentismo";

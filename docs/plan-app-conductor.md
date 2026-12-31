@@ -370,7 +370,7 @@ Medido el 23-dic-2026. El mapa, leyendo el índice del mapa mundial de OpenStree
 | Voces de una ruta, si se generan como audio | unos 6 MB | Calculado: frases de 2 a 6 s (medidas con una voz en español), unos 11 KB cada una; cerca de 600 frases en una ruta de 70 km |
 | Un aviso con voz grabada | unos 45 KB | Calculado: 15 s |
 | Recorrido completo de una práctica | 70 a 150 KB | Medido con un recorrido simulado de 3,4 h (la D - 7), una lectura por segundo |
-| Voz del sistema en español | La baja Android una vez | No medido; se ve en la fase P si funciona sin internet |
+| Voz del sistema en español | La baja Android una vez | Funciona en modo avión en la Lenovo Tab One (31-dic-2026); falta oírla en un bus |
 
 Con seis rutas: unos 75 MB en total. En una tableta de 64 o 128 GB no es problema. No se usa foto de satélite: sin internet pesaría entre 0,3 y 1 GB para la zona, y es de pago.
 
@@ -426,6 +426,14 @@ Tres se adelantan en la comprobación corta (fase P), porque son los que más ca
 
 ## Tabletas y costos
 
+**Corrección del 31-dic-2026:** la Tab A11 de 8,7" ya no es la recomendada. Notebookcheck la probó en la calle y dice que puede ser muy imprecisa para navegar. La Lenovo Tab One, que ya estaba en la empresa y no se compró para esto, no recibió ningún satélite. Primera propuesta del día, reemplazada abajo: Samsung Galaxy Tab A9+ wifi de 11" (SM-X210), a $720.000 en RF Tecnología (Medellín) el 31-dic; Notebookcheck probó esa versión y su GPS fue casi tan exacto como un reloj Garmin. Segunda opción: Tab A9 LTE (SM-X115), $580.000. Comparación completa en `docs/tabletas-gestivo-ruta-gerencia.pdf`. Falta que gerencia apruebe y confirmar existencias. Probar el GPS afuera antes de comprar más de una.
+
+**Dónde comprar (31-dic-2026, precios vistos en vivo):** la propuesta pasa a ser la **Samsung Galaxy Tab A9 wifi de 8,7" (SM-X110)**, $579.900 en Olímpica (vendida por Grupo Electro M); Notebookcheck probó la versión wifi. Segunda: Lenovo Tab wifi 10,1" (ZAEH0127CO), $699.900 en Panamericana, venta directa; la LTE (TB311XU, ZAEJ0134CO), $749.900 en Homecenter hasta el 8-ene y $749.000 en Tecnology Store 2006 (local en Barranquilla, C.C. Parque Central; 2% más a persona jurídica). Tercera: Tab A11+ wifi (SM-X230), $949.900 en Olímpica, por confirmar que trae GPS. La Tab A9+ wifi, la S6 Lite y la Active5 salieron del documento: las dos primeras están agotadas en las tiendas conocidas y la tercera es demasiado cara. RF Tecnología (Medellín) se descartó por poco confiable.
+
+**Celular como alternativa (31-dic-2026):** sirve si ya hay uno en la empresa o si la tableta no cabe; la pantalla de guía tendría que diseñarse también para 6,7"–6,9". Opciones: Xiaomi Redmi 15 4G, $759.900 en Olímpica (Notebookcheck: GPS muy bueno en esa versión); Samsung Galaxy A17 4G, $679.900 en Olímpica; Xiaomi Redmi 17, $566.000 en Panamericana (sin prueba de GPS). **Recomendación vigente: primero el Redmi 15 4G y la Tab A9 wifi como alternativa** (aprobado por el usuario el 31-dic; gerencia no ha decidido). Motivo: Notebookcheck dice que la Tab A9 (486 cd/m²) se lee mal afuera por los reflejos, incluso nublado; el Redmi da 656 cd/m², casi 27 h de batería y mejor GPS.
+
+**Tope de $1.200.000 y equipos de segunda (31-dic-2026, pedido del usuario; reemplaza la recomendación anterior):** primero, celular Samsung Galaxy A54 5G de segunda, $509.900 (Clevercel; GPS a 10 m del Garmin en casi 10 km, 940 cd/m²). Primera tableta: Galaxy Tab A9+ 5G de segunda (SM-X216B), $599.000 en Mercado Libre, vendida por Compu Armenia, 3 meses de garantía, 4 unidades el 31-dic; Notebookcheck probó la versión wifi, no la 5G. En Refurbi está agotada. Nuevas: wifi en Tecno Procesos, $834.000, y en WinTechnology, $899.000 (tiendas poco conocidas; confirmar existencias). Quedan tres celulares y tres tabletas (salieron el S22 y la Tab S7 FE), con precio de segunda y nuevo. Nuevos: A54 $1.480.000, S23 FE $1.848.308 y Tab S7 $3.999.000 (Mercado Libre; pasan el tope); Tab A9+ 5G $1.110.627 con IVA (Virtualsky). La comparación está en `docs/tabletas-gestivo-ruta-gerencia.pdf`.
+
 Precios de Alkosto vistos el 15-dic-2026, en promoción. Versiones solo wifi.
 
 | Tableta | Precio | GPS | Otros |
@@ -445,6 +453,8 @@ La TCL: GSMchoice y Comparetab dicen que tiene GPS, TurboVS dice que no, y la p�
 Por cotizar: soporte fijo, cargador para el bus (puede pedir convertidor de 24 V) y funda. No hay plan de datos ni licencias.
 
 El tiempo de desarrollo no está estimado. El de la parte de Android se da al terminar la fase 6; los «2 a 3 meses» del documento anterior eran a ojo y para otro alcance.
+
+**Mientras llega un equipo con GPS (31-dic-2026):** se sigue con la Lenovo de la empresa y recorridos simulados. La guía, el modo estudio y la hoja de ruta ya corren en la tableta con la A - 16 MIRAMAR; la fase 7 quedó adelantada y la 6 espera el equipo. El mismo día se probaron las cinco rutas completas, fotos de prueba, 16 situaciones adversas y la descarga de rutas por wifi con fallas, y se rehízo la interfaz para que también sirva en celular. También quedó Operativo › Tabletas: el equipo se vincula con un código y baja por wifi las rutas publicadas. Para llevar a producción las rutas armadas en desarrollo: `scripts/ruta/exportar-produccion.mts`. Detalle en la sección 9 del diseño.
 
 ## Fases (sin fechas)
 

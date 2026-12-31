@@ -1,0 +1,82 @@
+/**
+ * Gestivo Ruta: qué baja y qué borra la tableta al actualizar las rutas. Los
+ * archivos se guardan con su sha256 por nombre: uno nuevo nunca pisa al que
+ * está en uso, y lo que ya bajó antes de un corte no se vuelve a bajar. Pura.
+ */
+
+/** Un archivo de la lista que manda Gestivo (`GET /api/ruta/paquete`). */
+export interface ArchivoLista {
+  url: string;
+  sha256: string;
+  tamano?: number;
+}
+export type MedioLista = ArchivoLista & { id: string };
+export interface RutaLista extends ArchivoLista {
+  ruta: string;
+  version: number;
+  publicado?: string;
+  fotos: MedioLista[];
+  audios: MedioLista[];
+}
+export interface ListaRutas {
+  generado: string;
+  rutas: RutaLista[];
+}
+
+/** Lo que la tableta tiene de una ruta. */
+export interface RutaGuardada {
+  ruta: string;
+  /** 0: borrador sin publicar. */
+  version: number;
+  publicado: string | null;
+  archivo: string;
+  /** Archivo de cada foto o grabación, por su id. */
+  medios: Record<string, string>;
+  /** Fotos y grabaciones que no se pudieron bajar. */
+  faltan: number;
+}
+
+const esArchivo = (x: unknown): x is ArchivoLista => {
+  const a = x as ArchivoLista | null;
+  return typeof a?.url === "string" && /^[0-9a-f]{64}$/.test(a.sha256);
+};
+
+/** La respuesta como lista, o null: un wifi con página de entrada contesta 200 con otra cosa. */
+export function leerLista(x: unknown): ListaRutas | null {
+  const l = x as ListaRutas | null;
+  if (!Array.isArray(l?.rutas)) return null;
+  const bien = l.rutas.every(
+    (r) => esArchivo(r) && typeof r.ruta === "string" && Number.isInteger(r.version) && [r.fotos, r.audios].every((m) => Array.isArray(m) && m.every((y) => esArchivo(y) && typeof y.id === "string"))
+  );
+  return bien ? l : null;
+}
+
+export const mediosDe = (r: RutaLista): MedioLista[] => [...r.fotos, ...r.audios];
+
+/** Los archivos que no están, una vez cada uno: primero las rutas y después las fotos. */
+export function porBajar(l: ListaRutas, tiene: ReadonlySet<string>): ArchivoLista[] {
+  const vistos = new Set(tiene);
+  return [...l.rutas, ...l.rutas.flatMap(mediosDe)].filter((a) => !vistos.has(a.sha256) && Boolean(vistos.add(a.sha256)));
+}
+
+/**
+ * Las rutas que quedan después de bajar. Una que no bajó sigue con la versión
+ * que tenía; si le falta una foto, se usa igual.
+ */
+export function rutasDespues(l: ListaRutas, tiene: ReadonlySet<string>, antes: RutaGuardada[]): RutaGuardada[] {
+  return l.rutas.flatMap((r): RutaGuardada[] => {
+    if (!tiene.has(r.sha256)) return antes.filter((x) => x.ruta === r.ruta);
+    const medios = mediosDe(r);
+    const hay = medios.filter((m) => tiene.has(m.sha256));
+    return [{
+      ruta: r.ruta, version: r.version, publicado: r.publicado ?? null, archivo: r.sha256,
+      medios: Object.fromEntries(hay.map((m) => [m.id, m.sha256])), faltan: medios.length - hay.length,
+    }];
+  });
+}
+
+/** Lo que ya no usa ninguna ruta. */
+export function porBorrar(rutas: RutaGuardada[], tiene: Iterable<string>): string[] {
+  const usa = new Set(rutas.flatMap((r) => [r.archivo, ...Object.values(r.medios)]));
+  return [...tiene].filter((x) => !usa.has(x));
+}

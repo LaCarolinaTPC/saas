@@ -515,6 +515,11 @@
     "soloAdmin": false
   },
   {
+    "href": "/tabletas",
+    "titulo": "Tabletas",
+    "soloAdmin": false
+  },
+  {
     "href": "/tesoreria/conciliacion-abonos",
     "titulo": "Conciliación de abonos",
     "soloAdmin": false

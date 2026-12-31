@@ -1,0 +1,11 @@
+node_modules/
+dist/
+# Mapa de la zona, red de calles y rutas publicadas: las copia scripts/ruta/preparar-app.mts
+public/mapa.pmtiles
+public/datos/
+# Llave de firma: nunca en el repositorio
+*.jks
+*.keystore
+
+# Lo que arma scripts/ruta/exportar-produccion.mts
+produccion/

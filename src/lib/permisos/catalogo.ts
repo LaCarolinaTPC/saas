@@ -161,6 +161,14 @@ export const MODULOS: ModuloDef[] = [
     rutas: ["/guia-rutas"],
     acciones: [VER, { clave: "editar", etiqueta: "Proponer, mover y confirmar puntos de marcación, subir fotos y editar la guía", nivel: "editar" }],
   },
+  // Gestivo Ruta (31-dic-2026): los equipos que bajan las rutas publicadas.
+  {
+    clave: "tabletas",
+    etiqueta: "Tabletas (Gestivo Ruta)",
+    inicio: "/tabletas",
+    rutas: ["/tabletas"],
+    acciones: [VER, { clave: "editar", etiqueta: "Vincular equipos, editarlos, pasarlos a Sistemas y desautorizarlos", nivel: "editar" }],
+  },
   { clave: "empleados", etiqueta: "Empleados", inicio: "/empleados", rutas: ["/empleados"], acciones: [VER, { clave: "editar", etiqueta: "Editar, novedades, descargos y observaciones", nivel: "editar" }, ELIMINAR, EXPORTAR] },
   { clave: "conductores", etiqueta: "Conductores", inicio: "/conductores", rutas: ["/conductores"] },
   {

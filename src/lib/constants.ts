@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, GraduationCap, HandCoins, Gavel, HardHat, Briefcase, Users, UsersRound, FileText,
-  Webhook, Settings, Calendar, CircleCheck, Clock, MapPin,
+  Webhook, Settings, Calendar, CircleCheck, Clock, MapPin, TabletSmartphone,
   Banknote, Heart, Sun, CalendarOff, Fingerprint, TriangleAlert,
   Truck, BarChart3, DatabaseZap, Building2, Route,
   Siren, FilePlus, ClipboardList, Megaphone, KeyRound,
@@ -100,6 +100,7 @@ export const NAV_TREE: NavEntry[] = [
       // Gestivo Ruta (28-dic-2026): la guía con que se aprende cada ruta. Va en Operativo porque
       // esa área la maneja, pero tiene su propio permiso (módulo `guia_rutas`), no el de `operativo`.
       { label: "Guía de rutas", href: "/guia-rutas", icon: MapPin },
+      { label: "Tabletas", href: "/tabletas", icon: TabletSmartphone },
       // Pérdida de turno y de viaje por corte: las descuenta Otros devengados.
       { label: "Descuentos conductores", href: "/operativo/descuentos-conductores", icon: MinusCircle },
       // Rutas bajo /rotacion, pero las guarda el permiso de `operativo`.

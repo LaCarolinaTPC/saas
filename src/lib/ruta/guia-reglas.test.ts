@@ -4,7 +4,7 @@ import { indexarLinea } from "../operativo/rutas-gps-reglas";
 import type { Coord } from "../operativo/rutas-kml-reglas";
 import { longitudDe, puntoEnAvance, rumboEnAvance } from "./avance-reglas";
 import { recorrerCompleta } from "./estudio-reglas";
-import { avanzar, estadoInicial, prepararGuia, textoDeGiro, type EstadoGuia, type GuiaLista, type OpcionesGuia, type PasoGuia } from "./guia-reglas";
+import { avanzar, estadoInicial, guardarEstado, leerEstado, prepararGuia, textoDeGiro, type EstadoGuia, type GuiaLista, type OpcionesGuia, type PasoGuia } from "./guia-reglas";
 import type { Lectura } from "./lectura-reglas";
 import { FORMATO_PAQUETE, MOTOR_INICIAL, type AvisoPaquete, type PaqueteRuta, type PuntoPaquete } from "./paquete";
 
@@ -117,6 +117,36 @@ describe("avance y desvíos", () => {
     const v = andar(g, [...a, ...sobre(RECTA, 3000, 3200, ultima(a))]);
     assert.equal(v.e.fase, "en_ruta");
     assert.ok(Math.abs(v.e.avanceM - 3200) < 20);
+  });
+
+  it("sin rumbo ni velocidad del GPS también sabe que volvió, y cuándo va al revés", () => {
+    const g = guia(ruta(RECTA));
+    const solo = { rumbo: null, kph: null };
+    const desvio = [en(0, 1000), en(500, 1000), en(500, 2200), en(0, 2200), en(0, 2600)];
+    const a = sobre(RECTA, 0, 1000, T0, 36, solo);
+    const v = andar(g, [...a, ...sobre(desvio, 10, longitudDe(indexarLinea(desvio)), ultima(a), 36, solo)]);
+    assert.equal(v.e.fase, "en_ruta");
+    assert.ok(Math.abs(v.e.salidas[0].vuelveM! - 2200) < 80);
+    const alReves = [en(0, 1000), en(0, 400)];
+    assert.equal(andar(g, [...a, ...sobre(alReves, 10, 600, ultima(a), 36, solo)]).e.fase, "fuera");
+  });
+
+  it("un trancón no lo adelanta, aunque el GPS tiemble junto a la calle de vuelta", () => {
+    const linea = [en(0, 0), en(0, 1040), en(12, 1040), en(12, 0)];
+    const g = guia(ruta(linea));
+    const a = sobre(linea, 0, 1000, T0);
+    const quieto = Array.from({ length: 600 }, (_, i): Lectura => ({ t: ultima(a) + i * 1000, punto: en(14 * Math.sin(i), 1000 + 14 * Math.cos(i)), precisionM: 10, kph: 0, rumbo: null }));
+    const v = andar(g, [...a, ...quieto]);
+    assert.ok(Math.abs(v.e.avanceM - 1000) < 20, String(v.e.avanceM));
+    assert.equal(v.e.salidas.length, 0);
+  });
+
+  it("la app se cierra cuatro minutos y sigue donde va el bus, sin decir que se salió", () => {
+    const g = guia(ruta(RECTA, { puntos: [punto(1, 500), punto(2, 5000)] }));
+    const a = andar(g, sobre(RECTA, 0, 1000, T0));
+    const v = andar(g, sobre(RECTA, 3400, 3800, a.e.t + 240_000), leerEstado(guardarEstado(a.e)));
+    assert.ok(Math.abs(v.e.avanceM - 3800) < 15);
+    assert.deepEqual([v.e.salidas.length, v.e.pasados.length], [0, 1]);
   });
 
   it("cruzar la ruta de lado no es haber vuelto", () => {
@@ -280,4 +310,10 @@ describe("terminar y recorrer completa", () => {
     const lleno = guia(ruta(RECTA, { avisos: [aviso({ voz: largo, tipo: "peligro" }), aviso({ voz: "No alcanza", avanceM: 1050 })] }), { modo: "estudio" });
     assert.ok(recorrerCompleta(lleno).sinDecir[0].endsWith("No alcanza"));
   });
+});
+
+it("en estudio sin hora de cartulina muestra el minuto general, no el de una hora inventada", () => {
+  const g = guia(ruta(RECTA, { puntos: [punto(1, 3000, 26, { minutosPorHora: { "19": 24 } })] }), { modo: "estudio", despachoT: null });
+  const v = andar(g, sobre(RECTA, 0, 1000, 1000));
+  assert.equal(v.pasos.at(-1)!.pantalla.proximo?.minuto, 26);
 });

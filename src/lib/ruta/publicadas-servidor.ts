@@ -7,7 +7,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fichaDe, type FichaDificultad } from "./dificultad-reglas";
 import { FORMATO_PAQUETE, type PaqueteRuta } from "./paquete";
 
-const BUCKET = "ruta-paquetes";
+export const BUCKET_PAQUETES = "ruta-paquetes";
+const BUCKET = BUCKET_PAQUETES;
 const URL_FIRMADA_SEG = 60 * 60;
 
 export interface RutaPublicada {
@@ -25,7 +26,7 @@ export interface RutaParaEstudiar {
   redUrl: string;
 }
 
-async function leerPaquete(archivo: string, sha256: string): Promise<PaqueteRuta> {
+export async function leerPaquete(archivo: string, sha256: string): Promise<PaqueteRuta> {
   const { data, error } = await createAdminClient().storage.from(BUCKET).download(archivo);
   if (error || !data) throw new Error(`No se pudo leer la ruta publicada: ${error?.message ?? "vacía"}`);
   const b = Buffer.from(await data.arrayBuffer());

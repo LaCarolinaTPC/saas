@@ -62,7 +62,7 @@ Los trazados actuales alcanzan para empezar: no hay que volver a grabar ninguno.
 ## 2. Estructura del código
 
 ```
-ruta-app/                       ← proyecto aparte: Vite + React + Capacitor
+ruta-app/                       ← proyecto aparte: Vite + TypeScript + Capacitor
   package.json                    (dependencias propias; no entran al build de Next)
   vite.config.ts                  alias @ruta → ../src/lib/ruta, @operativo → ../src/lib/operativo
   capacitor.config.ts
@@ -112,9 +112,9 @@ Ajustes obligatorios al crear `ruta-app/`:
 - Vercel: crear `.vercelignore` con `ruta-app/` (hoy no existe el archivo).
 - `.gitignore`: lo que genera Android (`ruta-app/android/app/build`, `ruta-app/android/.gradle`, `ruta-app/dist`) y la llave de firma.
 - Pruebas: un guion `test:ruta` en `package.json`, como los demás (`npx tsx --tsconfig tsconfig.json --test src/lib/ruta/…`).
-- La app importa de `src/lib/ruta/` y de `src/lib/operativo/rutas-gps-reglas.ts`; por eso esos archivos **no pueden importar** nada de Next, Supabase ni Node. Una prueba lo comprueba (lista de imports permitidos).
+- La app importa, con rutas relativas, de `src/lib/ruta/` y de `src/lib/operativo/rutas-gps-reglas.ts`; por eso esos archivos **no pueden importar** nada de Next, Supabase ni Node. Una prueba lo comprueba (lista de imports permitidos).
 
-**Por qué React en la app:** es lo que ya usa Gestivo; el mapa es MapLibre (gira con el rumbo; Leaflet, que usa Gestivo, no). El editor y la vista previa de Gestivo siguen en Leaflet, con `mapa-rutas.tsx` como base.
+**Sin React en la app** (cambio del 31-dic): son pocas pantallas y pinta directo cada lectura. El mapa es MapLibre (gira con el rumbo; Leaflet, que usa Gestivo, no). El editor y la vista previa de Gestivo siguen en Leaflet, con `mapa-rutas.tsx` como base.
 
 ## 3. Modelo de datos
 
@@ -256,18 +256,21 @@ El estado que muestra Gestivo (Disponible, Prestada, Sin devolver, Con Sistemas,
 
 ## 4. API de la tableta
 
-En `src/app/api/ruta/`, pública para la sesión (como `/api/display`; hay que agregarla a la misma lista de rutas sin login, en `src/proxy.ts`) y protegida por la clave del equipo en el encabezado `x-ruta-key` (prefijo `rta_`, solo el SHA-256 en la base). Se reutilizan `hashApiKey`, `Limitador`, `generarCodigo` y `normalizarCodigo`.
+En `src/app/api/ruta/`, sin sesión (`src/proxy.ts` ya deja por fuera todo `/api/`) y protegida por la clave del equipo en el encabezado `x-ruta-key` (prefijo `rta_`, solo el SHA-256 en la base). Se reutilizan `hashApiKey`, `Limitador`, `generarCodigo` y `normalizarCodigo`.
 
 | Ruta | Qué hace |
 |---|---|
 | `POST /api/ruta/vincular/iniciar` | La tableta pide un código de 6 dígitos |
-| `GET /api/ruta/vincular/estado` | Sondeo; entrega la clave una sola vez |
+| `POST /api/ruta/vincular/estado` | Sondeo; entrega la clave una sola vez. El secreto va en el cuerpo, no en la dirección |
 | `GET /api/ruta/paquete` | Manifiesto: qué debe tener la tableta |
+| `POST /api/ruta/informe` | La tableta cuenta con qué quedó: rutas y versiones, archivos que faltaron, versión de la app y batería |
 | `POST /api/ruta/practicas` | Lote de resúmenes; `upsert` por `id`. Responde, para cada una sin recorrido, una URL firmada de subida |
 | `PUT` a la URL firmada | El recorrido comprimido, directo al bucket `ruta-recorridos` (no pasa por la función de Vercel) |
 | `POST /api/ruta/practicas/{id}/recorrido` | Confirma la subida: comprueba sha256 y tamaño y llena las columnas `recorrido_*`. Repetirla no duplica |
 
-Respuesta de `/api/ruta/paquete` (la tableta manda su versión de app y batería en la consulta):
+Construidas el 31-dic: las dos de `vincular`, `paquete` (hoy solo con `generado` y `rutas`) e `informe`. Un 401 le borra las rutas al equipo, así que una falla de la base responde 500, nunca 401.
+
+Respuesta de `/api/ruta/paquete` cuando esté completa:
 
 ```jsonc
 {
@@ -502,6 +505,7 @@ No frena nada; conviene hacerla mientras corren las fases 1 y 2. Medio día, sin
 - Crear `ruta-app/` con una pantalla vacía; excluirla de `tsconfig.json`, de ESLint (`globalIgnores`) y de Vercel (`.vercelignore`, que hay que crear), y agregar a `.gitignore` lo que genera Android.
 - Instalarla por cable en la tableta y, en modo avión: abrir un `.pmtiles` de prueba con MapLibre, decir una frase con la voz del sistema en español, y medir cuánto tarda la primera ubicación y si la lectura trae la hora del GPS.
 - **Lista cuando:** hay un sí o un no para cada una de las tres, y `npm run build` de Gestivo sigue igual. Si la voz no sirve sin internet, la fase 4 genera los audios al publicar.
+- **Resultado (31-dic-2026, Lenovo Tab One TB305FU, Android 15, modo avión):** mapa **sí** (abre en 2 a 3 s, con nombres de calles); voz **sí** en español (falta que una persona confirme que se entiende); GPS **no por ahora**: 0 satélites con señal, aunque la ficha de Lenovo dice que el modelo lo trae; se sospecha de esta unidad. La app usa Capacitor 9 y lee el GPS con un complemento propio (`GpsPlugin.java`), directo del proveedor satelital de Android. El mapa se copia a `ruta-app/public/mapa.pmtiles`, que no va en git.
 
 ### Fase 1 · Cimientos y puntos de marcación
 - Migración: `ruta_guias`, `ruta_puntos_marcacion`, `ruta_fotos` (sin `aviso_id` todavía); buckets `ruta-fotos` y `ruta-paquetes`.
@@ -572,10 +576,20 @@ No frena nada; conviene hacerla mientras corren las fases 1 y 2. Medio día, sin
 - Pantalla Estudio con sus controles y pausa con foto grande en relojes y sitios confusos; hoja de ruta en la tableta (Inicio y Estudio, con salto al sitio).
 - Una vuelta completa en la calle.
 - **Lista cuando:** cada aviso suena en su sitio, si el bus se sale lo devuelve, y una persona repasa la ruta completa sin ayuda.
+- **Avance (31-dic-2026, sin commit):** adelantada con la Lenovo, que no recibe satélites. En `ruta-app/` ya están Inicio (lluvia y hora de la cartulina), Guía, Estudiar, Hoja de ruta con salto al sitio, Fin y las tres vistas, con el motor de `src/lib/ruta`. La app quedó en TypeScript sin React: son pocas pantallas. **Simular la calle** (`simulacion-reglas.ts`) usa la guía de la calle con un bus inventado; se puede sacar de la ruta en un cruce o debilitarle la señal. Probado en la tableta con la A - 16 publicada en desarrollo: avisos, voz, salida y regreso; 59 cuadros por segundo y nada pedido a internet. Las rutas se copian con `scripts/ruta/preparar-app.mts` y luego `npm run android`. Falta: fotos reales (la ruta no tiene), grabar las lecturas de la fase 6 y todo lo que necesita un GPS que funcione.
+- **Pruebas a fondo (31-dic-2026, sin commit):** las cinco rutas en la tableta (`preparar-app.mts --borradores --fotos-prueba`; las no publicadas salen como «Borrador» y las fotos inventadas lo dicen).
+  - **Situaciones adversas:** `scripts/ruta/probar-adversas.mts [n.º]` pasa cada ruta por 16: GPS débil, sin señal, saltos, congelado, sin rumbo ni velocidad, trancón, sentido contrario, salirse y volver, calle cerrada, cerrar la app… 80 de 80. Destaparon y se corrigieron en `guia-reglas.ts`: sin rumbo del GPS nunca reconocía que el bus había vuelto (ahora lo calcula); desvíos falsos por un salto, por el temblor en un trancón o por un error lateral de unos 30 m sostenido (ahora espera 8 lecturas si va casi encima y en el sentido); tras un rato sin señal, busca hasta donde pudo llegar.
+  - **App:** si se cierra en la mitad ofrece «Seguir donde iba» (hasta 4 horas); la hora de la cartulina es la del día más cercano y manda la hora del GPS si el reloj de la tableta está mal; una foto que no abre se quita sin dejar hueco; avisa si la voz no funciona.
+  - **Interfaz nueva:** mapa a pantalla completa con los tableros encima; sirve en tableta y en celular, parado o acostado.
+  - **Falta:** todo se probó con lecturas inventadas; ninguna es de un GPS en la calle.
 
 ### Fase 8 · Tabletas, sincronización y prácticas
 - Migración: `ruta_tabletas`, `ruta_vinculaciones`, `ruta_prestamos`, `ruta_practicas` (con las columnas `recorrido_*`); bucket `ruta-recorridos`; permisos de Tabletas.
-- `/api/ruta` en la lista de rutas sin login de `src/proxy.ts`. `ruta_tabletas` y `ruta_vinculaciones` en la lista `NUNCA` de `src/lib/copia-dev/plan.ts`, junto a las de los televisores: guardan claves de equipos y no se copian a desarrollo.
+- **Adelantado (31-dic-2026, sin commit), el lado de la app:** `descarga-reglas.ts` (qué bajar, qué borrar) y `ruta-app/src/actualizar.ts`, con la respuesta de `/api/ruta/paquete` de la sección 4. Los archivos se guardan con su sha256 por nombre y el índice se cambia al final. Probado en la tableta contra `scripts/ruta/servidor-pruebas.mts`: servidor caído, wifi con página de entrada, archivo dañado, corte a la mitad, foto que falta, ruta retirada, clave revocada y archivo dañado en la tableta. Salir a la calle cancela la descarga. La app todavía no baja `base` (mapa y red): van dentro de la app.
+- **Lado de Gestivo (31-dic-2026, sin commit):** migración `20261231201142_gestivo_ruta_tabletas_y_vinculaciones.sql` (aplicada en desarrollo; falta en producción, va **antes** de publicar la aplicación), `tabletas-reglas.ts`, `tabletas-servidor.ts`, la API y **Operativo › Tabletas** (`/tabletas`, permiso `tabletas`, ver y editar; hay que asignarlo a los roles). Probado con la Lenovo contra la base de desarrollo: código equivocado, vincular, bajar, «Al día», editar y pasar a Sistemas. Los archivos se bajan con `fetch`: `CapacitorHttp` convierte en objeto lo que llega como JSON y la ruta no pasaba la comprobación.
+- **Icono (31-dic-2026):** el escudo de Gestivo con una ruta por dentro, en `ruta-app/icono.svg`; el de Android es el mismo dibujo en `drawable/ic_launcher_foreground.xml`.
+- **Quedan de esta fase:** préstamos, prácticas, recorridos y su visor, y bajar `base`.
+- `ruta_tabletas` y `ruta_vinculaciones` en la lista `NUNCA` de `src/lib/copia-dev/plan.ts`, junto a las de los televisores: guardan claves de equipos y no se copian a desarrollo.
 - Las rutas de la API, con la subida del recorrido por URL firmada; `recorrido.ts`, `practica-reglas.ts`, `prestamos-reglas.ts`; grabación en la app; sincronización, cola y **Actualizar ahora**; pantallas Vincular, Inicio, Elegir, Fin, Sincronizar. La respuesta de lluvia se guarda en el resumen (`llovia`).
 - `/tabletas`; prácticas y visor **Ver recorrido** en `/reconocimiento` y en la ficha; capa «dónde se salen» en la pestaña Avisos.
 - Limpieza de recorridos viejos y aviso al coordinador de tableta «Sin devolver» en el cron diario (ver `docs/crons.md`).

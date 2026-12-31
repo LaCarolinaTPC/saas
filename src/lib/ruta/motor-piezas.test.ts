@@ -8,7 +8,7 @@ import { armarPaquete, type EntradaPaquete, type PuntoPaquete } from "./paquete"
 import type { AristaRed, RedCalles } from "./red-reglas";
 import { buscarRegreso, indexarRed, maniobraDe } from "./regreso-reglas";
 import { posicionSol, solDeFrenteHasta } from "./sol-reglas";
-import { minutoEsperado, vozDeTiempo } from "./tiempo-reglas";
+import { despachoCercano, minutoEsperado, vozDeTiempo } from "./tiempo-reglas";
 
 const [LON, LAT] = [-74.8, 10.95];
 const M = 111_320;
@@ -151,4 +151,13 @@ it("paquete: solo lo encendido, en orden y con la voz que toca", () => {
   assert.deepEqual(p.puntos[0].minutosPorHora, { "5": 4 });
   assert.deepEqual(p.avisos.map((a) => [a.id, a.avanceM, a.voz]), [["ok", 300, "Hola"], ["ok", 700, "Hola"]]);
   assert.deepEqual(p.salida, { texto: "Salga", fotos: ["s"] });
+});
+
+describe("hora de la cartulina", () => {
+  it("cerca de la medianoche es la del día que corresponde", () => {
+    const t = (s: string) => Date.parse(`${s}-05:00`);
+    assert.equal(despachoCercano("23:50", t("2026-12-22T00:10:00")), t("2026-12-21T23:50:00"));
+    assert.equal(despachoCercano("00:05", t("2026-12-21T23:55:00")), t("2026-12-22T00:05:00"));
+    assert.equal(despachoCercano("04:50", t("2026-12-21T05:30:00")), t("2026-12-21T04:50:00"));
+  });
 });

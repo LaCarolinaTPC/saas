@@ -22,7 +22,7 @@ const CELDA = 0.002;
 const PESO: Record<ClaseRed, number> = { principal: 1, secundaria: 1, terciaria: 1, local: 1.5, servicio: 3 };
 
 /** Una arista en un sentido: `2·i` va de `desde` a `hasta`; `2·i + 1`, al revés. */
-type Arco = number;
+export type Arco = number;
 
 export interface RedIndexada {
   red: RedCalles;
@@ -35,13 +35,13 @@ export interface RedIndexada {
   obligados: Map<string, Set<number>>;
 }
 
-const lineaDe = (red: RedCalles, arco: Arco): Coord[] => {
+export const lineaDe = (red: RedCalles, arco: Arco): Coord[] => {
   const a = red.aristas[arco >> 1];
   const l = [red.nodos[a.desde], ...a.forma, red.nodos[a.hasta]];
   return arco & 1 ? l.reverse() : l;
 };
-const finDe = (red: RedCalles, arco: Arco) => (arco & 1 ? red.aristas[arco >> 1].desde : red.aristas[arco >> 1].hasta);
-const permitido = (red: RedCalles, arco: Arco) => (arco & 1 ? red.aristas[arco >> 1].vuelta : red.aristas[arco >> 1].ida);
+export const finDe = (red: RedCalles, arco: Arco) => (arco & 1 ? red.aristas[arco >> 1].desde : red.aristas[arco >> 1].hasta);
+export const permitido = (red: RedCalles, arco: Arco) => (arco & 1 ? red.aristas[arco >> 1].vuelta : red.aristas[arco >> 1].ida);
 
 export function indexarRed(red: RedCalles): RedIndexada {
   const salen: Arco[][] = red.nodos.map(() => []);

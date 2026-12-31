@@ -8,6 +8,14 @@ const BOGOTA_MS = 5 * 3_600_000;
 /** Hora del día en Bogotá (0 a 23) de un instante. */
 export const horaBogota = (t: number): number => new Date(t - BOGOTA_MS).getUTCHours();
 
+/** La hora de la cartulina («04:50») del día que quede más cerca de `t`: puede ser de ayer o de mañana. */
+export function despachoCercano(hora: string, t: number): number {
+  const dia = Math.floor((t - BOGOTA_MS) / 86_400_000) * 86_400_000 + BOGOTA_MS;
+  const [h, m] = hora.split(":").map(Number);
+  const hoy = dia + (h * 60 + m) * 60_000;
+  return [hoy - 86_400_000, hoy, hoy + 86_400_000].reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a));
+}
+
 /** Minuto programado de un reloj para esa hora de despacho. */
 export function minutoDe(p: PuntoPaquete, horaDespacho: number | null): number | null {
   return (horaDespacho == null ? undefined : p.minutosPorHora[String(horaDespacho)]) ?? p.minutos;

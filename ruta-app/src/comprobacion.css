@@ -1,0 +1,13 @@
+* { box-sizing: border-box; }
+body { margin: 0; font: 18px/1.4 system-ui, sans-serif; color: #14212b; background: #f3f5f7; }
+main { padding: calc(env(safe-area-inset-top) + 28px) 16px calc(env(safe-area-inset-bottom) + 40px); display: grid; gap: 12px; }
+h1 { font-size: 24px; margin: 0; }
+h2 { font-size: 20px; margin: 0 0 4px; }
+p { margin: 4px 0; white-space: pre-line; }
+section { background: #fff; border-radius: 12px; padding: 14px; }
+#mapa { height: min(420px, 38vh); border-radius: 8px; overflow: hidden; margin-top: 8px; }
+button { font: inherit; font-weight: 600; min-height: 56px; padding: 0 24px; border: 0; border-radius: 10px; background: #14532d; color: #fff; }
+button:disabled { opacity: .5; }
+.bien { color: #14672f; font-weight: 600; }
+.mal { color: #b3261e; font-weight: 600; }
+a { color: #14532d; font-weight: 600; display: inline-block; padding: 12px 0; }

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Equipos para Gestivo Ruta: opciones con GPS probado</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=block">
+<style>
+@page { size: 215.9mm 279.4mm; margin: 0 }
+:root { --rojo:#d5201a; --amarillo:#ffe800; --negro:#211818; --gris:#625a58; --linea:#ddd7d3; --claro:#f7f4f1; --crema:#fffbd1; --indigo:#4f46e5; --indigo-claro:#eef0ff }
+* { box-sizing:border-box; margin:0; padding:0 }
+html { -webkit-print-color-adjust:exact; print-color-adjust:exact }
+body { font:400 10.6pt/1.42 Barlow,"Segoe UI",sans-serif; color:var(--negro) }
+svg text { font-family:Barlow,"Segoe UI",sans-serif }
+.hoja { position:relative; width:215.9mm; height:279.3mm; padding:12.5mm 18mm 18mm; overflow:hidden; break-after:page }
+.hoja:last-child { break-after:auto }
+.hoja::before { content:""; position:absolute; inset:0 0 auto 0; height:3mm; background:linear-gradient(90deg,var(--rojo) 0 72%,var(--amarillo) 72% 100%) }
+.cab { display:flex; justify-content:space-between; align-items:center; margin-bottom:7mm }
+.cab img { width:27mm; display:block }
+.gestivo { display:flex; align-items:center; gap:1.8mm; font-weight:700; font-size:12pt; letter-spacing:.02em }
+.gestivo svg { width:6.2mm; height:6.2mm }
+.pie { position:absolute; left:18mm; right:18mm; bottom:7.5mm; display:flex; justify-content:space-between; font-size:8.8pt; color:var(--gris); border-top:.3mm solid var(--linea); padding-top:2mm }
+h1,h2 { font-family:"Barlow Condensed",Barlow,sans-serif; font-weight:700; line-height:1.04; text-wrap:balance }
+h1 { font-size:33pt; margin-bottom:3mm }
+h2 { font-size:23pt; margin-bottom:2.2mm }
+h3 { font-size:12.4pt; font-weight:700; line-height:1.25 }
+p.intro { max-width:168mm; margin-bottom:5mm }
+table { width:100%; border-collapse:collapse }
+th { text-align:left; font-weight:600; font-size:9.8pt; color:var(--gris); padding:0 4mm 1.6mm 0; border-bottom:.5mm solid var(--negro) }
+td { vertical-align:top; padding:2mm 4mm 2mm 0; border-bottom:.3mm solid var(--linea) }
+td:first-child { font-weight:600 }
+ul.simple { padding-left:4.6mm } ul.simple li { margin-bottom:1mm } ul.simple li::marker { color:var(--rojo) }
+.caja { display:inline-block; width:4.4mm; height:4.4mm; border:.45mm solid var(--negro); background:#fff; flex:none }
+
+/* Portada */
+.portada .cab img { width:43mm }
+.portada .gestivo { font-size:19pt } .portada .gestivo svg { width:10mm; height:10mm }
+.portada .cab { margin-bottom:7mm }
+.heroe { display:grid; grid-template-columns:1fr 84mm; gap:8mm; align-items:center }
+.entrada { font-size:12.4pt; line-height:1.42 }
+.firma { color:var(--gris); margin-top:3mm }
+.pedido { background:var(--amarillo); padding:4.5mm 6mm 5mm; margin:6mm 0 6mm }
+.pedido h2 { font-size:19pt; margin-bottom:3mm }
+.pedido ol { list-style:none; display:grid; grid-template-columns:repeat(3,1fr); gap:6mm }
+.pedido li b { display:block; font-size:11.2pt; line-height:1.25; margin-bottom:.8mm }
+.tres { display:grid; grid-template-columns:repeat(3,1fr); gap:6mm; margin-top:3mm }
+.tres div { border-top:.8mm solid var(--indigo); padding-top:2.2mm }
+.tres b { display:block; font-size:11.6pt; margin-bottom:.6mm }
+.nota { margin-top:6mm; color:var(--gris); font-size:9.8pt }
+
+/* Maqueta con leyenda */
+.maqueta { display:block; width:100% }
+.leyenda { list-style:none; display:grid; grid-template-columns:1fr 1fr; gap:2.6mm 8mm; margin-top:4mm }
+.leyenda li { display:grid; grid-template-columns:7mm 1fr; gap:3mm }
+.leyenda i { width:7mm; height:7mm; border-radius:50%; background:var(--negro); color:#fff; font:700 11pt/7mm "Barlow Condensed",Barlow,"Segoe UI",sans-serif; text-align:center; font-style:normal }
+.leyenda b { font-weight:600 }
+.principios { margin-top:4.5mm; background:var(--claro); border-left:1.2mm solid var(--rojo); padding:3.5mm 5mm }
+.principios h3 { margin-bottom:1mm }
+
+
+
+/* Ruta de etapas */
+.ruta { list-style:none; position:relative }
+.ruta > li { position:relative; padding:0 0 2.8mm 17mm }
+.ruta > li::before { content:""; position:absolute; left:4.6mm; top:2mm; bottom:-2mm; width:1.8mm; background:var(--rojo) }
+.ruta > li:last-child { padding-bottom:0 } .ruta > li:last-child::before { display:none }
+.parada { position:absolute; left:0; top:0; width:11mm; height:11mm; border-radius:50%; background:#fff; border:1.8mm solid var(--rojo); display:grid; place-items:center; font:700 14pt/1 "Barlow Condensed",Barlow,"Segoe UI",sans-serif }
+.ruta h3 { font-size:14pt; padding-top:1.6mm; margin-bottom:.5mm }
+.ruta .par { display:grid; grid-template-columns:1fr 54mm; gap:6mm }
+.ruta .listo { margin-top:1mm; color:var(--gris) } .ruta .listo b { color:var(--negro); font-weight:600 }
+.quien { background:var(--crema); border-top:.8mm solid var(--amarillo); padding:2mm 3.5mm 2.4mm; font-size:10pt; line-height:1.36; align-self:start }
+.quien b { display:block; font-weight:600 }
+
+
+/* Decisiones */
+.dec { display:grid; grid-template-columns:10mm 1fr; padding:2.5mm 0 2.7mm; border-top:.3mm solid var(--linea) }
+.dec:first-of-type { border-top:.5mm solid var(--negro) }
+.dec .n { font:700 21pt/1 "Barlow Condensed",Barlow,"Segoe UI",sans-serif; color:var(--rojo) }
+.ops { margin-top:1.8mm; display:grid; grid-template-columns:1fr 1fr; gap:2mm 7mm }
+.ops span { display:flex; gap:2.6mm; line-height:1.35 }
+.raya { border-bottom:.3mm solid var(--negro); display:inline-block; width:30mm; height:1em }
+.seccion { margin-top:5.5mm }
+.riesgos col:first-child { width:30% }
+.riesgos td { padding-top:1.6mm; padding-bottom:1.6mm }
+.riesgos tr:last-child td { border-bottom:0 }
+
+/* Casos */
+.casos { display:grid; grid-template-columns:1fr 1fr; gap:3.5mm 8mm; padding:0 4mm }
+.casos figure { margin:0 } .casos svg { display:block; width:100% }
+.casos figcaption { margin-top:1.6mm; font-size:10pt; line-height:1.34 } .casos figcaption b { font-weight:600 }
+.compara col:nth-child(1){width:22%} .compara col:nth-child(2){width:39%}
+.compara td:nth-child(3) { font-weight:500 }
+.compara td, .costos td { padding-top:1.6mm; padding-bottom:1.6mm }
+.hoja ul.simple b { font-weight:600 }
+.tres-pasos { list-style:none; display:grid; grid-template-columns:repeat(3,1fr); gap:6mm }
+.tres-pasos li { border-top:.8mm solid var(--indigo); padding-top:2.2mm; position:relative; padding-left:9mm }
+.tres-pasos i { position:absolute; left:0; top:2.2mm; font:700 21pt/1 "Barlow Condensed",Barlow,"Segoe UI",sans-serif; color:var(--indigo); font-style:normal }
+.tres-pasos b { display:block; font-size:11.4pt; margin-bottom:.6mm }
+.totales { display:grid; grid-template-columns:repeat(3,1fr); gap:5mm; margin-top:2.5mm }
+.totales div { background:var(--crema); border-top:.8mm solid var(--amarillo); padding:3mm 4mm 3.4mm }
+.totales span { display:block; font-size:10pt } .totales b { display:block; font:700 17pt/1.15 "Barlow Condensed",Barlow,"Segoe UI",sans-serif; white-space:nowrap } .totales small { color:var(--gris); font-size:9.2pt }
+/* Fuentes */
+.fuentes col:nth-child(1){width:21%} .fuentes col:nth-child(2){width:46%}
+.fuentes td { padding-top:1.5mm; padding-bottom:1.5mm; line-height:1.32 }
+.fuentes td b { font-weight:700 } .fuentes .ya{color:#1f7a3d} .fuentes .con,.fuentes .des{color:var(--indigo)} .fuentes .pd,.fuentes .rev{color:var(--rojo)}
+.auto col:nth-child(1){width:30%} .auto col:nth-child(2){width:21%}
+.volver { display:grid; grid-template-columns:82mm 1fr; gap:7mm; align-items:center; margin-top:3mm } .volver svg { display:block; width:100% }
+.opciones col:nth-child(1){width:27%} .opciones col:nth-child(2){width:73%}
+/* Tabletas */
+.tabletas col:nth-child(1){width:26%} .tabletas col:nth-child(2){width:20%} .tabletas col:nth-child(3){width:17%}
+.tabletas small { display:block; font-weight:400; font-size:9.2pt; color:var(--gris) } .tabletas .v { font-weight:700; white-space:nowrap }
+.tabletas .ya{color:#1f7a3d} .tabletas .pd{color:var(--rojo)}
+.tabletas tr.rec td { background:var(--crema) } .tabletas tr.rec td:first-child { box-shadow:inset 1mm 0 0 var(--amarillo); padding-left:3mm }
+.totales small { display:block; line-height:1.35; margin-top:1mm } .totales div.rec { background:var(--amarillo); border-top-color:var(--rojo) } .totales div.rec small { color:var(--negro) }
+
+a { color:inherit; text-decoration:underline; text-decoration-color:#b9b0ab; text-underline-offset:.6mm }
+.opc col:nth-child(1){width:31%} .opc col:nth-child(2){width:10%} .opc col:nth-child(3){width:35%} .opc col:nth-child(4){width:24%}
+.opc td:last-child,.opc th:last-child,.desc td:last-child,.desc th:last-child { padding-right:0 }
+.opc small,.desc small { display:block; font-weight:400; font-size:9.2pt; color:var(--gris); line-height:1.32 }
+.opc .v,.desc .v { font-weight:700; white-space:nowrap }
+.opc tr.rec td { background:var(--crema) } .opc tr.rec td:first-child { box-shadow:inset 1mm 0 0 var(--amarillo); padding-left:3mm }
+.desc col:nth-child(1){width:38%} .desc col:nth-child(2){width:15%}
+.desc td { padding-top:1.6mm; padding-bottom:1.6mm }
+.pasos { padding-left:5.5mm } .pasos li { margin-bottom:1.1mm } .pasos li::marker { color:var(--rojo); font-weight:700 }
+.comp col:nth-child(1){width:26%} .comp col:nth-child(2){width:38%} .comp td:nth-child(2),.comp th:nth-child(2){background:var(--crema);padding-left:2.5mm} .comp td:nth-child(3),.comp th:nth-child(3){padding-left:3mm} .comp{margin-top:3mm}
+.totales small b.nv{display:block;font:inherit;font-weight:700;color:inherit;margin-top:1mm} .eq col:nth-child(1){width:20%} .eq col:nth-child(2){width:22%} .eq col:nth-child(3){width:20%} .eq col:nth-child(4){width:20%} .eq col:nth-child(5){width:18%} .eq td{padding-top:1.7mm;padding-bottom:1.7mm}
+.totales b { margin:.6mm 0 }
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs><symbol id="escudo" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#4F46E5"/><path d="M16 5C12.7 5 9 6.5 9 6.5V17.5C9 22 12 25.5 16 27C20 25.5 23 22 23 17.5V6.5C23 6.5 19.3 5 16 5Z" stroke="#fff" stroke-width="1.5" stroke-linejoin="round" fill="none"/><path d="M12 16L14.5 18.5L20 13" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol></defs></svg>
+
+<section class="hoja portada"><div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+<h1>Equipos para Gestivo Ruta: opciones con GPS probado</h1>
+<p class="entrada">Recomendamos comprar <b>un solo Samsung Galaxy A54 de segunda</b>, por <b>$509.900</b>, y probarlo en la ruta A - 16 MIRAMAR antes de comprar más.</p>
+<p class="firma">Para gerencia · 31 de diciembre de 2026</p>
+<div class="pedido"><h2>Qué se pide aprobar</h2><ol>
+<li><b>Comprar una unidad de prueba</b>Con un límite de $1.200.000 por equipo, nuevo o de segunda.</li>
+<li><b>Probarla en la ruta</b>Se mide el GPS, la batería y si la pantalla se lee al sol.</li>
+<li><b>Comprar las demás después</b>Solo si la primera pasa la prueba.</li></ol></div>
+<h2>Las tres mejores opciones</h2>
+<div class="totales">
+<div class="rec"><span>Celular de segunda</span><b>$509.900</b><small>Samsung Galaxy A54, 6,4". Muy buen GPS y se lee en días soleados. <b class="nv">Nuevo: $1.480.000</b></small></div>
+<div><span>Tableta de segunda</span><b>$599.000</b><small>Samsung Galaxy Tab A9+ 5G, 11". La versión wifi tuvo un GPS casi como un reloj Garmin. <b class="nv">Nueva: $1.110.627</b></small></div>
+<div><span>Celular nuevo</span><b>$759.900</b><small>Xiaomi Redmi 15 4G, 6,9". Muy buen GPS y casi 27 horas de batería.</small></div></div>
+<div class="principios seccion"><h3>Por qué primero un celular</h3><p>Gestivo Ruta guía sin internet, así que el equipo necesita buen GPS y una pantalla que se lea con sol. En este rango de precio, los celulares cumplen mejor las dos cosas. La tableta es más grande, pero conviene ponerla a la sombra. El A54 cuesta $90.030 menos que los $599.930 previstos.</p></div>
+<div class="principios"><h3>Qué falta confirmar</h3><p>Existencias y estado de los equipos de segunda, sobre todo la batería. La empresa aún no ha probado ninguno: los resultados son de Notebookcheck, un medio especializado, con equipos nuevos.</p></div>
+<div class="pie"><span>Gestivo Ruta · Equipos con GPS probado · 31 de diciembre de 2026</span><span>1 de 3</span></div></section>
+
+<section class="hoja"><div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+<h2>Tres celulares</h2>
+<table class="opc eq"><colgroup><col><col><col><col><col></colgroup><thead><tr><th>Celular</th><th>GPS en movimiento</th><th>Pantalla al sol</th><th>De segunda</th><th>Nuevo</th></tr></thead><tbody>
+<tr class="rec"><td>1. Samsung Galaxy A54 5G<small>6,4"</small></td><td><a href="https://www.notebookcheck.net/Samsung-Galaxy-A54-5G-review-A-powerful-mid-range-smartphone-with-many-upgrades.710600.0.html">10 m de diferencia en casi 10 km</a></td><td>Brillo alto: 940<small>Se lee en días soleados</small></td><td><span class="v">$509.900</span><small><a href="https://reacondi.com.co/galaxy-a54/">Clevercel</a>, 12 meses de garantía</small></td><td><span class="v">$1.480.000</span><small><a href="https://www.mercadolibre.com.co/samsung-galaxy-a54-5g-128-gb-awesome-violet-8-gb-ram/p/MCO24248459">Mercado Libre</a></small></td></tr>
+<tr><td>2. Samsung Galaxy S23 FE<small>6,4"</small></td><td><a href="https://www.notebookcheck.net/Samsung-Galaxy-S23-FE-review-The-smartphone-as-a-fan-service.813629.0.html">Muy bueno, algo menos entre edificios</a></td><td>Brillo alto: 925<small>Límites leves con mucho sol</small></td><td><span class="v">$849.900</span><small><a href="https://reacondi.com.co/galaxy-s23-fe/">Clevercel</a>, 12 meses de garantía</small></td><td><span class="v">$1.848.308</span><small><a href="https://www.mercadolibre.com.co/samsung-galaxy-s23-fe-128gb-8gb-ram-negro/p/MCO27955968">Mercado Libre</a>, última unidad</small></td></tr>
+<tr><td>3. Xiaomi Redmi 15 4G<small>6,9"</small></td><td><a href="https://www.notebookcheck.net/Outstanding-battery-life-for-EUR150-Xiaomi-Redmi-15-4G-review.1212514.0.html">Casi igual a un reloj Garmin</a></td><td>Brillo bueno: 656<small>Bien, menos con sol directo</small></td><td>—</td><td><span class="v">$759.900</span><small><a href="https://www.olimpica.com/celular-xiaomi-redmi-15-4g-256gb-8gb-ram---morado-1002387566/p">Olímpica</a>, vendido por Haru Group</small></td></tr>
+</tbody></table>
+<h2 class="seccion">Tres tabletas</h2>
+<table class="opc eq"><colgroup><col><col><col><col><col></colgroup><thead><tr><th>Tableta</th><th>GPS en movimiento</th><th>Pantalla al sol</th><th>De segunda</th><th>Nuevo</th></tr></thead><tbody>
+<tr class="rec"><td>1. Samsung Galaxy Tab A9+ 5G<small>11"</small></td><td><a href="https://www.notebookcheck.net/Samsung-Galaxy-Tab-A9-Plus-review-Good-tablet-with-a-few-areas-to-wish-for.804144.0.html">Casi igual a un reloj Garmin en 10 km</a><small>Se probó la versión wifi</small></td><td>Brillo medio: 493<small>Mejor a la sombra</small></td><td><span class="v">$599.000</span><small><a href="https://www.mercadolibre.com.co/samsung-galaxy-tab-a9-5g-8gb128gb-con-cargador-y-estuche/up/MCOU6582266558">Mercado Libre</a>, vendida por Compu Armenia, 3 meses de garantía. Había 4</small></td><td><span class="v">$1.110.627</span><small><a href="https://virtualsky.com.co/producto/galaxy-tab-a9-5g-sm-x216b-silver/">Virtualsky</a>, con IVA</small></td></tr>
+<tr><td>2. Samsung Galaxy Tab A9 wifi<small>8,7"</small></td><td><a href="https://www.notebookcheck.net/Samsung-Galaxy-Tab-A9-review-Wieldy-entry-level-tablet-with-GPS-LTE-and-4-years-of-update.802163.0.html">Diferencias mínimas con la ruta real</a></td><td>Brillo medio: 486<small>Refleja incluso con nubes</small></td><td>—</td><td><span class="v">$579.900</span><small><a href="https://www.olimpica.com/tablet-samsung-galaxy-a9-8-7--64gb-4gb-ram-gris-1002391074/p">Olímpica</a>, vendida por Grupo Electro M</small></td></tr>
+<tr><td>3. Samsung Galaxy Tab S7<small>11"</small></td><td><a href="https://www.notebookcheck.net/Samsung-Galaxy-Tab-S7-Tablet-Review-Doubtlessly-the-best-11-inch-Android-tablet.498179.0.html">160 m de diferencia en 12 km</a><small>Se probó la versión LTE</small></td><td>Brillo medio: 569<small>Difícil con sol directo</small></td><td><span class="v">$1.149.900</span><small><a href="https://reacondi.com.co/galaxy-tab-s7/">Clevercel</a>, 12 meses de garantía</small></td><td><span class="v">$3.999.000</span><small><a href="https://articulo.mercadolibre.com.co/MCO-595498931-samsung-galaxy-tab-s7-11-sm-t870-wifi-6gb-128gb-_JM">Mercado Libre</a>, por encargo</small></td></tr>
+</tbody></table>
+<p style="margin-top:2.5mm"><small>Brillo máximo medido, en cd/m²: entre más alto, mejor se lee al sol. En orden de recomendación.</small></p>
+<div class="principios seccion"><h3>Nuevo o de segunda</h3><p>Nuevos y dentro del límite de $1.200.000 están la Tab A9 wifi, el Redmi 15 4G y la Tab A9+ 5G. El A54, el S23 FE y la Tab S7 solo entran de segunda. El A54 nuevo cuesta $970.100 más que el de segunda; la Tab A9+ 5G nueva, $511.627 más.</p></div>
+<div class="pie"><span>Gestivo Ruta · Equipos con GPS probado · 31 de diciembre de 2026</span><span>2 de 3</span></div></section>
+
+<section class="hoja"><div class="cab"><img src="../public/sgc/logo-formato.png" alt="Metropolitana de Transportes La Carolina"><span class="gestivo"><svg><use href="#escudo"/></svg>GESTIVO</span></div>
+<h2>Modelos populares que no se recomiendan</h2>
+<p class="intro">Cinco tabletas de precio parecido quedaron descartadas por el GPS.</p>
+<table class="desc"><colgroup><col><col><col></colgroup><thead><tr><th>Tableta</th><th>Precio visto</th><th>Motivo</th></tr></thead><tbody>
+<tr><td>Samsung Galaxy Tab A11 wifi, 8,7"<small>La prevista en el plan inicial</small></td><td class="v">$599.930</td><td><a href="https://www.notebookcheck.net/Samsung-could-have-put-more-effort-into-this-update-Samsung-Galaxy-Tab-A11-tablet-review.1137482.0.html">Puede ser demasiado imprecisa para navegar</a>, según Notebookcheck</td></tr>
+<tr><td>Lenovo Tab One, 8,7"<small>La que ya estaba en la empresa</small></td><td class="v">$599.070</td><td>La unidad de la empresa no recibió ningún satélite</td></tr>
+<tr><td><a href="https://www.alkosto.com/tablet-redmi-11-pulgadas-pad-2-256gb-wifi-gris/p/6932554434892">Xiaomi Redmi Pad 2 wifi, 11"</a></td><td class="v">$799.030</td><td><a href="https://www.mi.com/co/product/redmi-pad-2/specs/">Xiaomi no menciona GPS</a> en esta versión</td></tr>
+<tr><td><a href="https://www.alkosto.com/tablet-honor-87-pulgadas-pad-x7-128gb-wifi-gris/p/6971759902713">Honor Pad X7 wifi, 8,7"</a></td><td class="v">$499.050</td><td><a href="https://www.honor.com/co/tablets/honor-pad-x7/spec/">Honor no menciona GPS</a> y otras fuentes se contradicen</td></tr>
+<tr><td><a href="https://www.falabella.com.co/falabella-co/product/73606797/huawei-tabmatepadse11graudcase/73606797">Huawei MatePad SE 11 wifi, 11"</a></td><td class="v">$949.900</td><td><a href="https://consumer.huawei.com/co/tablets/matepad-se-11/specs/">Se ubica solo por redes wifi</a>; no trae GPS</td></tr>
+</tbody></table>
+<p style="margin-top:3mm">La Redmi Pad 2 en versión <b>4G</b> sí <a href="https://www.mi.com/co/product/redmi-pad-2-4g/specs/">lista GPS</a> y cuesta <a href="https://www.homecenter.com.co/homecenter-co/product/3048329/tablet-xiaomi-redmi-pad-2-4g-4gb-128gb-gris/3048329/">$744.900</a>, pero no encontramos una prueba en movimiento. La Tab S9 FE wifi se lee bien al sol, pero <a href="https://www.notebookcheck.net/Samsung-Galaxy-Tab-S9-FE-Tablet-in-review-The-gap-filler.773176.0.html">no se conecta a satélites</a>.</p>
+<h2 class="seccion">Cómo comprar sin repetir el problema</h2>
+<ol class="pasos">
+<li>Confirmar modelo exacto, garantía por escrito y devolución si falla el GPS.</li>
+<li>Si es de segunda, pedir el estado de la batería y fotos de la pantalla, y verificar que no esté reportado ni bloqueado.</li>
+<li>Comprar una sola unidad y probar el GPS a cielo abierto el mismo día. Debe ubicarse en menos de 10 minutos.</li>
+<li>Instalar Gestivo Ruta y recorrer la A - 16 MIRAMAR sin internet, también al mediodía para ver si la pantalla se lee.</li>
+<li>Comprar las demás solo si pasa la prueba y hay más unidades del mismo modelo.</li></ol>
+<div class="principios"><h3>Sobre los precios y las fuentes</h3><p>Precios en pesos colombianos, vistos el 30 y 31 de diciembre de 2026. El de la Tab A9+ es de Mercado Libre. Los demás de segunda salen del comparador Reacondi: es el más bajo de cada modelo y puede tener señales de uso. Los de la Tab A11 y la Lenovo Tab One son de Alkosto, del 15 de diciembre. Ningún equipo necesita plan de datos. Los textos subrayados abren cada fuente.</p></div>
+<div class="pie"><span>Gestivo Ruta · Equipos con GPS probado · 31 de diciembre de 2026</span><span>3 de 3</span></div></section>
+</body></html>

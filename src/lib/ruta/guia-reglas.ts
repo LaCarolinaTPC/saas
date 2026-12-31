@@ -37,6 +37,20 @@ const TERMINA_QUIETO_MS = 120_000;
 const LECTURAS_VOLVER = 2;
 /** Se aparta del camino de regreso: hay que buscar otro. */
 const REGRESO_LEJOS_M = 40;
+/** Más rápido que esto, y sumándole el error normal, la lectura es un salto. */
+const SALTO_MS = 40;
+const SALTO_ERROR_M = 40;
+/** Apenas por fuera y en el sentido de la ruta suele ser error del GPS: se espera más. */
+const CASI_VECES = 1.7;
+const LECTURAS_CASI = 8;
+const SIN_SENAL_MS = 5000;
+const SIN_SENAL_MAX_MS = 300_000;
+const SIN_SENAL_MPS = 10;
+/** Hacia atrás se busca hasta aquí antes de decir que se salió. */
+const REUBICAR_ATRAS_M = 600;
+/** Sin rumbo del GPS, se calcula con lo que anduvo en estos metros. */
+const ANCLA_M = 20;
+const ANCLA_MS = 8000;
 /** Lo que puede saltarse de la ruta al volver, además de lo que anduvo. */
 const SALTO_MAX_M = 6000;
 
@@ -100,6 +114,10 @@ export interface EstadoGuia {
   /** Lo que anduvo desde la última lectura sobre la ruta. */
   andadoM: number;
   ultimoPunto: Coord | null;
+  /** La anterior fue un salto y no se usó: si la siguiente coincide, era verdad. */
+  salto: boolean;
+  /** Para calcular el rumbo cuando el GPS no lo da. */
+  ancla: { punto: Coord; t: number; rumbo: number | null; kph: number | null } | null;
   quietoDesde: number | null;
   despachoT: number | null;
   dichos: ReadonlySet<string>;
@@ -216,10 +234,17 @@ export function estadoInicial(g: GuiaLista, avanceM: number | null = null): Esta
   return {
     fase: avanceM == null ? "buscando" : "en_ruta", avanceM: avanceM ?? 0, posicion: avanceM == null ? null : puntoEnAvance(g.linea, avanceM),
     rumbo: avanceM == null ? null : rumboEnAvance(g.linea, avanceM), kph: null, t: 0, gpsDebil: false, malasDesde: null, racha: 0, andadoM: 0,
-    ultimoPunto: null, quietoDesde: null, despachoT: g.opciones.despachoT, dichos, vozHastaT: 0, cola: [],
+    ultimoPunto: null, salto: false, ancla: null, quietoDesde: null, despachoT: g.opciones.despachoT, dichos, vozHastaT: 0, cola: [],
     pasados: avanceM == null ? [] : g.paquete.puntos.filter((p) => p.avanceM + p.radioM < avanceM).map((p) => ({ orden: p.orden, saltado: false, t: 0, difMin: null })),
     salidas: [], regreso: null, tiempoDicho: null, sol: null,
   };
+}
+
+/** El recorrido en texto, para guardarlo por si la app se cierra. */
+export const guardarEstado = (e: EstadoGuia): string => JSON.stringify({ ...e, dichos: [...e.dichos], cola: [], vozHastaT: 0 });
+export function leerEstado(texto: string): EstadoGuia {
+  const e = JSON.parse(texto) as EstadoGuia & { dichos: string[] };
+  return { ...e, dichos: new Set(e.dichos) };
 }
 
 const segundosDeVoz = (v: Voz) => (v.audio ? v.audioSeg ?? 5 : v.texto.length / 14) + 0.6;
@@ -236,15 +261,35 @@ function diferencia(g: GuiaLista, e: EstadoGuia): number | null {
   return esperado == null ? null : Math.round((e.t - e.despachoT) / 60_000 - esperado);
 }
 
+/** La lectura con rumbo y velocidad calculados, si el GPS no los da. Muta `n`. */
+function completar(n: EstadoGuia, l: Lectura): Lectura {
+  if (l.rumbo != null || (l.kph != null && l.kph < VELOCIDAD_MIN_RUMBO_KPH)) {
+    n.ancla = null;
+    return l;
+  }
+  const a = n.ancla;
+  if (!a) {
+    n.ancla = { punto: l.punto, t: l.t, rumbo: null, kph: null };
+    return l;
+  }
+  const d = distanciaM(a.punto, l.punto);
+  const kph = (d / Math.max(1, l.t - a.t)) * 3600;
+  if (d >= ANCLA_M) n.ancla = { punto: l.punto, t: l.t, rumbo: rumbo(a.punto, l.punto), kph };
+  else if (l.t - a.t > ANCLA_MS) n.ancla = { punto: l.punto, t: l.t, rumbo: null, kph };
+  return { ...l, rumbo: n.ancla!.rumbo, kph: l.kph ?? n.ancla!.kph };
+}
+
 /**
  * Dónde va el bus. Muta `n`, que es una copia. Devuelve de dónde a dónde pasó
  * sobre la ruta y si fue volviendo de un desvío.
  */
-function ubicar(g: GuiaLista, n: EstadoGuia, l: Lectura, debil: boolean): { desdeM: number; volvio: boolean } {
+function ubicar(g: GuiaLista, n: EstadoGuia, l: Lectura, debil: boolean, sinMs: number): { desdeM: number; volvio: boolean } {
   const { linea, paquete } = g;
   const { toleranciaM, lecturasFuera } = paquete.motor;
   const quieto = { desdeM: n.avanceM, volvio: false };
   const paso = n.ultimoPunto ? distanciaM(n.ultimoPunto, l.punto) : 0;
+  // Tras un rato sin señal, lo que pudo andar aunque en línea recta quede cerca.
+  if (sinMs > SIN_SENAL_MS) n.andadoM += (Math.min(sinMs, SIN_SENAL_MAX_MS) / 1000) * SIN_SENAL_MPS;
   n.ultimoPunto = l.punto;
   n.andadoM += paso;
   const conRumbo = l.rumbo != null && (l.kph ?? 0) >= VELOCIDAD_MIN_RUMBO_KPH;
@@ -273,11 +318,18 @@ function ubicar(g: GuiaLista, n: EstadoGuia, l: Lectura, debil: boolean): { desd
   }
 
   if (n.fase === "en_ruta") {
+    // Quieto en un trancón: el temblor del GPS no lo adelanta.
+    if (l.kph != null && l.kph < 3 && n.posicion && distanciaM(n.posicion, l.punto) <= toleranciaM) {
+      n.andadoM = 0;
+      n.racha = 0;
+      return quieto;
+    }
     const en = (adelanteM: number) => proyectarEnVentana(linea, l.punto, n.avanceM, { adelanteM, rumbo: l.rumbo, velocidadKph: l.kph });
     const sirve = (p: ReturnType<typeof en>) => p != null && p.sentidoOk !== false && p.distanciaM <= (debil ? 4 * toleranciaM : toleranciaM);
-    // Primero hasta donde pudo llegar; así una vuelta corta por la misma calle no lo hace saltar.
+    // Hasta donde pudo llegar; más lejos solo si varias no sirven, para que una
+    // vuelta corta por la misma calle no lo haga saltar.
     let p = en(60 + 1.5 * n.andadoM);
-    if (!sirve(p)) p = en(500 + 1.5 * n.andadoM);
+    if (!sirve(p) && (debil || n.racha >= lecturasFuera - 1)) p = en(500 + 1.5 * n.andadoM);
     if (sirve(p)) {
       const desdeM = n.avanceM;
       // El bus no retrocede: hacia atrás es el temblor del GPS.
@@ -286,7 +338,18 @@ function ubicar(g: GuiaLista, n: EstadoGuia, l: Lectura, debil: boolean): { desd
     }
     if (debil) return quieto;
     n.racha++;
-    if (n.racha < lecturasFuera) return quieto;
+    const casi = p?.sentidoOk === true && p.distanciaM <= CASI_VECES * toleranciaM;
+    if (n.racha < (casi ? LECTURAS_CASI : lecturasFuera)) return quieto;
+    // Va por la ruta, pero la guía lo tenía más adelante: se corrige sin decir que se salió.
+    const aqui = conRumbo
+      ? candidatos(linea, l.punto, toleranciaM)
+          .filter((x) => vaBien(x.avanceM) && x.avanceM >= n.avanceM - REUBICAR_ATRAS_M && x.avanceM <= n.avanceM)
+          .at(-1)
+      : undefined;
+    if (aqui) {
+      poner(aqui.avanceM);
+      return { desdeM: aqui.avanceM, volvio: false };
+    }
     n.salidas = [...n.salidas, { avanceM: n.avanceM, t: l.t, vuelveM: null }];
     n.fase = "fuera";
     n.racha = 0;
@@ -339,17 +402,24 @@ function seguirRegreso(g: GuiaLista, n: EstadoGuia, l: Lectura): void {
 
 export function avanzar(g: GuiaLista, previo: EstadoGuia, l: Lectura, ritmo = 1): PasoGuia {
   const { paquete, opciones, linea } = g;
-  if (previo.fase === "terminada") return { estado: previo, pantalla: pantallaDe(g, previo), voz: null, pausa: false };
+  const igual = (estado: EstadoGuia): PasoGuia => ({ estado, pantalla: pantallaDe(g, estado), voz: null, pausa: false });
+  // Repetida o que llegó tarde. Si la hora se devolvió mucho es que se corrigió el reloj.
+  if (previo.fase === "terminada" || (l.t <= previo.t && previo.t - l.t < 60_000)) return igual(previo);
   const n: EstadoGuia = { ...previo, t: l.t };
   const { uso, malasDesde } = usoDeLectura(previo.malasDesde, l, paquete.motor.umbralGpsM);
   n.malasDesde = malasDesde;
   n.gpsDebil = uso !== "buena";
-  if (uso === "ignorar") return { estado: n, pantalla: pantallaDe(g, n), voz: null, pausa: false };
+  if (uso === "ignorar") return igual(n);
+  // Una sola lectura lejísimos no mueve el bus; dos seguidas sí.
+  const pudoM = SALTO_ERROR_M + (SALTO_MS * Math.max(0, l.t - previo.t)) / 1000;
+  n.salto = opciones.modo === "calle" && !previo.salto && previo.ultimoPunto != null && distanciaM(previo.ultimoPunto, l.punto) > pudoM;
+  if (n.salto) return igual(n);
   n.kph = l.kph;
+  if (uso === "buena") l = completar(n, l);
   n.quietoDesde = (l.kph ?? 99) < 3 ? previo.quietoDesde ?? l.t : null;
 
   const faseAntes = n.fase;
-  const { desdeM, volvio } = ubicar(g, n, l, uso === "debil");
+  const { desdeM, volvio } = ubicar(g, n, l, uso === "debil", previo.t ? l.t - previo.t : 0);
   const calle = opciones.modo === "calle";
   let pausa = false;
   let cola = n.cola.filter((c) => c.hastaT >= l.t);
@@ -358,8 +428,8 @@ export function avanzar(g: GuiaLista, previo: EstadoGuia, l: Lectura, ritmo = 1)
   };
 
   if (n.fase === "en_ruta") {
-    // Sin hora de cartulina, el reloj arranca cuando el bus sale.
-    if (n.despachoT == null && faseAntes === "en_ruta" && n.avanceM > desdeM + 1) n.despachoT = previo.t || l.t;
+    // Sin hora de cartulina, el reloj arranca cuando el bus sale. En estudio no hay hora real.
+    if (calle && n.despachoT == null && faseAntes === "en_ruta" && n.avanceM > desdeM + 1) n.despachoT = previo.t || l.t;
 
     // Relojes que quedaron atrás en esta lectura.
     const ya = new Set(n.pasados.map((p) => p.orden));

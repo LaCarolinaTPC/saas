@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Gestivo Ruta</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Comprobar la tableta</h1>
+        <a href="/index.html">Volver al inicio</a>
+        <p id="red"></p>
+      </header>
+      <section>
+        <h2>1. Mapa guardado</h2>
+        <p id="mapa-estado">Abriendo…</p>
+        <div id="mapa"></div>
+      </section>
+      <section>
+        <h2>2. Voz en español</h2>
+        <p id="voz-estado">Buscando voces…</p>
+        <button id="hablar">Decir una frase</button>
+      </section>
+      <section>
+        <h2>3. GPS</h2>
+        <p id="gps-estado">Al aire libre, toque «Buscar ubicación».</p>
+        <button id="gps">Buscar ubicación</button>
+        <p id="gps-historia"></p>
+      </section>
+    </main>
+    <script type="module" src="/src/comprobacion.ts"></script>
+  </body>
+</html>

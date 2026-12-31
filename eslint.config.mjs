@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // App de la tableta: proyecto aparte, con sus propias dependencias.
+    "ruta-app/**",
   ]),
 ]);
 
