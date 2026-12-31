@@ -154,7 +154,7 @@ Simulado en el computador: 400 salidas al azar por ruta (2.000), tomando mal un 
 
 Pedido el 23-dic-2026: que vaya mostrando la ruta como Waze, y que quien quiera pueda cambiar la vista.
 
-- **Inclinada (por defecto).** El mapa en perspectiva, girado hacia donde va el bus, con el bus abajo del centro para ver más calle por delante. Es la vista de Waze. No usa relieve: Barranquilla es casi plana y el relieve pesa más y no ayuda.
+- **Navegación, inclinada (por defecto).** El mapa en perspectiva, girado hacia donde va el bus, con el bus abajo del centro para ver más calle por delante. Es la vista de Waze. No usa relieve: Barranquilla es casi plana y el relieve pesa más y no ayuda.
 - **El acercamiento cambia solo.** Más lejos cuanto más rápido va; antes de un giro se acerca para que se vea bien el cruce, y después vuelve.
 - **Otras vistas:** plana girada con el rumbo, y plana con el norte arriba (para ubicarse en el mapa de la ciudad). Se cambian con el botón **Vista**, que responde solo con el bus detenido, como todo lo que se toca. La tableta recuerda la última que se escogió.
 - En el modo estudio se usa la misma vista y también se puede cambiar.

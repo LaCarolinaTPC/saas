@@ -41,7 +41,7 @@ export class MapaGuia {
   private constructor(private mapa: Mapa, private linea: LineaIndexada) {
     const div = document.createElement("div");
     div.className = "bus";
-    div.innerHTML = '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18"/><path d="M20 7 L30 30 L20 25 L10 30 Z"/></svg>';
+    div.innerHTML = '<svg viewBox="0 0 40 40"><path d="M20 3 L35 35 Q36 38 33 37 L20 31 L7 37 Q4 38 5 35 Z"/><path class="sombra" d="M20 3 L35 35 Q36 38 33 37 L20 31 Z"/></svg>';
     this.bus = new Marker({ element: div, rotationAlignment: "map", pitchAlignment: "map" }).setLngLat(puntoEnAvance(linea, 0)).addTo(mapa);
     // Con la cámara detrás, el bus va siempre en el mismo sitio de la pantalla.
     mapa.on("move", () => {
@@ -65,14 +65,17 @@ export class MapaGuia {
     const vacia = lineaGeo([]);
     const antes = mapa.getStyle().layers.find((l) => l.type === "symbol")?.id;
     const ancho = (n: number) => ["interpolate", ["exponential", 1.6], ["zoom"], 12, n * 0.35, 16, n, 18, n * 2] as never;
-    const capa = (id: string, color: string, grueso: number, opacidad = 1) => {
-      mapa.addSource(id, { type: "geojson", data: vacia });
-      mapa.addLayer({ id, type: "line", source: id, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": color, "line-width": ancho(grueso), "line-opacity": opacidad } }, antes);
+    const capa = (id: string, color: string, grueso: number, opacidad = 1, de = id) => {
+      if (de === id) mapa.addSource(id, { type: "geojson", data: vacia });
+      mapa.addLayer({ id, type: "line", source: de, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": color, "line-width": ancho(grueso), "line-opacity": opacidad } }, antes);
     };
-    capa("hecho", "#9AA3B2", 6, 0.7);
-    capa("falta", "#818CF8", 6, 0.55);
-    capa("viene", "#4F46E5", 13);
-    capa("regreso", "#C2410C", 13);
+    capa("hecho", "#9AA3B2", 6, 0.6);
+    capa("falta", "#818CF8", 6, 0.5);
+    // El borde separa la ruta de las vías claras.
+    capa("viene", "#3730A3", 19);
+    capa("viene-dentro", "#6D5DF6", 14, 1, "viene");
+    capa("regreso", "#7C2D12", 19);
+    capa("regreso-dentro", "#EA580C", 14, 1, "regreso");
     for (const id of ["viene", "regreso"]) {
       mapa.addLayer({
         id: `${id}-flechas`, type: "symbol", source: id,
@@ -120,7 +123,7 @@ export class MapaGuia {
     }
     // El bus va abajo del centro, para ver más calle por delante, y donde no lo tapan los tableros.
     const { clientHeight: alto, clientWidth: ancho } = this.mapa.getContainer();
-    const padding = ancho > alto ? { top: alto * 0.4, bottom: 0, left: Math.min(340, ancho * 0.3), right: 0 } : { top: alto * 0.3, bottom: alto * 0.2, left: 0, right: 0 };
+    const padding = ancho > alto ? { top: alto * 0.5, bottom: 0, left: Math.min(340, ancho * 0.3), right: 0 } : { top: alto * 0.4, bottom: alto * 0.2, left: 0, right: 0 };
     const a = { center: posicion, ...camara, padding };
     if (ms <= 0) this.mapa.jumpTo(a);
     else this.mapa.easeTo({ ...a, duration: ms, easing: (x) => x, essential: true });

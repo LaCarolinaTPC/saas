@@ -14,6 +14,7 @@ import type { AvisoGuia } from "@/lib/ruta/avisos-servidor";
 import { AvisosPanel } from "./avisos-panel";
 import { Fotos } from "./fotos";
 import { PasosPanel } from "./pasos-panel";
+import { SalidasPanel } from "./salidas-panel";
 import { useGuiaRapida } from "./use-guia-rapida";
 import { GirosPanel, LimitesPanel } from "./calles-panel";
 import type { Publicacion } from "@/lib/ruta/publicar-servidor";
@@ -88,7 +89,9 @@ export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, publica
   puedeEditar: boolean;
 }) {
   const router = useRouter();
-  const [pestana, setPestana] = useState<"puntos" | "pasos" | "giros" | "limites" | "avisos" | "vista">("puntos");
+  const [pestana, setPestana] = useState<"puntos" | "pasos" | "giros" | "limites" | "avisos" | "salidas" | "vista">("puntos");
+  /** Dónde abrir un aviso nuevo, desde «Dónde se salen». */
+  const [avisoEn, setAvisoEn] = useState<number | null>(null);
   const [pendiente, iniciar] = useTransition();
   const [ocupado, setOcupado] = useState(false);
   const [seleccionado, setSeleccionado] = useState<string | null>(null);
@@ -203,7 +206,7 @@ export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, publica
           {puntos.length > 0 && sinFoto > 0 && <> · <b className="text-amber-700">{sinFoto} sin foto</b></>}
           {" · "}<b className="text-gray-900">{avisos.length}</b> aviso{avisos.length === 1 ? "" : "s"}
         </p>
-        {puedeEditar && pestana !== "puntos" && pestana !== "pasos" && pestana !== "vista" && !errorAvisos && (
+        {puedeEditar && pestana !== "puntos" && pestana !== "pasos" && pestana !== "salidas" && pestana !== "vista" && !errorAvisos && (
           <button
             type="button"
             className={btnPrimario}
@@ -248,13 +251,16 @@ export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, publica
       )}
 
       <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[#E2E8F0]" role="tablist">
-        {([["puntos", "Puntos de marcación"], ["pasos", `Por dónde pasan${porCorregir.length ? ` (${porCorregir.length})` : ""}`], ["giros", `Giros (${giros.length})`], ["limites", "Límites"], ["avisos", `Avisos (${avisos.length})`], ["vista", "Vista previa y publicar"]] as const).map(([k, texto]) => (
+        {([["puntos", "Puntos de marcación"], ["pasos", `Por dónde pasan${porCorregir.length ? ` (${porCorregir.length})` : ""}`], ["giros", `Giros (${giros.length})`], ["limites", "Límites"], ["avisos", `Avisos (${avisos.length})`], ["salidas", "Dónde se salen"], ["vista", "Vista previa y publicar"]] as const).map(([k, texto]) => (
           <button
             key={k}
             type="button"
             role="tab"
             aria-selected={pestana === k}
-            onClick={() => setPestana(k)}
+            onClick={() => {
+              setAvisoEn(null);
+              setPestana(k);
+            }}
             className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium ${pestana === k ? "border-[#4F46E5] text-[#4F46E5]" : "border-transparent text-gray-600 hover:text-gray-900"}`}
           >
             {texto}
@@ -275,7 +281,17 @@ export function GuiaClient({ datos, avisos: avisosServidor, errorAvisos, publica
       )}
 
       {pestana === "avisos" && (
-        <AvisosPanel ruta={ruta} linea={trazado.linea} puntos={puntosMapa} avisos={avisos} sol={sol} error={errorAvisos} puedeEditar={puedeEditar} cambiar={cambiar} alCambiar={refrescar} />
+        <AvisosPanel ruta={ruta} linea={trazado.linea} puntos={puntosMapa} avisos={avisos} sol={sol} error={errorAvisos} puedeEditar={puedeEditar} cambiar={cambiar} alCambiar={refrescar} nuevoEn={avisoEn} />
+      )}
+
+      {pestana === "salidas" && (
+        <SalidasPanel
+          ruta={ruta} linea={trazado.linea} puntos={puntosMapa} avisos={avisos} puedeEditar={puedeEditar && !errorAvisos}
+          alAvisar={(m) => {
+            setAvisoEn(m);
+            setPestana("avisos");
+          }}
+        />
       )}
 
       {pestana === "vista" && (

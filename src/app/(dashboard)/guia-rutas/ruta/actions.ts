@@ -12,6 +12,9 @@ import { ESTADOS_AVISO, type EstadoAviso } from "@/lib/ruta/avisos-reglas";
 import { agregarGiro, calcularConOsm, cambiarGiro, cambiarLimite, quitarGiro, type ResultadoCalculo } from "@/lib/ruta/calculo-servidor";
 import { compararConBuses, leerCapaPasos, revisarDiferencia, type ResultadoPasos } from "@/lib/ruta/pasos-servidor";
 import type { CeldaPaso } from "@/lib/ruta/pasos-reglas";
+import type { Coord } from "@/lib/operativo/rutas-kml-reglas";
+import * as practicas from "@/lib/ruta/practicas-servidor";
+import type { CualSalida, PracticaSalidas } from "@/lib/ruta/salidas-reglas";
 import { MANIOBRAS, type Maniobra } from "@/lib/ruta/giros-reglas";
 import { publicarRuta, type ResultadoPublicar } from "@/lib/ruta/publicar-servidor";
 import { LIMITES_KPH, type CambiosGiro } from "@/lib/ruta/propuesta-reglas";
@@ -28,6 +31,11 @@ async function exigirGuia() {
     throw new Error(mensajeSinPermiso(perms, "No tienes permiso para editar la guía de las rutas."));
   }
   return perms;
+}
+
+async function exigirVerGuia() {
+  const perms = await getCurrentPermissions();
+  if (!perms.isAdmin && !tienePermiso(perms, "guia_rutas.ver")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para ver la guía de las rutas."));
 }
 
 const idValido = (id: string) => {
@@ -205,9 +213,23 @@ export async function traerPasosDeGema(ruta: string): Promise<Resultado<Resultad
 
 export async function capaDePasos(ruta: string): Promise<Resultado<CeldaPaso[]>> {
   return correr(async () => {
-    const perms = await getCurrentPermissions();
-    if (!perms.isAdmin && !tienePermiso(perms, "guia_rutas.ver")) throw new Error(mensajeSinPermiso(perms, "No tienes permiso para ver la guía de las rutas."));
+    await exigirVerGuia();
     return leerCapaPasos(rutaValida(ruta));
+  }, false);
+}
+
+/** Las prácticas en la calle, sin nombres, para ver dónde se salen. */
+export async function practicasDeRuta(ruta: string): Promise<Resultado<PracticaSalidas[]>> {
+  return correr(async () => {
+    await exigirVerGuia();
+    return practicas.practicasDeRuta(rutaValida(ruta));
+  }, false);
+}
+export async function caminosDeSalidas(ruta: string, cuales: CualSalida[]): Promise<Resultado<Coord[][]>> {
+  return correr(async () => {
+    await exigirVerGuia();
+    if (!Array.isArray(cuales)) throw new Error("Salidas no válidas.");
+    return practicas.caminosDeSalidas(rutaValida(ruta), cuales.slice(0, 100).map((x) => ({ practicaId: idValido(x?.practicaId), hora: String(x?.hora ?? "").slice(0, 30) })));
   }, false);
 }
 

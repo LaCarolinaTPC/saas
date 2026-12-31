@@ -12,6 +12,8 @@ import type { Coord } from "@/lib/operativo/rutas-kml-reglas";
 import type { PuntoPaquete } from "./paquete";
 import type { AspiranteLista, Practica, Quien } from "./practica-reglas";
 import { leerPaquete } from "./publicadas-servidor";
+import { decodificarRecorrido } from "./recorrido";
+import { caminoDeSalida, type CualSalida, type PracticaSalidas } from "./salidas-reglas";
 
 const BUCKET = "ruta-recorridos";
 const URL_FIRMADA_SEG = 10 * 60;
@@ -109,6 +111,48 @@ export async function practicasDe(q: DeQuien): Promise<PracticaVista[]> {
       llovia: x.llovia, puntos: x.puntos, tramos: x.tramos, salidas: x.salidas, tieneRecorrido: x.recorrido_archivo != null, equipo: t ? `${t.numero}. ${t.nombre}` : null,
     };
   });
+}
+
+// ── Dónde se salen ──
+
+/** Las prácticas en la calle de una ruta, sin decir de quién. Las 500 más nuevas. */
+export async function practicasDeRuta(ruta: string): Promise<PracticaSalidas[]> {
+  const { data, error } = await createAdminClient()
+    .from("ruta_practicas").select("id, proceso_id, cedula, inicio, porcentaje, salidas, recorrido_archivo")
+    .eq("ruta", ruta).eq("modo", "calle").order("inicio", { ascending: false }).limit(500);
+  if (error) {
+    if (sinMigracion(error)) return [];
+    throw new Error(`ruta_practicas: ${error.message}`);
+  }
+  const numeros = new Map<string, number>();
+  const numero = (quien: string) => numeros.get(quien) ?? numeros.set(quien, numeros.size + 1).size;
+  return data.map((x) => ({
+    id: x.id, persona: numero(x.proceso_id ?? x.cedula), inicio: x.inicio, porcentaje: x.porcentaje, salidas: x.salidas, tieneRecorrido: x.recorrido_archivo != null,
+  }));
+}
+
+/** Bajar un recorrido por salida: con estos se ve bien por dónde se van. */
+const CAMINOS_MAX = 20;
+/** Por dónde se fueron en esas salidas. Un recorrido que no se puede leer se salta. */
+export async function caminosDeSalidas(ruta: string, cuales: CualSalida[]): Promise<Coord[][]> {
+  const db = createAdminClient();
+  const pedidas = cuales.slice(0, CAMINOS_MAX);
+  const { data, error } = await db.from("ruta_practicas").select("id, recorrido_archivo").eq("ruta", ruta).in("id", [...new Set(pedidas.map((x) => x.practicaId))]).not("recorrido_archivo", "is", null);
+  if (error) throw new Error(`ruta_practicas: ${error.message}`);
+  const caminos = await Promise.all(
+    data.map(async (p) => {
+      try {
+        const r = await db.storage.from(BUCKET).download(p.recorrido_archivo as string);
+        if (r.error) throw r.error;
+        const puntos = await decodificarRecorrido(new Uint8Array(await r.data.arrayBuffer()));
+        return pedidas.filter((x) => x.practicaId === p.id).map((x) => caminoDeSalida(puntos, x.hora));
+      } catch (e) {
+        console.error("[ruta] recorrido", p.id, e);
+        return [];
+      }
+    })
+  );
+  return caminos.flat().filter((c) => c != null);
 }
 
 export interface RecorridoVista {

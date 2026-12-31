@@ -197,7 +197,8 @@ export default function MapaGuia({
     }
     L.circleMarker(pts[0], { radius: 7, color: "#fff", weight: 2, fillColor: COLOR_LINEA, fillOpacity: 1 }).bindTooltip("Salida").addTo(grupo);
     if (!encuadradoRef.current) {
-      map.fitBounds(L.latLngBounds(pts), { padding: [24, 24] });
+      // Sin animación: mientras dura, Leaflet no atiende otro encuadre.
+      map.fitBounds(L.latLngBounds(pts), { padding: [24, 24], animate: false });
       encuadradoRef.current = true;
     }
   }, [L, linea]);
@@ -361,6 +362,15 @@ export default function MapaGuia({
     const a = avisosRuta?.find((x) => x.id === avisoSel);
     if (a?.puntos[0]) map.setView(ll(a.puntos[0]), Math.max(map.getZoom(), 16));
   }, [L, avisoSel, avisosRuta]);
+
+  // Uno nuevo que llega ya ubicado: el mapa abre ahí.
+  const nuevoRef = useRef(!avisoSel && borrador?.puntos[0] ? borrador.puntos[0] : null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!L || !map || !nuevoRef.current) return;
+    map.setView(ll(nuevoRef.current), 17, { animate: false });
+    nuevoRef.current = null;
+  }, [L]);
 
   // Al escoger un punto en la lista, el mapa va a él.
   useEffect(() => {

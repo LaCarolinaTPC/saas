@@ -121,9 +121,10 @@ progress::-webkit-progress-value { background: var(--marca); }
 #pausa-texto { flex: 1 1 220px; font-size: 22px; font-weight: 700; line-height: 1.25; }
 #pausa.con-foto { top: var(--arriba); bottom: var(--abajo); display: grid; grid-template-rows: 1fr auto; gap: 16px; }
 #pausa-foto { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-.bus { width: 58px; height: 58px; filter: drop-shadow(0 3px 6px rgb(17 24 39 / .4)); }
-.bus circle { fill: #047857; stroke: #fff; stroke-width: 3; }
-.bus path { fill: #fff; }
+.bus { width: 84px; height: 84px; filter: drop-shadow(0 5px 6px rgb(17 24 39 / .45)); }
+.bus svg { display: block; overflow: visible; }
+.bus path { fill: #10b981; stroke: #fff; stroke-width: 3; stroke-linejoin: round; paint-order: stroke; }
+.bus .sombra { fill: #047857; stroke: none; }
 
 /* Ventanas */
 dialog { border: 0; border-radius: 28px; padding: 24px; color: inherit; max-width: calc(100vw - 24px); }

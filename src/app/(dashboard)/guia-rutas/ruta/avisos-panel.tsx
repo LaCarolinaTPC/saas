@@ -116,7 +116,7 @@ function sitio(anclas: { avance_m: number; avance_fin_m: number | null }[]): str
  * la tableta y se escoge cómo suena (la voz lee, una grabación o nada). La
  * grabación se hace aquí con el micrófono o se sube como archivo.
  */
-export function AvisosPanel({ ruta, linea, puntos, avisos, sol, error, puedeEditar, cambiar: cambiarRapido, alCambiar }: {
+export function AvisosPanel({ ruta, linea, puntos, avisos, sol, error, puedeEditar, cambiar: cambiarRapido, alCambiar, nuevoEn = null }: {
   ruta: string;
   linea: Coord[];
   /** Puntos de marcación, para ubicarse en el mapa. */
@@ -128,8 +128,10 @@ export function AvisosPanel({ ruta, linea, puntos, avisos, sol, error, puedeEdit
   puedeEditar: boolean;
   cambiar: (c: CambioRapido) => void;
   alCambiar: () => void;
+  /** Abre con un aviso nuevo en ese avance de la ruta. */
+  nuevoEn?: number | null;
 }) {
-  const [form, setForm] = useState<Formulario | null>(null);
+  const [form, setForm] = useState<Formulario | null>(nuevoEn == null ? null : { ...NUEVO, icono: "confuso", pasadas: [nuevoEn] });
   const [modoMapa, setModoMapa] = useState<"inicio" | "fin" | null>(null);
   const [audioNuevo, setAudioNuevo] = useState<(AudioListo & { url: string }) | null>(null);
   /** Segundos que lleva la grabación; null si no se está grabando. */
