@@ -37,6 +37,7 @@ import { revisarListoContratar } from "@/lib/seleccion/listo-contratar-revisar";
 import { aplicarFechasManuales } from "@/lib/seleccion/fechas-manuales-servidor";
 import { avisoFechasManuales } from "@/lib/seleccion/fechas-manuales";
 import { errorCelular } from "./celular";
+import { archivosDePracticas, borrarRecorridos } from "@/lib/ruta/practicas-servidor";
 import { errorFechas } from "./fechas";
 import { revisarCambioFechaContrato } from "@/lib/seleccion/contratacion";
 
@@ -910,8 +911,10 @@ export async function deleteProceso(id: string, confirmacion: string): Promise<{
     if (!confirmacionBorrado(p as { nombre: string | null; cedula: string | null }, confirmacion)) {
       return { ok: false, error: p.cedula ? "La cédula escrita no es la del candidato." : "El nombre escrito no es el del candidato." };
     }
+    const recorridos = await archivosDePracticas(id);
     const { error } = await admin.from("procesos_contratacion").delete().eq("id", id);
     if (error) return { ok: false, error: error.message };
+    await borrarRecorridos(recorridos);
     revalidatePath("/candidatos");
     return { ok: true };
   } catch (e) {

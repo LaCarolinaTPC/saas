@@ -49,6 +49,7 @@ const GUARDAR_MS = 5000;
 const RELOJ_MAL_MS = 120_000;
 const PASO_ESTUDIO_MS = 200;
 const DEVOLVER_M = 240;
+const VISTO_M = 100;
 /** Con el bus andando solo responde «Terminar». */
 const KPH_BLOQUEO = 5;
 const SIN_LECTURAS_MS = 5000;
@@ -67,9 +68,12 @@ export interface OpcionesRecorrido {
   desde: EstadoGuia | null;
   /** Se llama cada tanto en la calle, para poder seguir si la app se cierra. */
   guardar: (e: EstadoGuia) => void;
+  /** Cada lectura del GPS en la calle, para el recorrido de la práctica. */
+  leido: (l: Lectura, p: PasoGuia) => void;
   red: RedIndexada | null;
   medio: (id: string) => string | null;
-  alTerminar: (e: EstadoGuia, g: GuiaLista) => void;
+  /** `vistoM`: en estudio, los metros que repasó sin contar lo que se saltó. */
+  alTerminar: (e: EstadoGuia, g: GuiaLista, vistoM: number) => void;
 }
 
 /** Un recorrido en pantalla, desde que se abre hasta que se termina. */
@@ -88,6 +92,8 @@ export class Recorrido {
   private relojVisto = false;
   private cerrado = false;
   private quitarGps: (() => void) | null = null;
+  /** Pedazos de VISTO_M que se vieron en estudio. */
+  private vistos = new Set<number>();
 
   private constructor(private o: OpcionesRecorrido) {
     this.g = this.preparar(Date.now());
@@ -165,11 +171,15 @@ export class Recorrido {
   }
 
   private recibir(l: Lectura, ms: number) {
-    this.recibirPaso(avanzar(this.g, this.estado, l, this.ritmo), ms);
+    if (this.cerrado) return;
+    const p = avanzar(this.g, this.estado, l, this.ritmo);
+    if (this.o.modo === "calle") this.o.leido(l, p);
+    this.recibirPaso(p, ms);
   }
 
   private recibirPaso(p: PasoGuia, ms: number) {
     if (this.cerrado) return;
+    if (this.o.modo === "estudio") for (let k = Math.floor(this.estado.avanceM / VISTO_M); k * VISTO_M < p.estado.avanceM; k++) this.vistos.add(k);
     this.estado = p.estado;
     this.pintar(ms);
     if (p.voz && this.conVoz) void decir(p.voz.texto, p.voz.audio ? this.o.medio(p.voz.audio) : null).then((sono) => (el("voz-aviso").hidden = sono));
@@ -351,7 +361,7 @@ export class Recorrido {
     if (this.cerrado) return;
     if (callando) callar();
     this.cerrar();
-    this.o.alTerminar(this.estado, this.g);
+    this.o.alTerminar(this.estado, this.g, Math.min(this.vistos.size * VISTO_M, this.o.paquete.longitudM));
   }
 
   private cerrar() {

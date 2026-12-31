@@ -8,12 +8,15 @@
  *   La app, compilada con VITE_GESTIVO_URL=http://localhost:8787; se vincula sola a los 10 s.
  *
  * Fallas: GET /falla?es=ninguna|caido|clave|pagina|danado|corte|lento|sinfoto|vencido
+ * Prácticas: con «caido» responde 500; GET /practicas dice lo que ha recibido.
  * Versión: GET /falla?version=2 (cambia una ruta y le quita otra a la lista).
  */
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import type { ListaRutas, RutaGuardada } from "@/lib/ruta/descarga-reglas";
+import { leerPractica, type Practica } from "@/lib/ruta/practica-reglas";
+import { decodificarRecorrido } from "@/lib/ruta/recorrido";
 
 const DATOS = "ruta-app/public/datos";
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
@@ -23,6 +26,8 @@ let version = 1;
 let pedidos: string[] = [];
 let primeraFoto = "";
 let preguntas = 0;
+const practicas = new Map<string, { veces: number; puntos: number; practica: Practica }>();
+const ASPIRANTES = ["Aspirante Uno", "Aspirante Dos"].map((nombre, i) => ({ procesoId: `00000000-0000-4000-8000-00000000000${i + 1}`, nombre }));
 
 const archivos = new Map<string, Buffer>();
 const servir = (b: Buffer, tipo: string) => {
@@ -34,6 +39,7 @@ function lista(): ListaRutas {
   const de = version === 1 ? rutas : rutas.slice(0, -1);
   return {
     generado: new Date().toISOString(),
+    aspirantes: ASPIRANTES,
     rutas: de.map((r, i) => {
       const p = JSON.parse(fs.readFileSync(`${DATOS}/${r.archivo}`, "utf8"));
       const v = (r.version || 1) + (i === 0 ? version - 1 : 0);
@@ -53,6 +59,7 @@ http.createServer((q, r) => {
     pedidos = [];
     return void r.end(`falla ${falla}, versión ${version}; ${n} pedidos desde la vez anterior\n`);
   }
+  if (u.pathname === "/practicas") return void r.end(JSON.stringify([...practicas.values()]));
   pedidos.push(u.pathname);
   if (falla === "caido") return void r.writeHead(500).end();
   const json = (x: object, estado = 200) => void r.writeHead(estado, { "content-type": "application/json" }).end(JSON.stringify(x));
@@ -68,6 +75,20 @@ http.createServer((q, r) => {
   if (u.pathname === "/api/ruta/informe") {
     q.on("data", (b) => console.log(`informe ${b}`));
     return void q.on("end", () => json({ ok: true }));
+  }
+  if (u.pathname === "/api/ruta/practicas") {
+    if (falla === "clave" || q.headers["x-ruta-key"] !== "rta_prueba") return json({ error: "Equipo no autorizado." }, 401);
+    if (falla === "pagina") return void r.writeHead(200, { "content-type": "text/html" }).end("<html>Bienvenido al wifi</html>");
+    const partes: Buffer[] = [];
+    q.on("data", (b: Buffer) => partes.push(b));
+    return void q.on("end", async () => {
+      const c = JSON.parse(Buffer.concat(partes).toString()) as { practica: unknown; recorrido: string | null };
+      const practica = leerPractica(c.practica);
+      if (!practica) return json({ error: "Práctica no válida." }, 400);
+      const puntos = c.recorrido ? (await decodificarRecorrido(new Uint8Array(Buffer.from(c.recorrido, "base64")))).length : 0;
+      practicas.set(practica.id, { veces: (practicas.get(practica.id)?.veces ?? 0) + 1, puntos, practica });
+      json({ ok: true });
+    });
   }
   if (u.pathname === "/api/ruta/paquete") {
     if (falla === "clave" || q.headers["x-ruta-key"] !== "rta_prueba") return void r.writeHead(401).end();

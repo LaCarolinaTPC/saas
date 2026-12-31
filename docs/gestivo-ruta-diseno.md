@@ -231,7 +231,7 @@ La foto se reduce **en el navegador** antes de subirla (`src/lib/ruta/fotos-nave
 | `entregado_por`, `entregado_at` | |
 | `recibido_por`, `recibido_at`, `estado_equipo`, `nota` | |
 
-**`ruta_practicas`**
+**`ruta_practicas`** (diseño; lo hecho el 31-dic es solo para aspirantes: sin préstamo, tipo de persona ni cédula, y el recorrido llega junto con el resumen. Las columnas reales están en la migración `20261231212103`)
 
 | Columna | Nota |
 |---|---|
@@ -252,7 +252,7 @@ La foto se reduce **en el navegador** antes de subirla (`src/lib/ruta/fotos-nave
 
 El estado que muestra Gestivo (Disponible, Prestada, Sin devolver, Con Sistemas, Desautorizada) **se calcula**, no se guarda: sale de `situacion` y del préstamo abierto (`prestamos-reglas.ts`).
 
-**Recorrido completo** (pedido del 23-dic; reemplaza la regla anterior de guardar solo el resumen): la tableta graba una lectura por segundo `[t, lat, lon, precisión, km/h, rumbo, estado]`, donde `estado` dice si iba en ruta, fuera o en regreso. Se guarda como diferencias entre lecturas (tiempo en s, posición en millonésimas de grado) y comprimido con gzip: una práctica de 3,4 h (la D - 7) pesa unos 70 KB, medido el 23-dic con un recorrido simulado; sin las diferencias, unos 150 KB. El formato está en `src/lib/ruta/recorrido.ts` (codificar en la tableta, decodificar en Gestivo), con un campo `formato` para cambiarlo después. Va en un bucket y no en la base, para no cargarla: la base atiende de a dos consultas. Se borra a los seis meses (por confirmar) con el cron diario existente; la fila y el resumen quedan.
+**Recorrido completo** (pedido del 23-dic; reemplaza la regla anterior de guardar solo el resumen): la tableta graba una lectura por segundo `[t, lat, lon, precisión, km/h, rumbo, estado]`, donde `estado` dice si iba en ruta, por fuera, buscando la ruta o por encima del límite (así quedó hecho; el rumbo no se guarda). Se guarda como diferencias entre lecturas (tiempo en s, posición en millonésimas de grado) y comprimido con gzip: una práctica de 3,4 h (la D - 7) pesa unos 70 KB, medido el 23-dic con un recorrido simulado; sin las diferencias, unos 150 KB. El formato está en `src/lib/ruta/recorrido.ts` (codificar en la tableta, decodificar en Gestivo), con un campo `formato` para cambiarlo después. Va en un bucket y no en la base, para no cargarla: la base atiende de a dos consultas. Se borra a los seis meses (por confirmar) con el cron diario existente; la fila y el resumen quedan.
 
 ## 4. API de la tableta
 
@@ -294,7 +294,7 @@ Respuesta de `/api/ruta/paquete` cuando esté completa:
 - **Las fotos quedan guardadas en la tableta**, cada una como archivo aparte con su `id`. Así, publicar de nuevo una ruta no las vuelve a bajar si no cambiaron. Al cambiar de versión se borran las que ya no usa ninguna ruta. Si falta una foto, la ruta se usa igual y la pantalla de Inicio dice cuántas faltan.
 - `aspirantes` sale de `pantallaReconocimiento()` (`src/lib/seleccion/reconocimiento-servidor.ts`): solo nombre y proceso, sin cédula ni teléfono.
 - Clave revocada → 401 → la tableta borra todo lo local y vuelve a la pantalla del código.
-- Al recibir prácticas: se valida la cédula del conductor contra la planta, se asocia el préstamo si faltaba (misma tableta, misma persona, hora dentro del préstamo) y se responde con los `id` aceptados; la tableta borra esos y los datos de la persona.
+- Al recibir prácticas: se valida la cédula del conductor contra la planta, se asocia el préstamo si faltaba (misma tableta, misma persona, hora dentro del préstamo) y se responde con los `id` aceptados; la tableta borra esos y los datos de la persona. **Así quedó (31-dic):** `POST /api/ruta/practicas`, una práctica por envío con su recorrido en base64, sin URL firmada. Con 200, 400 o 410 la tableta la quita de la cola; con lo demás la vuelve a mandar. Con 401 borra las rutas y los nombres, pero conserva la cola.
 
 ### Archivo de una ruta publicada
 
@@ -588,7 +588,10 @@ No frena nada; conviene hacerla mientras corren las fases 1 y 2. Medio día, sin
 - **Adelantado (31-dic-2026, sin commit), el lado de la app:** `descarga-reglas.ts` (qué bajar, qué borrar) y `ruta-app/src/actualizar.ts`, con la respuesta de `/api/ruta/paquete` de la sección 4. Los archivos se guardan con su sha256 por nombre y el índice se cambia al final. Probado en la tableta contra `scripts/ruta/servidor-pruebas.mts`: servidor caído, wifi con página de entrada, archivo dañado, corte a la mitad, foto que falta, ruta retirada, clave revocada y archivo dañado en la tableta. Salir a la calle cancela la descarga. La app todavía no baja `base` (mapa y red): van dentro de la app.
 - **Lado de Gestivo (31-dic-2026, sin commit):** migración `20261231201142_gestivo_ruta_tabletas_y_vinculaciones.sql` (aplicada en desarrollo; falta en producción, va **antes** de publicar la aplicación), `tabletas-reglas.ts`, `tabletas-servidor.ts`, la API y **Operativo › Tabletas** (`/tabletas`, permiso `tabletas`, ver y editar; hay que asignarlo a los roles). Probado con la Lenovo contra la base de desarrollo: código equivocado, vincular, bajar, «Al día», editar y pasar a Sistemas. Los archivos se bajan con `fetch`: `CapacitorHttp` convierte en objeto lo que llega como JSON y la ruta no pasaba la comprobación.
 - **Icono (31-dic-2026):** el escudo de Gestivo con una ruta por dentro, en `ruta-app/icono.svg`; el de Android es el mismo dibujo en `drawable/ic_launcher_foreground.xml`.
-- **Quedan de esta fase:** préstamos, prácticas, recorridos y su visor, y bajar `base`.
+- **Prácticas (31-dic-2026, sin commit):** migración `20261231212103_gestivo_ruta_practicas_de_los_aspirantes.sql` (aplicada en desarrollo; falta en producción, va **antes** de publicar la aplicación), `practica-reglas.ts`, `recorrido.ts`, `practicas-servidor.ts`, `ruta-app/src/practicas.ts` y `src/components/ruta/practicas.tsx` con su visor. En la app se escoge «¿Quién practica?»; la simulada y «Otra persona» no se guardan, ni menos de 500 m en la calle o del 5 % en estudio. El recorrido se escribe cada 5 segundos: si la app se cierra, se sigue donde iba, y si no se sigue en 4 horas queda guardado lo que anduvo. Un estudio que se cierra a la mitad sí se pierde.
+  - **Probado en la Lenovo contra `servidor-pruebas.mts`:** ruta completa, Gestivo caído, wifi con página de entrada, cierre a la mitad, dejarla, ruta que cambia de versión, vencida, permiso retirado y vuelto a dar, estudio con salto y simulada. El visor, en Chrome con un recorrido inventado. La migración, en una base temporal.
+  - **Contra la base de desarrollo:** subida desde la Lenovo, repetida (una sola fila), inválida, candidato inexistente, recorrido dañado y clave mala; vista en Reconocimiento y en la ficha («Citas y profesor») con su recorrido. Los datos de prueba se borraron.
+- **Quedan de esta fase:** préstamos, prácticas de conductores, capa «dónde se salen», limpieza de recorridos viejos y bajar `base`.
 - `ruta_tabletas` y `ruta_vinculaciones` en la lista `NUNCA` de `src/lib/copia-dev/plan.ts`, junto a las de los televisores: guardan claves de equipos y no se copian a desarrollo.
 - Las rutas de la API, con la subida del recorrido por URL firmada; `recorrido.ts`, `practica-reglas.ts`, `prestamos-reglas.ts`; grabación en la app; sincronización, cola y **Actualizar ahora**; pantallas Vincular, Inicio, Elegir, Fin, Sincronizar. La respuesta de lluvia se guarda en el resumen (`llovia`).
 - `/tabletas`; prácticas y visor **Ver recorrido** en `/reconocimiento` y en la ficha; capa «dónde se salen» en la pestaña Avisos.

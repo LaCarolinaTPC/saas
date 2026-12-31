@@ -12,6 +12,7 @@ import { fechaEnTexto, horaEnTexto } from "@/lib/seleccion/agenda";
 import { PROCESO_ESTADOS } from "@/lib/contratacion/constants";
 import type { AspiranteReconocimiento, EstadoReconocimiento, PantallaReconocimiento } from "@/lib/seleccion/reconocimiento-servidor";
 import type { MensajePrueba } from "@/lib/seleccion/mensajes-prueba";
+import { Practicas } from "@/components/ruta/practicas";
 import { ETIQUETA_MENSAJE, EVENTO_PRUEBA, avisarPrueba, textoEnvio } from "@/components/seleccion/profesor-tipos";
 import {
   citarReconocimientoAccion,
@@ -381,6 +382,8 @@ function DetalleAspirante({
           </div>
         </div>
       )}
+
+      <Practicas procesoId={a.procesoId} />
 
       {a.estado === "finalizado" ? (
         <div className="space-y-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">

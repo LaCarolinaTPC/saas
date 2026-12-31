@@ -61,7 +61,11 @@ legend, .campo { color: var(--gris); }
 .opciones label:has(:checked) { background: #fff; color: #3730a3; box-shadow: 0 1px 4px rgb(17 24 39 / .2); }
 .opciones label:has(:focus-visible) { outline: 3px solid #f59e0b; }
 .campo { display: grid; gap: 6px; }
-.campo input { min-height: 56px; padding: 0 16px; border: 0; border-radius: 16px; background: var(--fondo); color: var(--tinta); font-weight: 600; }
+.campo input, .campo select { min-height: 56px; padding: 0 16px; border: 0; border-radius: 16px; background: var(--fondo); color: var(--tinta); font-weight: 600; }
+.campo select { width: 100%; }
+#campo-persona.falta select { box-shadow: inset 0 0 0 2.5px var(--rojo); }
+#fin-guardada { color: #047857; font-weight: 600; }
+#fin-guardada.mal { color: var(--rojo); }
 .pie a { color: var(--gris); display: inline-block; padding: 12px 0; }
 #fin .tarjeta { width: min(720px, 100%); margin: auto; display: grid; gap: 16px; padding: 28px; font-size: 19px; }
 #fin-puntos { list-style: none; }

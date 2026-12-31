@@ -3,6 +3,7 @@
  * archivos se guardan con su sha256 por nombre: uno nuevo nunca pisa al que
  * está en uso, y lo que ya bajó antes de un corte no se vuelve a bajar. Pura.
  */
+import type { AspiranteLista } from "./practica-reglas";
 
 /** Un archivo de la lista que manda Gestivo (`GET /api/ruta/paquete`). */
 export interface ArchivoLista {
@@ -21,6 +22,8 @@ export interface RutaLista extends ArchivoLista {
 export interface ListaRutas {
   generado: string;
   rutas: RutaLista[];
+  /** Quiénes están aprendiendo rutas. */
+  aspirantes?: AspiranteLista[];
 }
 
 /** Lo que la tableta tiene de una ruta. */

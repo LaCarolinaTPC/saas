@@ -4,10 +4,14 @@ import { ETIQUETA_FILA, filasDeHoja } from "../../src/lib/ruta/hoja-ruta-reglas"
 import type { PaqueteRuta } from "../../src/lib/ruta/paquete";
 import { despachoCercano } from "../../src/lib/ruta/tiempo-reglas";
 import type { RutaGuardada } from "../../src/lib/ruta/descarga-reglas";
-import { actualizar, quitarDanado, servidor } from "./actualizar";
+import { practicaDeCalle, practicaDeEstudio, type Practica } from "../../src/lib/ruta/practica-reglas";
+import type { PuntoRecorrido } from "../../src/lib/ruta/recorrido";
+import { version as app } from "../package.json";
+import { actualizar, quitarDanado, servidor, type Servidor } from "./actualizar";
 import { leerIndice, leerPaquete, leerRedCalles, type Indice } from "./datos";
 import "./estilo.css";
 import { Recorrido, type Modo } from "./guia";
+import { encolar, Grabadora, leerRecorrido, limpiar, personas, porSubir, subir } from "./practicas";
 import { prepararVinculo } from "./vincular";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -96,12 +100,29 @@ async function pintarRutas() {
   await escogerRuta(r);
 }
 
+// ── Quién practica ──
+/** Practica alguien que no es aspirante, o es una prueba. */
+const OTRA = "otra";
+function pintarPersonas() {
+  const lista = servidor() ? personas() : [];
+  const s = el<HTMLSelectElement>("persona");
+  const antes = s.value;
+  const opcion = (value: string, textContent: string) => Object.assign(document.createElement("option"), { value, textContent });
+  s.replaceChildren(opcion("", "Escoja el nombre"), ...lista.map((p) => opcion(p.procesoId, p.nombre)), opcion(OTRA, "Otra persona (no se guarda)"));
+  s.value = antes === OTRA || lista.some((p) => p.procesoId === antes) ? antes : "";
+  el("campo-persona").hidden = !lista.length;
+}
+el("persona").onchange = () => el("campo-persona").classList.remove("falta");
+
 // ── Actualizar ──
+let cola = 0;
 function pintarCarga(texto: string | null = null, mal = false) {
-  el("carga").textContent = texto ?? (indice.actualizado ? `Rutas actualizadas el ${fecha(indice.actualizado, true)}` : "Rutas incluidas en la app");
+  const subirDespues = cola ? ` · ${cola === 1 ? "1 práctica" : `${cola} prácticas`} por subir` : "";
+  el("carga").textContent = (texto ?? (indice.actualizado ? `Rutas actualizadas el ${fecha(indice.actualizado, true)}` : "Rutas incluidas en la app")) + subirDespues;
   el("carga").classList.toggle("mal", mal);
   el("actualizar").hidden = !servidor();
   el("vincular").hidden = Boolean(servidor());
+  pintarPersonas();
 }
 let actualizando = false;
 /** Nunca durante un recorrido: puede cambiar la ruta que se está usando. Al salir se cancela, para no hacer esperar. */
@@ -111,10 +132,18 @@ async function buscarRutas() {
   actualizando = true;
   el<HTMLButtonElement>("actualizar").disabled = true;
   const libre = () => !recorrido && !abriendo;
+  // La versión con la que iba puede desaparecer al actualizar.
+  const p = pendiente();
+  const suyo = p?.id ? await paqueteDe(p).catch(() => null) : null;
   try {
+    await subirCola(s, libre);
     const r = await actualizar(s, indice.actualizado ? indice.rutas : [], (t) => pintarCarga(t), libre);
     if (!r || !libre()) return pintarCarga();
     indice = await leerIndice();
+    if (p && !pendiente()) {
+      await cerrarPendiente(p, suyo);
+      await subirCola(s, libre);
+    }
     await pintarRutas();
     if (r.fallaron) pintarCarga(`${r.fallaron === 1 ? "Un archivo no bajó" : `${r.fallaron} archivos no bajaron`}. Toque «Actualizar» para intentar de nuevo.`, true);
     else pintarCarga();
@@ -122,6 +151,7 @@ async function buscarRutas() {
     console.log(`[rutas] ${mensaje(e)}`);
     if (!libre()) return pintarCarga();
     indice = await leerIndice();
+    if (p && !pendiente()) await cerrarPendiente(p, suyo);
     if (!servidor()) await pintarRutas();
     pintarCarga(mensaje(e), true);
   } finally {
@@ -138,22 +168,58 @@ interface Pendiente {
   hora: string;
   llueve: boolean;
   estado: string;
+  /** La práctica que se está grabando y de quién es; sin esto no se guarda. */
+  id?: string;
+  procesoId?: string;
 }
+type ConEstado = Pendiente & { e: EstadoGuia };
 const CLAVE_PENDIENTE = "recorrido";
 /** Después de esto ya es otro viaje. */
 const PENDIENTE_MS = 4 * 3_600_000;
 
-function pendiente(): (Pendiente & { e: EstadoGuia }) | null {
+function dejado(): ConEstado | null {
   try {
     const p = JSON.parse(localStorage.getItem(CLAVE_PENDIENTE) ?? "null") as Pendiente | null;
-    const e = p && leerEstado(p.estado);
-    const r = p && indice.rutas.find((x) => x.ruta === p.ruta && x.version === p.version);
-    if (p && e && r && Math.abs(Date.now() - e.t) < PENDIENTE_MS) return { ...p, e };
+    return p && { ...p, e: leerEstado(p.estado) };
   } catch {
     // Quedó a medio escribir: se descarta.
+    localStorage.removeItem(CLAVE_PENDIENTE);
+    return null;
+  }
+}
+const rutaDe = (p: Pendiente) => indice.rutas.find((x) => x.ruta === p.ruta && x.version === p.version);
+async function paqueteDe(p: Pendiente): Promise<PaqueteRuta | null> {
+  const r = rutaDe(p);
+  return r ? leerPaquete(indice.url(r.archivo)) : null;
+}
+/** El que todavía se puede seguir. */
+function pendiente(): ConEstado | null {
+  const p = dejado();
+  return p && rutaDe(p) && Math.abs(Date.now() - p.e.t) < PENDIENTE_MS ? p : null;
+}
+/** Ya no se va a seguir: lo que alcanzó a andar queda como práctica. */
+async function cerrarPendiente(p: ConEstado, suyo: PaqueteRuta | null) {
+  if (p.id && p.procesoId && suyo) {
+    const puntos = await leerRecorrido(p.id);
+    await guardarPractica(practicaDeCalle({ id: p.id, procesoId: p.procesoId, version: p.version, app, paquete: suyo, estado: p.e, puntos, hora: p.hora || null, llueve: p.llueve }), puntos);
   }
   localStorage.removeItem(CLAVE_PENDIENTE);
-  return null;
+  await limpiar(null);
+}
+
+// ── Prácticas ──
+async function subirCola(s: Servidor, seguir: () => boolean) {
+  if (!cola) return;
+  pintarCarga("Subiendo las prácticas…");
+  await subir(s, seguir).finally(contarCola);
+}
+const contarCola = async () => void (cola = await porSubir());
+/** Si quedó en la cola. */
+async function guardarPractica(p: Practica | null, puntos: PuntoRecorrido[]): Promise<boolean> {
+  if (!p) return false;
+  await encolar(p, puntos);
+  await contarCola();
+  return true;
 }
 function pintarPendiente() {
   const p = pendiente();
@@ -169,6 +235,16 @@ async function empezar(modo: Modo, desde: ReturnType<typeof pendiente> = null) {
   const lluvia = document.querySelector<HTMLInputElement>('input[name="lluvia"]:checked')?.value;
   const llueve = desde?.llueve ?? lluvia === "si";
   const cartulina = desde?.hora ?? hora();
+  const persona = el<HTMLSelectElement>("persona").value;
+  if (modo !== "simulada" && !desde && !el("campo-persona").hidden && !persona) {
+    el("campo-persona").classList.add("falta");
+    el("campo-persona").scrollIntoView({ block: "center", behavior: "smooth" });
+    return void falta("Escoja quién practica.");
+  }
+  const procesoId = desde ? desde.procesoId : modo === "simulada" || persona === OTRA ? undefined : persona || undefined;
+  const id = procesoId && (desde?.id ?? crypto.randomUUID());
+  const grabadora = id && modo === "calle" ? new Grabadora(id) : null;
+  const inicioT = Date.now();
   if (modo !== "estudio" && !desde && (!lluvia || !cartulina)) return void falta(lluvia ? "Escriba la hora de la cartulina." : "Diga si está lloviendo.");
   // Las fotos son las de esta versión aunque la lista cambie después.
   const { ruta, version, medios } = elegida;
@@ -178,9 +254,38 @@ async function empezar(modo: Modo, desde: ReturnType<typeof pendiente> = null) {
   mostrar("guia");
   try {
     recorrido = await Recorrido.abrir({
-      paquete: p, modo, llueve, hora: cartulina || null, desde: desde?.e ?? null, medio: (id) => (medios[id] ? url(medios[id]) : null), alTerminar: verFin,
+      paquete: p, modo, llueve, hora: cartulina || null, desde: desde?.e ?? null, medio: (m) => (medios[m] ? url(medios[m]) : null),
+      alTerminar: (e, g, vistoM) => {
+        verFin(e, g);
+        void (async () => {
+          if (!id || !procesoId) return;
+          const datos = { id, procesoId, version, app, paquete: p };
+          if (modo === "estudio") return verGuardada(await guardarPractica(practicaDeEstudio({ ...datos, vistoM, inicioT, finT: Date.now() }), []));
+          await grabadora!.escribir();
+          const puntos = await leerRecorrido(id);
+          verGuardada(await guardarPractica(practicaDeCalle({ ...datos, estado: e, puntos, hora: cartulina || null, llueve }), puntos));
+        })().then(
+          async () => {
+            // Solo cuando ya está en la cola: si la app se cierra antes, se arma la próxima vez.
+            if (modo === "calle") localStorage.removeItem(CLAVE_PENDIENTE);
+            await limpiar(pendiente()?.id ?? null);
+          },
+          (x) => {
+            console.log(`[practica] ${mensaje(x)}`);
+            verGuardada(false, "No se pudo guardar la práctica: revise que el equipo tenga espacio.");
+          }
+        );
+      },
+      leido: (l, { estado: e, pantalla }) =>
+        grabadora?.agregar({
+          t: l.t, lat: l.punto[1], lon: l.punto[0], precisionM: l.precisionM, kph: l.kph,
+          estado: e.fase === "buscando" ? 2 : e.fase === "fuera" ? 1 : pantalla.excede ? 3 : 0,
+        }),
       red: modo === "estudio" ? null : await leerRedCalles(),
-      guardar: (e) => localStorage.setItem(CLAVE_PENDIENTE, JSON.stringify({ ruta, version, hora: cartulina, llueve, estado: guardarEstado(e) } satisfies Pendiente)),
+      guardar: (e) => {
+        void grabadora?.escribir();
+        localStorage.setItem(CLAVE_PENDIENTE, JSON.stringify({ ruta, version, hora: cartulina, llueve, estado: guardarEstado(e), id, procesoId } satisfies Pendiente));
+      },
     });
   } catch (e) {
     console.log(`[inicio] ${mensaje(e)}`);
@@ -191,10 +296,16 @@ async function empezar(modo: Modo, desde: ReturnType<typeof pendiente> = null) {
   }
 }
 
+function verGuardada(si: boolean, texto?: string) {
+  el("fin-guardada").textContent = texto ?? (si ? "La práctica quedó guardada. Se sube sola cuando haya internet." : "Fue muy corta: no se guardó como práctica.");
+  el("fin-guardada").classList.toggle("mal", texto != null);
+}
 function verFin(e: EstadoGuia, g: GuiaLista) {
   recorrido = null;
-  localStorage.removeItem(CLAVE_PENDIENTE);
+  el("fin-guardada").textContent = "";
   const calle = g.opciones.modo === "calle";
+  // El siguiente que salga puede ser otro.
+  if (calle) el<HTMLSelectElement>("persona").value = "";
   el("fin-titulo").textContent = e.fase === "terminada" ? "Terminó la ruta" : "Recorrido terminado antes del final";
   const veces = e.salidas.length;
   el("fin-resumen").textContent =
@@ -251,9 +362,12 @@ el("retomar").onclick = async () => {
   await escogerRuta(indice.rutas.find((r) => r.ruta === p.ruta)!);
   await empezar("calle", p);
 };
-el("descartar").onclick = () => {
-  localStorage.removeItem(CLAVE_PENDIENTE);
+el("descartar").onclick = async () => {
+  const p = dejado();
+  if (p) await cerrarPendiente(p, await paqueteDe(p).catch(() => null)).catch((e) => falta(`No se pudo guardar la práctica: ${mensaje(e)}`));
   pintarPendiente();
+  pintarCarga();
+  void buscarRutas();
 };
 prepararVinculo(() => {
   pintarCarga();
@@ -264,6 +378,11 @@ addEventListener("online", () => void buscarRutas());
 async function abrir() {
   el<HTMLInputElement>("despacho").value = horaActual();
   indice = await leerIndice();
+  const viejo = pendiente() ? null : dejado();
+  // Una práctica que no se deja armar no puede impedir que la app abra.
+  if (viejo) await cerrarPendiente(viejo, await paqueteDe(viejo).catch(() => null)).catch((e) => console.log(`[practica] ${mensaje(e)}`));
+  await limpiar(dejado()?.id ?? null);
+  await contarCola();
   await pintarRutas();
   pintarCarga();
   pintarPendiente();

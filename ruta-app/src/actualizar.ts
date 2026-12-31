@@ -3,6 +3,7 @@ import { Filesystem } from "@capacitor/filesystem";
 import { leerLista, porBajar, porBorrar, rutasDespues, type ArchivoLista, type RutaGuardada } from "../../src/lib/ruta/descarga-reglas";
 import { version } from "../package.json";
 import { CARPETA, guardado, guardarIndice } from "./datos";
+import { borrarPersonas, guardarPersonas } from "./practicas";
 
 /** Se cambia al compilar para probar contra otro Gestivo. */
 export const GESTIVO = (import.meta.env.VITE_GESTIVO_URL as string | undefined) ?? "https://gestivo.lacarolina.com.co";
@@ -43,7 +44,7 @@ const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function sha256(b: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
-const enBase64 = (b: ArrayBuffer) =>
+export const enBase64 = (b: ArrayBuffer) =>
   new Promise<string>((ok, mal) => {
     const l = new FileReader();
     l.onload = () => ok((l.result as string).split(",")[1] ?? "");
@@ -83,12 +84,14 @@ export async function actualizar(s: Servidor, antes: RutaGuardada[], aviso: (tex
   });
   if (r.status === 401) {
     localStorage.removeItem(CLAVE_SERVIDOR);
+    borrarPersonas();
     await Filesystem.rmdir({ ...CARPETA, recursive: true }).catch(() => {});
     throw new Error("Este equipo ya no está autorizado. Se borraron las rutas bajadas.");
   }
   const lista = r.status === 200 ? leerLista(r.data) : null;
   if (!lista) throw new Error("Gestivo no respondió bien. Siguen las rutas que ya tenía.");
 
+  guardarPersonas(lista.aspirantes);
   const tiene = new Set(await archivos());
   const faltan = porBajar(lista, tiene);
   let bajados = 0;
