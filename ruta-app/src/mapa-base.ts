@@ -3,24 +3,24 @@ import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import procesoMapa from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { FileSource, PMTiles, Protocol } from "pmtiles";
+import { abrirDeBase } from "./datos";
 
-let archivo: Promise<PMTiles> | null = null;
-/** El mapa de la zona, guardado en la app: se abre una sola vez. */
-function abrirArchivo(): Promise<PMTiles> {
-  return (archivo ??= (async () => {
-    maplibregl.setWorkerUrl(procesoMapa);
-    const r = await fetch("/mapa.pmtiles");
-    if (!r.ok) throw new Error(`no se encontró el mapa (${r.status})`);
-    const pm = new PMTiles(new FileSource(new File([await r.blob()], "zona")));
-    const protocolo = new Protocol();
+maplibregl.setWorkerUrl(procesoMapa);
+const protocolo = new Protocol();
+maplibregl.addProtocol("pmtiles", protocolo.tile);
+
+let abiertos = 0;
+/** El mapa de la ciudad, guardado en la tableta. Cada versión lleva otro nombre, para que no se mezclen. */
+const abrirArchivo = () =>
+  abrirDeBase("mapa", async (r) => {
+    const pm = new PMTiles(new FileSource(new File([await r.blob()], `zona-${++abiertos}`)));
+    const cab = await pm.getHeader();
     protocolo.add(pm);
-    maplibregl.addProtocol("pmtiles", protocolo.tile);
-    return pm;
-  })());
-}
+    return { cab, url: `pmtiles://${pm.source.getKey()}` };
+  });
 
 export async function crearMapa(contenedor: string, opciones: Partial<maplibregl.MapOptions> = {}): Promise<maplibregl.Map> {
-  const cab = await (await abrirArchivo()).getHeader();
+  const { cab, url } = await abrirArchivo();
   return new maplibregl.Map({
     container: contenedor,
     center: [-74.8, 10.98],
@@ -31,7 +31,7 @@ export async function crearMapa(contenedor: string, opciones: Partial<maplibregl
       version: 8,
       glyphs: `${location.origin}/fuentes/{fontstack}/{range}.pbf`,
       sprite: `${location.origin}/iconos/light`,
-      sources: { protomaps: { type: "vector", url: "pmtiles://zona" } },
+      sources: { protomaps: { type: "vector", url } },
       // Sin negocios ni sitios: distraen de la ruta.
       layers: layers("protomaps", namedFlavor("light"), { lang: "es" }).filter((l) => l.id !== "pois"),
     },

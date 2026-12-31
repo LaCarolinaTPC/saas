@@ -143,6 +143,7 @@ export function TabletasClient({ equipos, publicadas, siguiente, prestamos, aspi
                 {e.estado === "por_actualizar" && (
                   <p className="mt-2 text-amber-800">
                     {e.atrasadas.length ? `Le falta la última versión de: ${e.atrasadas.join(", ")}. ` : ""}
+                    {e.mapaAtrasado ? "Le falta el mapa nuevo de la ciudad. " : ""}
                     {e.faltan ? `No le bajaron ${e.faltan === 1 ? "1 archivo" : `${e.faltan} archivos`}. ` : ""}
                     Se actualiza al abrir la app con wifi.
                   </p>

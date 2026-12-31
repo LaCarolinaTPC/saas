@@ -1,8 +1,8 @@
 /**
  * Gestivo Ruta: copia a la app de la tableta las rutas publicadas, con sus
  * fotos y grabaciones, el mapa y la red de calles. Solo lee la base; escribe
- * en ruta-app/public/. Mientras no exista la sincronización por wifi (fase 8),
- * es la forma de llevar una ruta a la tableta.
+ * en ruta-app/public/. La app baja después por wifi lo que cambie; el mapa que
+ * va aquí es el que usa mientras tanto, y el respaldo si el bajado se daña.
  *
  *   npx tsx --env-file=.env.local --tsconfig tsconfig.json scripts/ruta/preparar-app.mts [--borradores] [--fotos-prueba]
  *
@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAvisosRuta } from "@/lib/ruta/avisos-servidor";
-import type { RutaGuardada } from "@/lib/ruta/descarga-reglas";
+import type { BaseGuardada, RutaGuardada } from "@/lib/ruta/descarga-reglas";
 import { getDatosGuia } from "@/lib/ruta/guia-servidor";
 import { armarPaquete, FORMATO_PAQUETE, type PaqueteRuta } from "@/lib/ruta/paquete";
 
@@ -44,7 +44,7 @@ async function bajar(archivo: string, sha256: string, destino: string): Promise<
 
 const [pub, base] = await Promise.all([
   db.from("ruta_publicaciones").select("ruta, version, publicado_at, archivo, sha256").eq("vigente", true).order("ruta"),
-  db.from("ruta_base").select("mapa_archivo, mapa_sha256, red_archivo, red_sha256").eq("vigente", true).single(),
+  db.from("ruta_base").select("version, mapa_archivo, mapa_sha256, red_archivo, red_sha256").eq("vigente", true).single(),
 ]);
 if (pub.error) throw new Error(pub.error.message);
 if (base.error) throw new Error(base.error.message);
@@ -53,6 +53,7 @@ await Promise.all([
   bajar(base.data.mapa_archivo, base.data.mapa_sha256, path.join(PUBLICO, "mapa.pmtiles")),
   bajar(base.data.red_archivo, base.data.red_sha256, path.join(DATOS, "red.bin")),
 ]);
+fs.writeFileSync(path.join(DATOS, "base.json"), JSON.stringify({ version: base.data.version, mapa: base.data.mapa_sha256, red: base.data.red_sha256 } satisfies BaseGuardada));
 let medios: Record<string, string> = {};
 const rutas: RutaGuardada[] = [];
 

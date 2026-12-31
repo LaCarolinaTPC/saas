@@ -1,8 +1,8 @@
 import { CapacitorHttp } from "@capacitor/core";
 import { Filesystem } from "@capacitor/filesystem";
-import { leerLista, porBajar, porBorrar, rutasDespues, type ArchivoLista, type RutaGuardada } from "../../src/lib/ruta/descarga-reglas";
+import { baseDespues, leerLista, porBajar, porBorrar, rutasDespues, type ArchivoLista, type RutaGuardada } from "../../src/lib/ruta/descarga-reglas";
 import { version } from "../package.json";
-import { CARPETA, guardado, guardarIndice } from "./datos";
+import { baseIncluida, CARPETA, guardado, guardarIndice, type Indice } from "./datos";
 import { borrarPersonas, guardarPersonas, guardarPrestamo } from "./practicas";
 
 /** Se cambia al compilar para probar contra otro Gestivo. */
@@ -36,7 +36,12 @@ export interface Resultado {
 }
 
 const INTENTOS = 3;
-const BAJAR_MAX_MS = 30_000;
+/** Sin recibir nada en este tiempo, se da por caído. El mapa pesa: con un wifi lento tarda más que esto. */
+const QUIETO_MAX_MS = 30_000;
+/** El mapa se escribe por partes, para no pasarlo entero en texto. */
+const PARTE_BYTES = 1 << 20;
+/** De aquí para arriba se dice cuánto va. */
+const PESADO_BYTES = 1e6;
 /** Tantos archivos seguidos sin bajar: se cayó la red, no vale la pena esperar por los demás. */
 const SEGUIDOS_MAX = 3;
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -52,9 +57,35 @@ export const enBase64 = (b: ArrayBuffer) =>
     l.readAsDataURL(new Blob([b]));
   });
 
-async function archivos(): Promise<string[]> {
+async function archivos(patron = /^[0-9a-f]{64}$/): Promise<string[]> {
   const { files } = await Filesystem.readdir(CARPETA).catch(() => ({ files: [] }));
-  return files.map((f) => f.name).filter((n) => /^[0-9a-f]{64}$/.test(n));
+  return files.map((f) => f.name).filter((n) => patron.test(n));
+}
+
+/** Los bytes a medida que llegan: se suelta si deja de llegar o si alguien va a salir. */
+async function recibir(url: URL, seguir: () => boolean, llegaron: (bytes: number) => void): Promise<ArrayBuffer> {
+  const corte = new AbortController();
+  let ultimo = Date.now();
+  const reloj = setInterval(() => {
+    if (!seguir()) corte.abort(new Error("se canceló"));
+    else if (Date.now() - ultimo > QUIETO_MAX_MS) corte.abort(new Error("dejó de llegar"));
+  }, 500);
+  try {
+    const r = await fetch(url, { cache: "no-store", signal: corte.signal });
+    if (!r.ok || !r.body) throw new Error(`respondió ${r.status}`);
+    const partes: Uint8Array<ArrayBuffer>[] = [];
+    let total = 0;
+    for (const lector = r.body.getReader(); ; ) {
+      const { done, value } = await lector.read();
+      if (done) break;
+      ultimo = Date.now();
+      partes.push(value);
+      llegaron((total += value.length));
+    }
+    return await new Blob(partes).arrayBuffer();
+  } finally {
+    clearInterval(reloj);
+  }
 }
 
 /**
@@ -62,13 +93,15 @@ async function archivos(): Promise<string[]> {
  * CapacitorHttp: ese convierte en objeto todo lo que llega como JSON, y sin los
  * bytes originales la ruta no pasa la comprobación.
  */
-async function bajar(a: ArchivoLista, base: string): Promise<void> {
-  const r = await fetch(new URL(a.url, base), { cache: "no-store", signal: AbortSignal.timeout(BAJAR_MAX_MS) });
-  if (!r.ok) throw new Error(`respondió ${r.status}`);
-  const b = await r.arrayBuffer();
+async function bajar(a: ArchivoLista, base: string, seguir: () => boolean, llegaron: (bytes: number) => void): Promise<void> {
+  const b = await recibir(new URL(a.url, base), seguir, llegaron);
   if ((await sha256(b)) !== a.sha256) throw new Error("llegó dañado");
   const parte = guardado(`${a.sha256}.parte`);
-  await Filesystem.writeFile({ ...parte, data: await enBase64(b), recursive: true });
+  await Filesystem.writeFile({ ...parte, data: await enBase64(b.slice(0, PARTE_BYTES)), recursive: true });
+  for (let i = PARTE_BYTES; i < b.byteLength; i += PARTE_BYTES) {
+    if (!seguir()) throw new Error("se canceló");
+    await Filesystem.appendFile({ ...parte, data: await enBase64(b.slice(i, i + PARTE_BYTES)) });
+  }
   await Filesystem.rename({ from: parte.path, to: guardado(a.sha256).path, directory: CARPETA.directory, toDirectory: CARPETA.directory });
 }
 
@@ -77,7 +110,7 @@ async function bajar(a: ArchivoLista, base: string): Promise<void> {
  * lo que alcanzó a bajar antes de un corte no se vuelve a bajar. Si `seguir`
  * dice que no (alguien va a salir), para sin cambiar nada: null.
  */
-export async function actualizar(s: Servidor, antes: RutaGuardada[], aviso: (texto: string) => void, seguir: () => boolean): Promise<Resultado | null> {
+export async function actualizar(s: Servidor, antes: Pick<Indice, "rutas" | "base">, aviso: (texto: string) => void, seguir: () => boolean): Promise<Resultado | null> {
   aviso("Buscando rutas nuevas…");
   const r = await CapacitorHttp.get({ url: new URL("/api/ruta/paquete", s.url).href, headers: { "x-ruta-key": s.clave }, connectTimeout: 10_000, readTimeout: 20_000 }).catch(() => {
     throw new Error("No hay conexión con Gestivo. Siguen las rutas que ya tenía.");
@@ -93,17 +126,23 @@ export async function actualizar(s: Servidor, antes: RutaGuardada[], aviso: (tex
 
   guardarPersonas(lista.aspirantes);
   guardarPrestamo(lista.prestamo);
-  const tiene = new Set(await archivos());
+  // El mapa que trae la app no se baja otra vez.
+  const incluida = await baseIncluida();
+  const tiene = new Set([...(await archivos()), ...(incluida ? [incluida.mapa, incluida.red] : [])]);
   const faltan = porBajar(lista, tiene);
   let bajados = 0;
   let seguidos = 0;
   for (const [i, a] of faltan.entries()) {
     if (!seguir()) return null;
     if (seguidos === SEGUIDOS_MAX) break;
-    aviso(`Bajando ${i + 1} de ${faltan.length}…`);
+    const texto = `Bajando ${i + 1} de ${faltan.length}`;
+    aviso(`${texto}…`);
+    const llegaron = (n: number) => {
+      if (a.tamano && a.tamano > PESADO_BYTES) aviso(`${texto} (${Math.min(100, Math.floor((100 * n) / a.tamano))} %)…`);
+    };
     for (let k = 1; k <= INTENTOS; k++) {
       try {
-        await bajar(a, s.url);
+        await bajar(a, s.url, seguir, llegaron);
         tiene.add(a.sha256);
         bajados++;
         seguidos = 0;
@@ -117,14 +156,13 @@ export async function actualizar(s: Servidor, antes: RutaGuardada[], aviso: (tex
     }
   }
   if (!seguir()) return null;
-  const rutas = rutasDespues(lista, tiene, antes);
+  const rutas = rutasDespues(lista, tiene, antes.rutas);
+  const base = baseDespues(lista, tiene, antes.base ?? null);
   // Sin ninguna ruta se queda con las de antes: es una falla, no una orden de quitarlas.
   if (!rutas.length && lista.rutas.length) throw new Error("No se pudieron bajar las rutas. Siguen las que ya tenía.");
-  await guardarIndice(rutas);
-  for (const x of porBorrar(rutas, await archivos())) await Filesystem.deleteFile(guardado(x)).catch(() => {});
+  await guardarIndice(rutas, base);
+  // También lo que quedó a medio escribir.
+  for (const x of [...porBorrar(rutas, base, lista, await archivos()), ...(await archivos(/\.parte$/))]) await Filesystem.deleteFile(guardado(x)).catch(() => {});
   await informar(s, rutas, faltan.length - bajados);
   return { bajados, fallaron: faltan.length - bajados };
 }
-
-/** Un archivo que no se pudo leer se quita, para que la próxima vez se baje de nuevo. */
-export const quitarDanado = (archivo: string) => Filesystem.deleteFile(guardado(archivo)).catch(() => {});

@@ -7,17 +7,21 @@ const equipo = (x: Partial<EquipoRuta> = {}): EquipoRuta => ({ situacion: "activ
 
 describe("equipos de Gestivo Ruta", () => {
   it("está al día solo con la última versión de todas y sin archivos por bajar", () => {
-    assert.equal(estadoDeEquipo(equipo(), PUBLICADAS), "al_dia");
-    assert.equal(estadoDeEquipo(equipo({ faltan: 1 }), PUBLICADAS), "por_actualizar");
-    assert.equal(estadoDeEquipo(equipo({ actualizadoAt: null, rutas: [] }), []), "por_actualizar");
+    assert.equal(estadoDeEquipo(equipo(), PUBLICADAS, null), "al_dia");
+    assert.equal(estadoDeEquipo(equipo({ faltan: 1 }), PUBLICADAS, null), "por_actualizar");
+    assert.equal(estadoDeEquipo(equipo({ actualizadoAt: null, rutas: [] }), [], null), "por_actualizar");
     const viejo = [{ ruta: "A", version: 1 }];
     assert.deepEqual(rutasAtrasadas(viejo, PUBLICADAS), ["A", "B"]);
-    assert.equal(estadoDeEquipo(equipo({ rutas: viejo }), PUBLICADAS), "por_actualizar");
+    assert.equal(estadoDeEquipo(equipo({ rutas: viejo }), PUBLICADAS, null), "por_actualizar");
+  });
+  it("con un mapa más nuevo que su última actualización, le falta actualizar", () => {
+    assert.equal(estadoDeEquipo(equipo(), PUBLICADAS, "2027-01-02T10:00:00Z"), "por_actualizar");
+    assert.equal(estadoDeEquipo(equipo(), PUBLICADAS, "2026-12-29T10:00:00Z"), "al_dia");
   });
   it("la situación que puso una persona manda, y sin clave todavía espera", () => {
-    assert.equal(estadoDeEquipo(equipo({ situacion: "con_sistemas" }), PUBLICADAS), "con_sistemas");
-    assert.equal(estadoDeEquipo(equipo({ situacion: "desautorizada", vinculado: false }), PUBLICADAS), "desautorizada");
-    assert.equal(estadoDeEquipo(equipo({ vinculado: false }), PUBLICADAS), "esperando");
+    assert.equal(estadoDeEquipo(equipo({ situacion: "con_sistemas" }), PUBLICADAS, null), "con_sistemas");
+    assert.equal(estadoDeEquipo(equipo({ situacion: "desautorizada", vinculado: false }), PUBLICADAS, null), "desautorizada");
+    assert.equal(estadoDeEquipo(equipo({ vinculado: false }), PUBLICADAS, null), "esperando");
   });
   it("propone el primer número libre", () => {
     assert.equal(siguienteNumero([]), 1);

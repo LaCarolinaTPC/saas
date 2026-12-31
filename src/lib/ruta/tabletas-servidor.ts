@@ -17,7 +17,7 @@ import type { ListaRutas } from "./descarga-reglas";
 import { BUCKET_PAQUETES, leerPaquete } from "./publicadas-servidor";
 import type { MedioPaquete } from "./paquete";
 import { prestamoDeEquipo } from "./prestamos-servidor";
-import { estadoDeEquipo, rutasAtrasadas, siguienteNumero, type EstadoEquipo, type Informe, type RutaVersion, type Situacion } from "./tabletas-reglas";
+import { estadoDeEquipo, mapaAtrasado, rutasAtrasadas, siguienteNumero, type EstadoEquipo, type Informe, type RutaVersion, type Situacion } from "./tabletas-reglas";
 
 const PREFIJO = "rta_";
 export const HEADER_CLAVE_RUTA = "x-ruta-key";
@@ -97,9 +97,16 @@ async function publicadas() {
   if (error) throw falla("ruta_publicaciones", error);
   return data;
 }
+/** El mapa y la red de calles vigentes; null si todavía no se han subido. */
+async function baseVigente() {
+  const { data, error } = await createAdminClient()
+    .from("ruta_base").select("version, created_at, mapa_archivo, mapa_sha256, mapa_tamano, red_archivo, red_sha256, red_tamano").eq("vigente", true).maybeSingle();
+  if (error) throw falla("ruta_base", error);
+  return data;
+}
 
 export async function listaParaEquipo(): Promise<ListaRutas> {
-  const rutas = await publicadas();
+  const [rutas, base] = await Promise.all([publicadas(), baseVigente()]);
   const conMedios = await Promise.all(
     rutas.map(async (r) => {
       let medios = mediosDeVersion.get(r.sha256);
@@ -107,7 +114,7 @@ export async function listaParaEquipo(): Promise<ListaRutas> {
       return { ...r, medios };
     })
   );
-  const archivos = [...new Set(conMedios.flatMap((r) => [r.archivo, ...r.medios.map((m) => m.archivo)]))];
+  const archivos = [...new Set(conMedios.flatMap((r) => [r.archivo, ...r.medios.map((m) => m.archivo)]).concat(base ? [base.mapa_archivo, base.red_archivo] : []))];
   const urls = new Map<string, string>();
   if (archivos.length) {
     const { data, error } = await createAdminClient().storage.from(BUCKET_PAQUETES).createSignedUrls(archivos, URL_FIRMADA_SEG);
@@ -123,6 +130,11 @@ export async function listaParaEquipo(): Promise<ListaRutas> {
       ruta: r.ruta, version: r.version, publicado: r.publicado_at, url: url(r.archivo), sha256: r.sha256, tamano: r.tamano,
       fotos: r.medios.filter((m) => m.tipo === "foto").map(medio), audios: r.medios.filter((m) => m.tipo === "audio").map(medio),
     })),
+    base: base && {
+      version: base.version,
+      mapa: { url: url(base.mapa_archivo), sha256: base.mapa_sha256, tamano: base.mapa_tamano },
+      red: { url: url(base.red_archivo), sha256: base.red_sha256, tamano: base.red_tamano },
+    },
   };
 }
 
@@ -147,22 +159,25 @@ export interface Equipo {
   appVersion: string | null;
   bateria: number | null;
   atrasadas: string[];
+  mapaAtrasado: boolean;
   faltan: number;
   creadoPor: string | null;
 }
 
 export async function listarEquipos(): Promise<{ equipos: Equipo[]; publicadas: RutaVersion[]; siguiente: number }> {
-  const [t, pub] = await Promise.all([
+  const [t, pub, base] = await Promise.all([
     createAdminClient().from("ruta_tabletas").select("id, numero, nombre, situacion, key_prefix, vinculado_at, last_seen_at, actualizado_at, app_version, bateria, rutas, faltan, created_by_email").order("numero"),
     publicadas(),
+    baseVigente(),
   ]);
+  const mapaAt = base?.created_at ?? null;
   if (t.error) throw falla("ruta_tabletas", t.error);
   const equipos = t.data.map((x): Equipo => {
     const rutas = x.rutas as RutaVersion[];
     return {
       id: x.id, numero: x.numero, nombre: x.nombre, vinculadoAt: x.vinculado_at, vistoAt: x.last_seen_at, actualizadoAt: x.actualizado_at,
-      appVersion: x.app_version, bateria: x.bateria, faltan: x.faltan, creadoPor: x.created_by_email, atrasadas: rutasAtrasadas(rutas, pub),
-      estado: estadoDeEquipo({ situacion: x.situacion as Situacion, vinculado: x.key_prefix != null, actualizadoAt: x.actualizado_at, rutas, faltan: x.faltan }, pub),
+      appVersion: x.app_version, bateria: x.bateria, faltan: x.faltan, creadoPor: x.created_by_email, atrasadas: rutasAtrasadas(rutas, pub), mapaAtrasado: mapaAtrasado(x.actualizado_at, mapaAt),
+      estado: estadoDeEquipo({ situacion: x.situacion as Situacion, vinculado: x.key_prefix != null, actualizadoAt: x.actualizado_at, rutas, faltan: x.faltan }, pub, mapaAt),
     };
   });
   const orden = (e: Equipo) => (e.estado === "desautorizada" ? 1 : 0);

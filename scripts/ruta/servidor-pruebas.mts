@@ -8,6 +8,8 @@
  *   La app, compilada con VITE_GESTIVO_URL=http://localhost:8787; se vincula sola a los 10 s.
  *
  * Fallas: GET /falla?es=ninguna|caido|clave|pagina|danado|corte|lento|sinfoto|vencido
+ * Mapa: GET /falla?base=1 (el que trae la app)|2 (otro igual, con otro sha)|3 (llega bien pero no es un mapa)|0 (sin base).
+ *   Fallas del mapa: cortamapa (se corta a la mitad), mapalento (unos 20 s).
  * Prácticas: con «caido» responde 500; GET /practicas dice lo que ha recibido.
  * Versión: GET /falla?version=2 (cambia una ruta y le quita otra a la lista).
  */
@@ -23,6 +25,7 @@ const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const { rutas } = JSON.parse(fs.readFileSync(`${DATOS}/indice.json`, "utf8")) as { rutas: RutaGuardada[] };
 let falla = "ninguna";
 let version = 1;
+let base = 1;
 let pedidos: string[] = [];
 let primeraFoto = "";
 let preguntas = 0;
@@ -38,7 +41,11 @@ const servir = (b: Buffer, tipo: string) => {
 };
 function lista(): ListaRutas {
   const de = version === 1 ? rutas : rutas.slice(0, -1);
+  // Un byte de más al final no le estorba al mapa y le cambia el sha256.
+  const mapa = fs.readFileSync("ruta-app/public/mapa.pmtiles");
+  const bytes = base === 3 ? Buffer.alloc(2e6, 7) : base === 2 ? Buffer.concat([mapa, Buffer.from([0])]) : mapa;
   return {
+    base: base ? { version: base, mapa: servir(bytes, "base"), red: servir(fs.readFileSync(`${DATOS}/red.bin`), "base") } : null,
     generado: new Date().toISOString(),
     aspirantes: ASPIRANTES,
     prestamo,
@@ -57,9 +64,10 @@ http.createServer((q, r) => {
   if (u.pathname === "/falla") {
     falla = u.searchParams.get("es") ?? falla;
     version = Number(u.searchParams.get("version") ?? version);
+    base = Number(u.searchParams.get("base") ?? base);
     const n = pedidos.length;
     pedidos = [];
-    return void r.end(`falla ${falla}, versión ${version}; ${n} pedidos desde la vez anterior\n`);
+    return void r.end(`falla ${falla}, versión ${version}, base ${base}; ${n} pedidos desde la vez anterior\n`);
   }
   // GET /prestamo?persona=0&ruta=1 (persona=x: un conductor); sin nada, se recibe.
   if (u.pathname === "/prestamo") {
@@ -110,7 +118,7 @@ http.createServer((q, r) => {
   const tipo = u.pathname.startsWith("/ruta/") ? "application/json" : "application/octet-stream";
   const cabeza = { "content-type": tipo, "content-length": b.length, "access-control-allow-origin": "*" };
   // Todo lo que pase del sexto archivo se corta a la mitad.
-  if (falla === "corte" && pedidos.length > 7) {
+  if ((falla === "corte" && pedidos.length > 7) || (falla === "cortamapa" && b.length > 1.9e6)) {
     r.writeHead(200, cabeza);
     r.write(b.subarray(0, b.length >> 1), () => q.socket.destroy());
     return;
@@ -119,6 +127,16 @@ http.createServer((q, r) => {
     const x = Buffer.from(b);
     x[x.length >> 1] ^= 1;
     return void r.writeHead(200, cabeza).end(x);
+  }
+  if (falla === "mapalento" && b.length > 1.9e6) {
+    r.writeHead(200, cabeza);
+    const paso = Math.ceil(b.length / 40);
+    let i = 0;
+    const cada = setInterval(() => {
+      r.write(b.subarray(i, (i += paso)));
+      if (i >= b.length || q.socket.destroyed) r.end(void clearInterval(cada));
+    }, 500);
+    return;
   }
   setTimeout(() => r.writeHead(200, cabeza).end(b), falla === "lento" ? 700 : 0);
 }).listen(8787, "127.0.0.1", () => console.log("http://127.0.0.1:8787"));

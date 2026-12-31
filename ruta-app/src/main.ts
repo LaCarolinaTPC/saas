@@ -7,8 +7,8 @@ import type { RutaGuardada } from "../../src/lib/ruta/descarga-reglas";
 import { practicaDeCalle, practicaDeEstudio, type Practica } from "../../src/lib/ruta/practica-reglas";
 import type { PuntoRecorrido } from "../../src/lib/ruta/recorrido";
 import { version as app } from "../package.json";
-import { actualizar, quitarDanado, servidor, type Servidor } from "./actualizar";
-import { leerIndice, leerPaquete, leerRedCalles, type Indice } from "./datos";
+import { actualizar, servidor, type Servidor } from "./actualizar";
+import { leerIndice, leerPaquete, leerRedCalles, quitarDanado, type Indice } from "./datos";
 import "./estilo.css";
 import { Recorrido, type Modo } from "./guia";
 import { encolar, Grabadora, leerRecorrido, limpiar, personas, porSubir, prestamo, subir } from "./practicas";
@@ -148,7 +148,7 @@ async function buscarRutas() {
   const suyo = p?.id ? await paqueteDe(p).catch(() => null) : null;
   try {
     await subirCola(s, libre);
-    const r = await actualizar(s, indice.actualizado ? indice.rutas : [], (t) => pintarCarga(t), libre);
+    const r = await actualizar(s, indice.actualizado ? indice : { rutas: [] }, (t) => pintarCarga(t), libre);
     if (!r || !libre()) return pintarCarga();
     indice = await leerIndice();
     // Recién entregada: abre con la ruta del préstamo.

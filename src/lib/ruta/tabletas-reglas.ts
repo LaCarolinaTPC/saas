@@ -29,10 +29,14 @@ export function rutasAtrasadas(tiene: RutaVersion[], publicadas: RutaVersion[]):
   return publicadas.filter((p) => v.get(p.ruta) !== p.version).map((p) => p.ruta);
 }
 
-export function estadoDeEquipo(e: EquipoRuta, publicadas: RutaVersion[]): EstadoEquipo {
+/** El mapa de la ciudad cambió después de la última vez que se actualizó. */
+export const mapaAtrasado = (actualizadoAt: string | null, mapaAt: string | null): boolean =>
+  actualizadoAt != null && mapaAt != null && Date.parse(actualizadoAt) < Date.parse(mapaAt);
+
+export function estadoDeEquipo(e: EquipoRuta, publicadas: RutaVersion[], mapaAt: string | null): EstadoEquipo {
   if (e.situacion !== "activa") return e.situacion;
   if (!e.vinculado) return "esperando";
-  return e.actualizadoAt && !e.faltan && !rutasAtrasadas(e.rutas, publicadas).length ? "al_dia" : "por_actualizar";
+  return e.actualizadoAt && !e.faltan && !rutasAtrasadas(e.rutas, publicadas).length && !mapaAtrasado(e.actualizadoAt, mapaAt) ? "al_dia" : "por_actualizar";
 }
 
 /** El primer número libre. */
