@@ -3,7 +3,7 @@ import { Filesystem } from "@capacitor/filesystem";
 import { leerLista, porBajar, porBorrar, rutasDespues, type ArchivoLista, type RutaGuardada } from "../../src/lib/ruta/descarga-reglas";
 import { version } from "../package.json";
 import { CARPETA, guardado, guardarIndice } from "./datos";
-import { borrarPersonas, guardarPersonas } from "./practicas";
+import { borrarPersonas, guardarPersonas, guardarPrestamo } from "./practicas";
 
 /** Se cambia al compilar para probar contra otro Gestivo. */
 export const GESTIVO = (import.meta.env.VITE_GESTIVO_URL as string | undefined) ?? "https://gestivo.lacarolina.com.co";
@@ -92,6 +92,7 @@ export async function actualizar(s: Servidor, antes: RutaGuardada[], aviso: (tex
   if (!lista) throw new Error("Gestivo no respondió bien. Siguen las rutas que ya tenía.");
 
   guardarPersonas(lista.aspirantes);
+  guardarPrestamo(lista.prestamo);
   const tiene = new Set(await archivos());
   const faltan = porBajar(lista, tiene);
   let bajados = 0;

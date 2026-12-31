@@ -33,6 +33,7 @@ main.pantalla { display: flex; flex-direction: column; gap: 16px; padding: var(-
 .barra svg { width: 40px; height: 40px; border-radius: 12px; background: var(--marca); }
 #carga { color: var(--gris); }
 #carga.mal, #falta { color: var(--rojo); font-weight: 600; }
+#prestamo { padding: 12px 22px; border-radius: 18px; background: var(--marca-suave); color: #3730a3; font-weight: 600; }
 #pendiente { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 22px; background: #fff7e0; }
 #pendiente > div { flex: 1 1 260px; }
 .columnas { display: grid; grid-template-columns: minmax(300px, 5fr) 7fr; gap: 16px 20px; align-items: start; }

@@ -11,7 +11,7 @@ import { actualizar, quitarDanado, servidor, type Servidor } from "./actualizar"
 import { leerIndice, leerPaquete, leerRedCalles, type Indice } from "./datos";
 import "./estilo.css";
 import { Recorrido, type Modo } from "./guia";
-import { encolar, Grabadora, leerRecorrido, limpiar, personas, porSubir, subir } from "./practicas";
+import { encolar, Grabadora, leerRecorrido, limpiar, personas, porSubir, prestamo, subir } from "./practicas";
 import { prepararVinculo } from "./vincular";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -103,13 +103,23 @@ async function pintarRutas() {
 // ── Quién practica ──
 /** Practica alguien que no es aspirante, o es una prueba. */
 const OTRA = "otra";
+const CLAVE_VISTO = "prestamo_visto";
 function pintarPersonas() {
   const lista = servidor() ? personas() : [];
+  const suya = servidor() ? prestamo() : null;
+  // La persona del préstamo aparece aunque ya no esté en la lista.
+  if (suya?.procesoId && !lista.some((p) => p.procesoId === suya.procesoId)) lista.push({ procesoId: suya.procesoId, nombre: suya.nombre });
+  el("prestamo").hidden = !suya;
+  if (suya) el("prestamo").textContent = `Entregada a ${suya.nombre} para la ruta ${suya.ruta}`;
   const s = el<HTMLSelectElement>("persona");
   const antes = s.value;
   const opcion = (value: string, textContent: string) => Object.assign(document.createElement("option"), { value, textContent });
   s.replaceChildren(opcion("", "Escoja el nombre"), ...lista.map((p) => opcion(p.procesoId, p.nombre)), opcion(OTRA, "Otra persona (no se guarda)"));
-  s.value = antes === OTRA || lista.some((p) => p.procesoId === antes) ? antes : "";
+  // Al entregarla o recibirla se olvida lo que estaba escogido.
+  const nuevo = (localStorage.getItem(CLAVE_VISTO) ?? "") !== (suya?.id ?? "");
+  localStorage.setItem(CLAVE_VISTO, suya?.id ?? "");
+  const vale = !nuevo && (antes === OTRA || lista.some((p) => p.procesoId === antes));
+  s.value = vale ? antes : suya ? (suya.procesoId ?? OTRA) : "";
   el("campo-persona").hidden = !lista.length;
 }
 el("persona").onchange = () => el("campo-persona").classList.remove("falta");
@@ -132,6 +142,7 @@ async function buscarRutas() {
   actualizando = true;
   el<HTMLButtonElement>("actualizar").disabled = true;
   const libre = () => !recorrido && !abriendo;
+  const tenia = prestamo()?.id;
   // La versión con la que iba puede desaparecer al actualizar.
   const p = pendiente();
   const suyo = p?.id ? await paqueteDe(p).catch(() => null) : null;
@@ -140,6 +151,9 @@ async function buscarRutas() {
     const r = await actualizar(s, indice.actualizado ? indice.rutas : [], (t) => pintarCarga(t), libre);
     if (!r || !libre()) return pintarCarga();
     indice = await leerIndice();
+    // Recién entregada: abre con la ruta del préstamo.
+    const suya = prestamo();
+    if (suya && suya.id !== tenia && indice.rutas.some((x) => x.ruta === suya.ruta)) localStorage.setItem("ruta", suya.ruta);
     if (p && !pendiente()) {
       await cerrarPendiente(p, suyo);
       await subirCola(s, libre);
@@ -374,6 +388,10 @@ prepararVinculo(() => {
   void buscarRutas();
 });
 addEventListener("online", () => void buscarRutas());
+// Al encender la pantalla en Inicio: puede que la acaben de entregar.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !el("inicio").hidden && indice) void buscarRutas();
+});
 
 async function abrir() {
   el<HTMLInputElement>("despacho").value = horaActual();

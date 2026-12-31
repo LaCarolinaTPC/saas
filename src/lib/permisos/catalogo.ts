@@ -167,7 +167,7 @@ export const MODULOS: ModuloDef[] = [
     etiqueta: "Tabletas (Gestivo Ruta)",
     inicio: "/tabletas",
     rutas: ["/tabletas"],
-    acciones: [VER, { clave: "editar", etiqueta: "Vincular equipos, editarlos, pasarlos a Sistemas y desautorizarlos", nivel: "editar" }],
+    acciones: [VER, { clave: "editar", etiqueta: "Vincular equipos, editarlos, pasarlos a Sistemas y desautorizarlos", nivel: "editar" }, { clave: "prestar", etiqueta: "Entregar y recibir los equipos", nivel: "editar" }],
   },
   { clave: "empleados", etiqueta: "Empleados", inicio: "/empleados", rutas: ["/empleados"], acciones: [VER, { clave: "editar", etiqueta: "Editar, novedades, descargos y observaciones", nivel: "editar" }, ELIMINAR, EXPORTAR] },
   { clave: "conductores", etiqueta: "Conductores", inicio: "/conductores", rutas: ["/conductores"] },

@@ -1,6 +1,7 @@
 import { CapacitorHttp } from "@capacitor/core";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import type { AspiranteLista, Practica } from "../../src/lib/ruta/practica-reglas";
+import { leerPrestamo, type PrestamoEquipo } from "../../src/lib/ruta/prestamos-reglas";
 import { codificarRecorrido, leerLineas, lineaDePunto, type PuntoRecorrido } from "../../src/lib/ruta/recorrido";
 import { enBase64, type Servidor } from "./actualizar";
 
@@ -17,7 +18,14 @@ export function guardarPersonas(x: unknown): void {
   const bien = Array.isArray(x) ? (x as AspiranteLista[]).filter((p) => typeof p?.procesoId === "string" && typeof p.nombre === "string") : [];
   localStorage.setItem(CLAVE_PERSONAS, JSON.stringify(bien));
 }
-export const borrarPersonas = () => localStorage.removeItem(CLAVE_PERSONAS);
+/** A quién se le entregó este equipo. */
+const CLAVE_PRESTAMO = "prestamo";
+export const prestamo = (): PrestamoEquipo | null => leerPrestamo(JSON.parse(localStorage.getItem(CLAVE_PRESTAMO) ?? "null"));
+export const guardarPrestamo = (x: unknown) => localStorage.setItem(CLAVE_PRESTAMO, JSON.stringify(leerPrestamo(x)));
+export function borrarPersonas() {
+  localStorage.removeItem(CLAVE_PERSONAS);
+  localStorage.removeItem(CLAVE_PRESTAMO);
+}
 
 // ── Mientras anda ──
 

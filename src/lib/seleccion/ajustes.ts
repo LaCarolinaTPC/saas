@@ -123,7 +123,7 @@ export const OPCIONES_AJUSTE: Record<string, Record<string, string>> = {
 };
 
 /** Listas que pueden quedar vacías (lo normal es que una lista vacía sea un error). */
-const LISTAS_OPCIONALES = new Set(["causas_cierre_propias", "notif_defecto_correos", "notif_defecto_copia", "notif_examenes_correos", "notif_examenes_copia", "notif_laboratorio_correos", "notif_laboratorio_copia", "notif_documentos_correos", "notif_documentos_copia", "notif_chats_correos", "notif_chats_copia", "notif_listo_copia", "antecedentes_alerta_correos", "antecedentes_alerta_copia", "reporte_diario_correos", "reporte_diario_copia", "ant_rnmc_palabras_revision", "ant_rnmc_palabras_toleradas", "ant_policia_palabras_revision", "ant_procuraduria_palabras_revision", "ant_contraloria_palabras_revision", "whatsapp_prueba_desarrollo", "alerta_servicios_correos", "alerta_servicios_copia", "listo_contratar_correos"]);
+const LISTAS_OPCIONALES = new Set(["causas_cierre_propias", "notif_defecto_correos", "notif_defecto_copia", "notif_examenes_correos", "notif_examenes_copia", "notif_laboratorio_correos", "notif_laboratorio_copia", "notif_documentos_correos", "notif_documentos_copia", "notif_chats_correos", "notif_chats_copia", "notif_listo_copia", "notif_tabletas_correos", "notif_tabletas_copia", "antecedentes_alerta_correos", "antecedentes_alerta_copia", "reporte_diario_correos", "reporte_diario_copia", "ant_rnmc_palabras_revision", "ant_rnmc_palabras_toleradas", "ant_policia_palabras_revision", "ant_procuraduria_palabras_revision", "ant_contraloria_palabras_revision", "whatsapp_prueba_desarrollo", "alerta_servicios_correos", "alerta_servicios_copia", "listo_contratar_correos"]);
 
 export type ValidacionAjuste = { ok: true; valor: unknown } | { ok: false; error: string };
 

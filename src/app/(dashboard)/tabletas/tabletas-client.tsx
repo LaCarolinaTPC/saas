@@ -10,8 +10,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ETIQUETA_EQUIPO, type EstadoEquipo, type RutaVersion } from "@/lib/ruta/tabletas-reglas";
+import type { AspiranteLista } from "@/lib/ruta/practica-reglas";
+import { sinDevolver } from "@/lib/ruta/prestamos-reglas";
+import type { Prestamo } from "@/lib/ruta/prestamos-servidor";
 import type { Equipo } from "@/lib/ruta/tabletas-servidor";
 import { editar, ponerSituacion, vincular, type Resultado } from "./actions";
+import { Devueltos, Entregar, Recibir } from "./prestar";
 
 const CHIP: Record<EstadoEquipo, string> = {
   esperando: "bg-amber-100 text-amber-800",
@@ -25,11 +29,25 @@ const cuando = (iso: string | null) => (iso ? new Date(iso).toLocaleString("es-C
 /** `equipo` null: vincular uno nuevo. */
 type Formulario = { equipo: Equipo | null; codigo: string; numero: string; nombre: string };
 
-export function TabletasClient({ equipos, publicadas, siguiente, puedeEditar }: { equipos: Equipo[]; publicadas: RutaVersion[]; siguiente: number; puedeEditar: boolean }) {
+interface Props {
+  equipos: Equipo[];
+  publicadas: RutaVersion[];
+  siguiente: number;
+  /** Los abiertos y los últimos que volvieron. */
+  prestamos: Prestamo[];
+  aspirantes: AspiranteLista[];
+  ahora: number;
+  puedeEditar: boolean;
+  puedePrestar: boolean;
+}
+
+export function TabletasClient({ equipos, publicadas, siguiente, prestamos, aspirantes, ahora, puedeEditar, puedePrestar }: Props) {
   const router = useRouter();
   const [pendiente, start] = useTransition();
   const [f, setF] = useState<Formulario | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** El equipo que se está entregando o recibiendo. */
+  const [mano, setMano] = useState<{ equipo: Equipo; prestamo: Prestamo | null } | null>(null);
 
   // El equipo recoge su clave y baja las rutas en segundos: se ve sin recargar.
   const cambiando = equipos.some((e) => e.estado === "esperando" || (e.estado === "por_actualizar" && !e.actualizadoAt));
@@ -89,12 +107,27 @@ export function TabletasClient({ equipos, publicadas, siguiente, puedeEditar }: 
         <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {equipos.map((e) => {
             const fuera = e.estado === "desautorizada";
+            const p = prestamos.find((x) => x.tabletaId === e.id && !x.recibidoAt) ?? null;
+            const tarde = p != null && sinDevolver(p.entregadoAt, ahora);
+            const lista = e.estado === "al_dia" || e.estado === "por_actualizar";
             return (
               <li key={e.id} className="flex flex-col rounded-xl border border-[#E2E8F0] bg-white p-4 text-sm">
                 <div className="flex items-start justify-between gap-2">
                   <h2 className="font-semibold text-gray-900">{e.numero}. {e.nombre}</h2>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${CHIP[e.estado]}`}>{ETIQUETA_EQUIPO[e.estado]}</span>
+                  <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                    {(p || lista) && (
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${tarde ? "bg-red-100 text-red-800" : p ? "bg-indigo-100 text-indigo-800" : "bg-slate-100 text-slate-600"}`}>
+                        {tarde ? "Sin devolver" : p ? "Prestada" : "Disponible"}
+                      </span>
+                    )}
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${CHIP[e.estado]}`}>{ETIQUETA_EQUIPO[e.estado]}</span>
+                  </div>
                 </div>
+                {p && (
+                  <p className="mt-2 text-gray-900">
+                    La tiene <strong className="font-medium">{p.nombre}</strong>{p.esConductor && " (conductor)"} desde el {cuando(p.entregadoAt)}, para la ruta {p.ruta}.
+                  </p>
+                )}
                 <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-gray-600">
                   <dt>Se conectó</dt>
                   <dd className="text-right">{cuando(e.vistoAt)}</dd>
@@ -115,11 +148,14 @@ export function TabletasClient({ equipos, publicadas, siguiente, puedeEditar }: 
                   </p>
                 )}
                 <div className="mt-auto flex flex-wrap items-center justify-end gap-2 pt-3">
+                  {puedePrestar && (p || lista) && (
+                    <Button size="sm" variant={p ? "outline" : "default"} disabled={pendiente} onClick={() => setMano({ equipo: e, prestamo: p })}>{p ? "Recibir" : "Entregar"}</Button>
+                  )}
                   {puedeEditar && !fuera && (
                     <>
                       <Button size="sm" variant="outline" disabled={pendiente} onClick={() => abrir({ equipo: e, codigo: "", numero: String(e.numero), nombre: e.nombre })}>Editar</Button>
                       <Button
-                        size="sm" variant="outline" disabled={pendiente}
+                        size="sm" variant="outline" disabled={pendiente || p != null} title={p ? "Está prestada: primero recíbala" : undefined}
                         onClick={() => cambiar(() => ponerSituacion(e.id, e.estado === "con_sistemas" ? "activa" : "con_sistemas"), e.estado === "con_sistemas" ? "Equipo activo." : "Equipo con Sistemas.")}
                       >
                         {e.estado === "con_sistemas" ? "Volver a activar" : "Pasar a Sistemas"}
@@ -133,6 +169,11 @@ export function TabletasClient({ equipos, publicadas, siguiente, puedeEditar }: 
           })}
         </ul>
       )}
+
+      <Devueltos prestamos={prestamos.filter((x) => x.recibidoAt)} equipos={equipos} />
+
+      {mano?.prestamo && <Recibir equipo={mano.equipo} prestamo={mano.prestamo} onCerrar={() => setMano(null)} />}
+      {mano && !mano.prestamo && <Entregar equipo={mano.equipo} aspirantes={aspirantes} rutas={publicadas.map((x) => x.ruta)} onCerrar={() => setMano(null)} />}
 
       <Dialog open={f != null} onOpenChange={(o) => !o && setF(null)}>
         <DialogContent>

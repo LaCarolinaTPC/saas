@@ -26,6 +26,7 @@ let version = 1;
 let pedidos: string[] = [];
 let primeraFoto = "";
 let preguntas = 0;
+let prestamo: ListaRutas["prestamo"] = null;
 const practicas = new Map<string, { veces: number; puntos: number; practica: Practica }>();
 const ASPIRANTES = ["Aspirante Uno", "Aspirante Dos"].map((nombre, i) => ({ procesoId: `00000000-0000-4000-8000-00000000000${i + 1}`, nombre }));
 
@@ -40,6 +41,7 @@ function lista(): ListaRutas {
   return {
     generado: new Date().toISOString(),
     aspirantes: ASPIRANTES,
+    prestamo,
     rutas: de.map((r, i) => {
       const p = JSON.parse(fs.readFileSync(`${DATOS}/${r.archivo}`, "utf8"));
       const v = (r.version || 1) + (i === 0 ? version - 1 : 0);
@@ -58,6 +60,12 @@ http.createServer((q, r) => {
     const n = pedidos.length;
     pedidos = [];
     return void r.end(`falla ${falla}, versión ${version}; ${n} pedidos desde la vez anterior\n`);
+  }
+  // GET /prestamo?persona=0&ruta=1 (persona=x: un conductor); sin nada, se recibe.
+  if (u.pathname === "/prestamo") {
+    const a = ASPIRANTES[Number(u.searchParams.get("persona"))];
+    prestamo = u.search ? { id: crypto.randomUUID(), procesoId: a?.procesoId ?? null, nombre: a?.nombre ?? "Conductor de Prueba", ruta: rutas[Number(u.searchParams.get("ruta") ?? 0)].ruta } : null;
+    return void r.end(JSON.stringify(prestamo));
   }
   if (u.pathname === "/practicas") return void r.end(JSON.stringify([...practicas.values()]));
   pedidos.push(u.pathname);

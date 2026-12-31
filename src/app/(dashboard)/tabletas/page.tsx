@@ -2,16 +2,19 @@ import { redirect } from "next/navigation";
 import { TabletSmartphone, TriangleAlert } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { getCurrentPermissions, tienePermiso } from "@/lib/permissions";
+import { aspirantesParaEquipo } from "@/lib/ruta/practicas-servidor";
+import { listarPrestamos } from "@/lib/ruta/prestamos-servidor";
 import { listarEquipos } from "@/lib/ruta/tabletas-servidor";
 import { TabletasClient } from "./tabletas-client";
 
 export const dynamic = "force-dynamic";
 
-/** Tabletas (Gestivo Ruta, 31-dic-2026): los equipos que bajan las rutas publicadas. */
+/** Tabletas (Gestivo Ruta, 31-dic-2026): los equipos que bajan las rutas publicadas y a quién se le prestan. */
 export default async function TabletasPage() {
   const perms = await getCurrentPermissions();
   if (!perms.isAdmin && !tienePermiso(perms, "tabletas.ver")) redirect("/");
-  const r = await listarEquipos().catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+  const puedePrestar = perms.isAdmin || tienePermiso(perms, "tabletas.prestar");
+  const r = await Promise.all([listarEquipos(), listarPrestamos(), puedePrestar ? aspirantesParaEquipo() : []]).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
@@ -26,7 +29,7 @@ export default async function TabletasPage() {
             </span>
           </div>
         ) : (
-          <TabletasClient {...r} puedeEditar={perms.isAdmin || tienePermiso(perms, "tabletas.editar")} />
+          <TabletasClient {...r[0]} prestamos={r[1]} aspirantes={r[2]} ahora={new Date().getTime()} puedePrestar={puedePrestar} puedeEditar={perms.isAdmin || tienePermiso(perms, "tabletas.editar")} />
         )}
       </div>
     </div>

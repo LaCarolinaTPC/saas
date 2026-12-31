@@ -36,6 +36,7 @@ import { marcarLicenciasPorRevisar, recordarPendientesDeGh } from "@/lib/selecci
 import { recuperarChats } from "@/lib/seleccion/recuperar-chats";
 import { notificarChatsHumano } from "@/lib/seleccion/notificaciones-servidor";
 import { MS_PARA_LANZAR_CONSULTAS } from "@/lib/verificacion/reintentos";
+import { avisarSinDevolver } from "@/lib/ruta/prestamos-servidor";
 import { resolverSimitConductoresPendientes } from "@/lib/conductores/simit-servidor";
 
 export const runtime = "nodejs";
@@ -147,7 +148,9 @@ export async function GET(request: NextRequest) {
     const audios = sinGasto ? porTope : await intentar(() => transcribirAudiosPendientesCron());
     // 30-nov-2026: los chats sin mensajes hace más días que el ajuste se cierran (salen de la bandeja; no se borra nada).
     const chatsCerrados = await intentar(() => cerrarChatsInactivos());
-    return NextResponse.json({ ok: true, ...r, conductores: { simit: simitConductores }, seleccion: { plantillas, reactivacion, simit, simitRelanzado, runt, policia, rnmc, antecedentes, lanzados, revisionesAvisadas, cierres, agenda, volver, porLlamar, ordenes, documentos, reconocimiento, correos, certificado, alertas, lecturas, reenvios, audios, contratadosGema, listos, licenciasPorRevisar, pendientesGh, chatsHumano, chatsRetomados, recuperados, chatsCerrados } });
+    // 31-dic-2026: tabletas de Gestivo Ruta que siguen prestadas a las 6 p. m. (un correo al día).
+    const tabletas = await intentar(() => avisarSinDevolver());
+    return NextResponse.json({ ok: true, ...r, tabletas, conductores: { simit: simitConductores }, seleccion: { plantillas, reactivacion, simit, simitRelanzado, runt, policia, rnmc, antecedentes, lanzados, revisionesAvisadas, cierres, agenda, volver, porLlamar, ordenes, documentos, reconocimiento, correos, certificado, alertas, lecturas, reenvios, audios, contratadosGema, listos, licenciasPorRevisar, pendientesGh, chatsHumano, chatsRetomados, recuperados, chatsCerrados } });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[cron seguimiento-whatsapp]", e);

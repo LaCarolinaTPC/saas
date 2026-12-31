@@ -8,7 +8,7 @@
  * avise para que lo hagan», con una sección para decir a qué correo va cada cosa.
  */
 
-export type TipoNotificacion = "antecedentes" | "examenes" | "laboratorio" | "documentos" | "chats" | "listo_contratar" | "servicios" | "reporte_diario";
+export type TipoNotificacion = "antecedentes" | "examenes" | "laboratorio" | "documentos" | "chats" | "listo_contratar" | "tabletas" | "servicios" | "reporte_diario";
 
 export interface DefinicionNotificacion {
   nombre: string;
@@ -77,6 +77,15 @@ export const NOTIFICACIONES: Record<TipoNotificacion, DefinicionNotificacion> = 
     activo: "listo_contratar_avisar",
     correos: "listo_contratar_correos",
     copia: "notif_listo_copia",
+    usaDefecto: true,
+  },
+  tabletas: {
+    nombre: "Tabletas sin devolver",
+    cuando: "A las 6 p. m. alguna tableta de Gestivo Ruta sigue prestada. Un solo correo al día mientras falte alguna.",
+    grupo: "aviso",
+    activo: "notif_tabletas_activo",
+    correos: "notif_tabletas_correos",
+    copia: "notif_tabletas_copia",
     usaDefecto: true,
   },
   servicios: {

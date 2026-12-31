@@ -16,6 +16,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { ListaRutas } from "./descarga-reglas";
 import { BUCKET_PAQUETES, leerPaquete } from "./publicadas-servidor";
 import type { MedioPaquete } from "./paquete";
+import { prestamoDeEquipo } from "./prestamos-servidor";
 import { estadoDeEquipo, rutasAtrasadas, siguienteNumero, type EstadoEquipo, type Informe, type RutaVersion, type Situacion } from "./tabletas-reglas";
 
 const PREFIJO = "rta_";
@@ -197,6 +198,7 @@ export async function cambiarEquipo(id: string, numero: number, nombre: string):
 
 /** Desautorizar le quita la clave: no se puede devolver, hay que vincularlo de nuevo. */
 export async function cambiarSituacion(id: string, situacion: Situacion): Promise<void> {
+  if (situacion === "con_sistemas" && (await prestamoDeEquipo(id))) throw new Error("Ese equipo está prestado: primero recíbalo.");
   const quitar = situacion === "desautorizada" ? { key_hash: null, key_prefix: null, desautorizada_at: new Date().toISOString() } : {};
   const { data, error } = await createAdminClient().from("ruta_tabletas").update({ situacion, ...quitar }).eq("id", id).neq("situacion", "desautorizada").select("id").maybeSingle();
   if (error) throw falla("ruta_tabletas", error);

@@ -4,6 +4,7 @@
  * está en uso, y lo que ya bajó antes de un corte no se vuelve a bajar. Pura.
  */
 import type { AspiranteLista } from "./practica-reglas";
+import type { PrestamoEquipo } from "./prestamos-reglas";
 
 /** Un archivo de la lista que manda Gestivo (`GET /api/ruta/paquete`). */
 export interface ArchivoLista {
@@ -24,6 +25,8 @@ export interface ListaRutas {
   rutas: RutaLista[];
   /** Quiénes están aprendiendo rutas. */
   aspirantes?: AspiranteLista[];
+  /** A quién se le entregó este equipo. */
+  prestamo?: PrestamoEquipo | null;
 }
 
 /** Lo que la tableta tiene de una ruta. */
