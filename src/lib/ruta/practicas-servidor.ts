@@ -10,7 +10,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Coord } from "@/lib/operativo/rutas-kml-reglas";
 import type { PuntoPaquete } from "./paquete";
-import type { AspiranteLista, Practica, Quien } from "./practica-reglas";
+import { corteRecorridos, type AspiranteLista, type Practica, type Quien } from "./practica-reglas";
 import { leerPaquete } from "./publicadas-servidor";
 import { decodificarRecorrido } from "./recorrido";
 import { caminoDeSalida, type CualSalida, type PracticaSalidas } from "./salidas-reglas";
@@ -76,7 +76,7 @@ export async function guardarPractica(equipoId: string, p: Practica, recorrido: 
 
 /** De quién se quieren ver: el préstamo muestra todas las de ese conductor. */
 export type DeQuien = { procesoId: string } | { cedula: string } | { prestamoId: string };
-export type PracticaVista = Omit<Practica, "procesoId" | "prestamoId" | "app"> & { tieneRecorrido: boolean; equipo: string | null };
+export type PracticaVista = Omit<Practica, "procesoId" | "prestamoId" | "app"> & { tieneRecorrido: boolean; /** Lo borró la limpieza por antigüedad. */ recorridoBorrado: boolean; equipo: string | null };
 
 /** Sin la migración no hay prácticas: la pantalla sigue sirviendo. */
 const sinMigracion = (e: { code?: string }) => ["42P01", "42703", "PGRST205"].includes(e.code ?? "");
@@ -98,7 +98,7 @@ export async function practicasDe(q: DeQuien): Promise<PracticaVista[]> {
   if (!valor) return [];
   const { data, error } = await createAdminClient()
     .from("ruta_practicas")
-    .select("id, ruta, version, modo, inicio, fin, porcentaje, termino, distancia_m, hora_despacho, llovia, puntos, tramos, salidas, recorrido_archivo, ruta_tabletas(numero, nombre)")
+    .select("id, ruta, version, modo, inicio, fin, porcentaje, termino, distancia_m, hora_despacho, llovia, puntos, tramos, salidas, recorrido_archivo, recorrido_tamano, ruta_tabletas(numero, nombre)")
     .eq(columna, valor).order("inicio", { ascending: false }).limit(100);
   if (error) {
     if (sinMigracion(error)) return [];
@@ -108,7 +108,8 @@ export async function practicasDe(q: DeQuien): Promise<PracticaVista[]> {
     const t = x.ruta_tabletas as unknown as { numero: number; nombre: string } | null;
     return {
       id: x.id, ruta: x.ruta, version: x.version, modo: x.modo, inicio: x.inicio, fin: x.fin, porcentaje: x.porcentaje, termino: x.termino, distanciaM: x.distancia_m, hora: x.hora_despacho,
-      llovia: x.llovia, puntos: x.puntos, tramos: x.tramos, salidas: x.salidas, tieneRecorrido: x.recorrido_archivo != null, equipo: t ? `${t.numero}. ${t.nombre}` : null,
+      llovia: x.llovia, puntos: x.puntos, tramos: x.tramos, salidas: x.salidas, tieneRecorrido: x.recorrido_archivo != null,
+      recorridoBorrado: x.recorrido_archivo == null && x.recorrido_tamano != null, equipo: t ? `${t.numero}. ${t.nombre}` : null,
     };
   });
 }
@@ -185,4 +186,33 @@ export async function borrarRecorridos(archivos: string[]): Promise<void> {
   if (!archivos.length) return;
   const { error } = await createAdminClient().storage.from(BUCKET).remove(archivos);
   if (error) console.error("[ruta] recorridos sin borrar:", archivos.length, error.message);
+}
+
+// ── Limpieza ──
+
+const LOTE = 100;
+const LOTES_MAX = 20;
+/**
+ * Borra los recorridos de más de seis meses; la fila y su resumen quedan, con el
+ * tamaño que tenía. Primero el archivo: si algo falla, la fila lo sigue nombrando
+ * y la corrida siguiente lo repite. Devuelve cuántos borró.
+ */
+export async function limpiarRecorridosViejos(ahora = Date.now()): Promise<number> {
+  const db = createAdminClient();
+  const corte = corteRecorridos(ahora);
+  let borrados = 0;
+  for (let i = 0; i < LOTES_MAX; i++) {
+    const { data, error } = await db.from("ruta_practicas").select("id, recorrido_archivo").lt("inicio", corte).not("recorrido_archivo", "is", null).order("inicio").limit(LOTE);
+    if (error) {
+      if (sinMigracion(error)) return borrados;
+      throw new Error(`ruta_practicas: ${error.message}`);
+    }
+    if (!data.length) break;
+    const s = await db.storage.from(BUCKET).remove(data.map((x) => x.recorrido_archivo as string));
+    if (s.error) throw new Error(`No se pudieron borrar los recorridos: ${s.error.message}`);
+    const { error: e2 } = await db.from("ruta_practicas").update({ recorrido_archivo: null }).in("id", data.map((x) => x.id));
+    if (e2) throw new Error(`ruta_practicas: ${e2.message}`);
+    borrados += data.length;
+  }
+  return borrados;
 }

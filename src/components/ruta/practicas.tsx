@@ -6,6 +6,7 @@ import { Loader2, MapPinned } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { DeQuien, PracticaVista, RecorridoVista } from "@/lib/ruta/practicas-servidor";
+import { MESES_RECORRIDO } from "@/lib/ruta/practica-reglas";
 import { decodificarRecorrido, type PuntoRecorrido } from "@/lib/ruta/recorrido";
 import { practicasAccion, recorridoAccion } from "./acciones";
 
@@ -91,6 +92,7 @@ export function Practicas({ de, vacio }: { de: DeQuien; vacio?: string }) {
                   {abriendo === p.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <MapPinned className="h-4 w-4" />} Ver recorrido
                 </button>
               )}
+              {p.recorridoBorrado && <span className="text-xs text-gray-500">El recorrido se borró a los {MESES_RECORRIDO} meses</span>}
             </div>
             {p.modo === "calle" && (
               <details className="mt-1">

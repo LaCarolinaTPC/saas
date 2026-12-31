@@ -5,7 +5,7 @@ import type { Coord } from "../operativo/rutas-kml-reglas";
 import { longitudDe, puntoEnAvance, rumboEnAvance } from "./avance-reglas";
 import { avanzar, estadoInicial, prepararGuia } from "./guia-reglas";
 import { FORMATO_PAQUETE, MOTOR_INICIAL, type PaqueteRuta } from "./paquete";
-import { leerPractica, practicaDeCalle, practicaDeEstudio } from "./practica-reglas";
+import { corteRecorridos, leerPractica, practicaDeCalle, practicaDeEstudio } from "./practica-reglas";
 import { codificarRecorrido, decodificarRecorrido, distanciaRecorrida, leerLineas, lineaDePunto, paradas, type PuntoRecorrido } from "./recorrido";
 
 const [LON, LAT] = [-74.8, 10.95];
@@ -102,5 +102,18 @@ describe("práctica", () => {
     assert.equal(leerPractica({ ...r, procesoId: ID }), null);
     assert.equal(leerPractica({ ...r, prestamoId: null }), null);
     assert.equal(leerPractica({ ...r, prestamoId: "1" }), null);
+  });
+});
+
+describe("limpieza de recorridos", () => {
+  const corte = (d: string) => corteRecorridos(Date.parse(d));
+  it("son seis meses de calendario, también al cambiar de año", () => {
+    assert.equal(corte("2026-12-15T11:30:00Z"), "2026-06-15T11:30:00.000Z");
+    assert.equal(corte("2027-03-10T11:30:00Z"), "2026-09-10T11:30:00.000Z");
+  });
+  it("si ese día no existe, el último del mes", () => {
+    assert.equal(corte("2026-08-31T11:30:00Z"), "2026-02-28T11:30:00.000Z");
+    assert.equal(corte("2028-08-30T11:30:00Z"), "2028-02-29T11:30:00.000Z");
+    assert.equal(corte("2026-12-31T11:30:00Z"), "2026-06-30T11:30:00.000Z");
   });
 });

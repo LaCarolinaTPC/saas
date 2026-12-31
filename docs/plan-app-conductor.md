@@ -485,7 +485,7 @@ Pedido el 23-dic-2026: además del resumen, guardar todo el recorrido, para que 
 - **Qué se ve en Gestivo:** en el reconocimiento y en la ficha del proceso, **Ver recorrido** abre un mapa con la ruta y lo que hizo la persona encima: en otro color donde se salió, los relojes con su diferencia, dónde se detuvo mucho tiempo y dónde pasó la velocidad. Una barra de tiempo permite repetirlo (1×, 4×, 16×) o saltar a un momento.
 - **También sirve para la ruta:** la capa «dónde se salen» del editor sale de estos recorridos, con el camino que tomó cada uno, no solo el punto.
 - **Quién lo ve:** quien ya puede ver el reconocimiento de ruta y la ficha del proceso. No es una pantalla nueva ni lleva permiso aparte.
-- **Cuánto tiempo se guarda:** por confirmar. Propuesta: seis meses, y después se borra solo; el resumen queda. Va en el aviso de tratamiento de datos.
+- **Cuánto tiempo se guarda:** seis meses (31-dic-2026), y después se borra solo; el resumen queda. Va en el aviso de tratamiento de datos.
 
 ## Seguridad y datos
 

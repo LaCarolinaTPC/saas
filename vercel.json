@@ -26,6 +26,10 @@
       "schedule": "0 11 * * *"
     },
     {
+      "path": "/api/cron/limpiar-recorridos",
+      "schedule": "30 11 * * *"
+    },
+    {
       "path": "/api/cron/seguimiento-whatsapp",
       "schedule": "*/15 * * * *"
     },

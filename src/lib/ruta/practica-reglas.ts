@@ -149,3 +149,15 @@ export function leerPractica(x: unknown): Practica | null {
     salidas: p.salidas.map(({ avanceM, lat, lon, hora, vuelveM }) => ({ avanceM, lat, lon, hora, vuelveM })),
   };
 }
+
+/** Meses que se guarda el recorrido completo; el resumen queda siempre. */
+export const MESES_RECORRIDO = 6;
+/** Los recorridos de prácticas anteriores a este momento se borran. */
+export function corteRecorridos(ahora: number): string {
+  const d = new Date(ahora);
+  const dia = d.getUTCDate();
+  d.setUTCMonth(d.getUTCMonth() - MESES_RECORRIDO);
+  // El 31 de agosto menos seis meses es el último de febrero, no el 3 de marzo.
+  if (d.getUTCDate() !== dia) d.setUTCDate(0);
+  return d.toISOString();
+}
