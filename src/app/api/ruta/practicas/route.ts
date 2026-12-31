@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     const malo = r !== null && (!recorrido || recorrido.length > RECORRIDO_MAX || recorrido[0] !== 0x1f || recorrido[1] !== 0x8b);
     if (!practica || malo) return responder({ error: "Práctica no válida." }, 400);
     const quedo = await guardarPractica(equipo.id, practica, recorrido);
-    return quedo === "guardada" ? responder({ ok: true }) : responder({ error: "Ese aspirante ya no está en Gestivo." }, 410);
+    return quedo === "guardada" ? responder({ ok: true }) : responder({ error: "Esa persona ya no está en Gestivo." }, 410);
   } catch (e) {
     console.error("[ruta] practicas:", e);
     return responder({ error: "No se pudo guardar." }, 500);

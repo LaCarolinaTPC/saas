@@ -35,9 +35,11 @@ export interface SalidaPractica {
   /** Por dónde volvió; null si no volvió. */
   vuelveM: number | null;
 }
-export interface Practica {
+/** De quién es: un aspirante, por su proceso; o un conductor, por el préstamo del equipo. La tableta no conoce cédulas. */
+export type Quien = { procesoId: string; prestamoId: null } | { procesoId: null; prestamoId: string };
+export type Practica = Quien & DatosPractica;
+interface DatosPractica {
   id: string;
-  procesoId: string;
   ruta: string;
   version: number;
   modo: "calle" | "estudio";
@@ -66,7 +68,7 @@ const MINIMO_ESTUDIO_PCT = 5;
 
 const iso = (t: number) => new Date(t).toISOString();
 
-type Datos = Pick<Practica, "id" | "procesoId" | "version" | "app"> & { paquete: PaqueteRuta };
+type Datos = Pick<Practica, "id" | "version" | "app"> & { quien: Quien; paquete: PaqueteRuta };
 
 /** Null si no alcanzó a ser una práctica. */
 export function practicaDeCalle(d: Datos & { estado: EstadoGuia; puntos: PuntoRecorrido[]; hora: string | null; llueve: boolean }): Practica | null {
@@ -87,7 +89,7 @@ export function practicaDeCalle(d: Datos & { estado: EstadoGuia; puntos: PuntoRe
     antes = { nombre: x.nombre, dif: x.diferencia };
   }
   return {
-    id: d.id, procesoId: d.procesoId, ruta: p.ruta, version: d.version, modo: "calle", inicio: iso(puntos[0].t), fin: iso(puntos[puntos.length - 1].t),
+    ...d.quien, id: d.id, ruta: p.ruta, version: d.version, modo: "calle", inicio: iso(puntos[0].t), fin: iso(puntos[puntos.length - 1].t),
     porcentaje: e.fase === "terminada" ? 100 : Math.min(99, Math.round((100 * e.avanceM) / p.longitudM)), termino: e.fase === "terminada",
     distanciaM: distanciaRecorrida(puntos), hora: d.hora, llovia: d.llueve, puntos: pasados, tramos,
     salidas: e.salidas.map((s) => {
@@ -103,7 +105,7 @@ export function practicaDeEstudio(d: Datos & { vistoM: number; inicioT: number; 
   const porcentaje = Math.min(100, Math.round((100 * d.vistoM) / d.paquete.longitudM));
   if (porcentaje < MINIMO_ESTUDIO_PCT) return null;
   return {
-    id: d.id, procesoId: d.procesoId, ruta: d.paquete.ruta, version: d.version, modo: "estudio", inicio: iso(d.inicioT), fin: iso(d.finT), porcentaje, termino: porcentaje >= 97,
+    ...d.quien, id: d.id, ruta: d.paquete.ruta, version: d.version, modo: "estudio", inicio: iso(d.inicioT), fin: iso(d.finT), porcentaje, termino: porcentaje >= 97,
     distanciaM: null, hora: null, llovia: null, puntos: [], tramos: [], salidas: [], app: d.app,
   };
 }
@@ -111,6 +113,7 @@ export function practicaDeEstudio(d: Datos & { vistoM: number; inicioT: number; 
 // ── Al recibirla ──
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const uuid = (x: unknown): x is string => typeof x === "string" && UUID.test(x);
 const texto = (x: unknown, max: number): x is string => typeof x === "string" && x.length > 0 && x.length <= max;
 const numero = (x: unknown, min: number, max: number): x is number => typeof x === "number" && Number.isFinite(x) && x >= min && x <= max;
 const fecha = (x: unknown): x is string => texto(x, 30) && Number.isFinite(Date.parse(x));
@@ -124,17 +127,22 @@ const bool = (x: unknown): x is boolean => typeof x === "boolean";
 export function leerPractica(x: unknown): Practica | null {
   const p = x as Practica | null;
   if (p === null || typeof p !== "object") return null;
+  // Uno de los dos, no ambos.
+  const quien: Quien | null =
+    uuid(p.procesoId) && p.prestamoId == null ? { procesoId: p.procesoId.toLowerCase(), prestamoId: null }
+    : uuid(p.prestamoId) && p.procesoId == null ? { procesoId: null, prestamoId: p.prestamoId.toLowerCase() }
+    : null;
   const bien =
-    texto(p.id, 36) && UUID.test(p.id) && texto(p.procesoId, 36) && UUID.test(p.procesoId) && texto(p.ruta, 120) && Number.isInteger(p.version) && numero(p.version, 0, 1e6) &&
+    uuid(p.id) && texto(p.ruta, 120) && Number.isInteger(p.version) && numero(p.version, 0, 1e6) &&
     (p.modo === "calle" || p.modo === "estudio") && fecha(p.inicio) && fecha(p.fin) && Date.parse(p.fin) >= Date.parse(p.inicio) &&
     Number.isInteger(p.porcentaje) && numero(p.porcentaje, 0, 100) && bool(p.termino) && o(metros)(p.distanciaM) && o(bool)(p.llovia) && texto(p.app, 20) &&
     (p.hora === null || (texto(p.hora, 5) && /^[0-2]\d:[0-5]\d$/.test(p.hora))) &&
     lista(p.puntos, 100, (y) => numero(y.orden, 0, 1000) && texto(y.nombre, 120) && o(fecha)(y.hora) && o(min)(y.programado) && o(min)(y.diferencia) && bool(y.saltado)) &&
     lista(p.tramos, 100, (y) => texto(y.desde, 120) && texto(y.hasta, 120) && numero(y.ganadoMin, -2880, 2880)) &&
     lista(p.salidas, 500, (y) => metros(y.avanceM) && numero(y.lat, -90, 90) && numero(y.lon, -180, 180) && fecha(y.hora) && o(metros)(y.vuelveM));
-  if (!bien) return null;
+  if (!bien || !quien) return null;
   return {
-    id: p.id.toLowerCase(), procesoId: p.procesoId.toLowerCase(), ruta: p.ruta, version: p.version, modo: p.modo, inicio: p.inicio, fin: p.fin, porcentaje: p.porcentaje, termino: p.termino,
+    ...quien, id: p.id.toLowerCase(), ruta: p.ruta, version: p.version, modo: p.modo, inicio: p.inicio, fin: p.fin, porcentaje: p.porcentaje, termino: p.termino,
     distanciaM: p.distanciaM === null ? null : Math.round(p.distanciaM), hora: p.hora, llovia: p.llovia, app: p.app,
     puntos: p.puntos.map(({ orden, nombre, hora, programado, diferencia, saltado }) => ({ orden, nombre, hora, programado, diferencia, saltado })),
     tramos: p.tramos.map(({ desde, hasta, ganadoMin }) => ({ desde, hasta, ganadoMin })),

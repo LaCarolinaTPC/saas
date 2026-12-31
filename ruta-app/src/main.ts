@@ -4,7 +4,7 @@ import { ETIQUETA_FILA, filasDeHoja } from "../../src/lib/ruta/hoja-ruta-reglas"
 import type { PaqueteRuta } from "../../src/lib/ruta/paquete";
 import { despachoCercano } from "../../src/lib/ruta/tiempo-reglas";
 import type { RutaGuardada } from "../../src/lib/ruta/descarga-reglas";
-import { practicaDeCalle, practicaDeEstudio, type Practica } from "../../src/lib/ruta/practica-reglas";
+import { practicaDeCalle, practicaDeEstudio, type Practica, type Quien } from "../../src/lib/ruta/practica-reglas";
 import type { PuntoRecorrido } from "../../src/lib/ruta/recorrido";
 import { version as app } from "../package.json";
 import { actualizar, servidor, type Servidor } from "./actualizar";
@@ -104,22 +104,29 @@ async function pintarRutas() {
 /** Practica alguien que no es aspirante, o es una prueba. */
 const OTRA = "otra";
 const CLAVE_VISTO = "prestamo_visto";
+/** Los que se pueden escoger. El conductor del préstamo no está en la lista de aspirantes; tampoco, a veces, el aspirante. */
+function quienes(): { valor: string; nombre: string; quien: Quien }[] {
+  if (!servidor()) return [];
+  const lista = personas().map(({ procesoId, nombre }) => ({ valor: procesoId, nombre, quien: { procesoId, prestamoId: null } as Quien }));
+  const suya = prestamo();
+  if (suya && !lista.some((p) => p.valor === suya.procesoId))
+    lista.push({ valor: suya.procesoId ?? suya.id, nombre: suya.nombre, quien: suya.procesoId ? { procesoId: suya.procesoId, prestamoId: null } : { procesoId: null, prestamoId: suya.id } });
+  return lista;
+}
 function pintarPersonas() {
-  const lista = servidor() ? personas() : [];
+  const lista = quienes();
   const suya = servidor() ? prestamo() : null;
-  // La persona del préstamo aparece aunque ya no esté en la lista.
-  if (suya?.procesoId && !lista.some((p) => p.procesoId === suya.procesoId)) lista.push({ procesoId: suya.procesoId, nombre: suya.nombre });
   el("prestamo").hidden = !suya;
   if (suya) el("prestamo").textContent = `Entregada a ${suya.nombre} para la ruta ${suya.ruta}`;
   const s = el<HTMLSelectElement>("persona");
   const antes = s.value;
   const opcion = (value: string, textContent: string) => Object.assign(document.createElement("option"), { value, textContent });
-  s.replaceChildren(opcion("", "Escoja el nombre"), ...lista.map((p) => opcion(p.procesoId, p.nombre)), opcion(OTRA, "Otra persona (no se guarda)"));
+  s.replaceChildren(opcion("", "Escoja el nombre"), ...lista.map((p) => opcion(p.valor, p.nombre)), opcion(OTRA, "Otra persona (no se guarda)"));
   // Al entregarla o recibirla se olvida lo que estaba escogido.
   const nuevo = (localStorage.getItem(CLAVE_VISTO) ?? "") !== (suya?.id ?? "");
   localStorage.setItem(CLAVE_VISTO, suya?.id ?? "");
-  const vale = !nuevo && (antes === OTRA || lista.some((p) => p.procesoId === antes));
-  s.value = vale ? antes : suya ? (suya.procesoId ?? OTRA) : "";
+  const vale = !nuevo && (antes === OTRA || lista.some((p) => p.valor === antes));
+  s.value = vale ? antes : suya ? (suya.procesoId ?? suya.id) : "";
   el("campo-persona").hidden = !lista.length;
 }
 el("persona").onchange = () => el("campo-persona").classList.remove("falta");
@@ -184,7 +191,7 @@ interface Pendiente {
   estado: string;
   /** La práctica que se está grabando y de quién es; sin esto no se guarda. */
   id?: string;
-  procesoId?: string;
+  quien?: Quien;
 }
 type ConEstado = Pendiente & { e: EstadoGuia };
 const CLAVE_PENDIENTE = "recorrido";
@@ -213,9 +220,9 @@ function pendiente(): ConEstado | null {
 }
 /** Ya no se va a seguir: lo que alcanzó a andar queda como práctica. */
 async function cerrarPendiente(p: ConEstado, suyo: PaqueteRuta | null) {
-  if (p.id && p.procesoId && suyo) {
+  if (p.id && p.quien && suyo) {
     const puntos = await leerRecorrido(p.id);
-    await guardarPractica(practicaDeCalle({ id: p.id, procesoId: p.procesoId, version: p.version, app, paquete: suyo, estado: p.e, puntos, hora: p.hora || null, llueve: p.llueve }), puntos);
+    await guardarPractica(practicaDeCalle({ id: p.id, quien: p.quien, version: p.version, app, paquete: suyo, estado: p.e, puntos, hora: p.hora || null, llueve: p.llueve }), puntos);
   }
   localStorage.removeItem(CLAVE_PENDIENTE);
   await limpiar(null);
@@ -255,8 +262,8 @@ async function empezar(modo: Modo, desde: ReturnType<typeof pendiente> = null) {
     el("campo-persona").scrollIntoView({ block: "center", behavior: "smooth" });
     return void falta("Escoja quién practica.");
   }
-  const procesoId = desde ? desde.procesoId : modo === "simulada" || persona === OTRA ? undefined : persona || undefined;
-  const id = procesoId && (desde?.id ?? crypto.randomUUID());
+  const quien = desde ? desde.quien : modo === "simulada" ? undefined : quienes().find((p) => p.valor === persona)?.quien;
+  const id = quien && (desde?.id ?? crypto.randomUUID());
   const grabadora = id && modo === "calle" ? new Grabadora(id) : null;
   const inicioT = Date.now();
   if (modo !== "estudio" && !desde && (!lluvia || !cartulina)) return void falta(lluvia ? "Escriba la hora de la cartulina." : "Diga si está lloviendo.");
@@ -272,8 +279,8 @@ async function empezar(modo: Modo, desde: ReturnType<typeof pendiente> = null) {
       alTerminar: (e, g, vistoM) => {
         verFin(e, g);
         void (async () => {
-          if (!id || !procesoId) return;
-          const datos = { id, procesoId, version, app, paquete: p };
+          if (!id || !quien) return;
+          const datos = { id, quien, version, app, paquete: p };
           if (modo === "estudio") return verGuardada(await guardarPractica(practicaDeEstudio({ ...datos, vistoM, inicioT, finT: Date.now() }), []));
           await grabadora!.escribir();
           const puntos = await leerRecorrido(id);
@@ -298,7 +305,7 @@ async function empezar(modo: Modo, desde: ReturnType<typeof pendiente> = null) {
       red: modo === "estudio" ? null : await leerRedCalles(),
       guardar: (e) => {
         void grabadora?.escribir();
-        localStorage.setItem(CLAVE_PENDIENTE, JSON.stringify({ ruta, version, hora: cartulina, llueve, estado: guardarEstado(e), id, procesoId } satisfies Pendiente));
+        localStorage.setItem(CLAVE_PENDIENTE, JSON.stringify({ ruta, version, hora: cartulina, llueve, estado: guardarEstado(e), id, quien } satisfies Pendiente));
       },
     });
   } catch (e) {

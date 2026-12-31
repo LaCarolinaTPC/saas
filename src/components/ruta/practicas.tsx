@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { Loader2, MapPinned } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { PracticaVista, RecorridoVista } from "@/lib/ruta/practicas-servidor";
+import type { DeQuien, PracticaVista, RecorridoVista } from "@/lib/ruta/practicas-servidor";
 import { decodificarRecorrido, type PuntoRecorrido } from "@/lib/ruta/recorrido";
 import { practicasAccion, recorridoAccion } from "./acciones";
 
@@ -22,33 +22,35 @@ const tiempo = (n: number) => (n === 0 ? "a tiempo" : `${Math.abs(n)} min ${n > 
 
 /** Reconocimiento monta la ficha dos veces (celular y pantalla ancha): las dos comparten la consulta. */
 const pidiendo = new Map<string, ReturnType<typeof practicasAccion>>();
-function pedir(procesoId: string) {
-  let p = pidiendo.get(procesoId);
+function pedir(clave: string) {
+  let p = pidiendo.get(clave);
   if (!p) {
-    p = practicasAccion(procesoId).finally(() => pidiendo.delete(procesoId));
-    pidiendo.set(procesoId, p);
+    p = practicasAccion(JSON.parse(clave) as DeQuien).finally(() => pidiendo.delete(clave));
+    pidiendo.set(clave, p);
   }
   return p;
 }
 
 /**
- * Las prácticas de un aspirante con la tableta. Solo informan: registrar la
- * ruta como aprendida es decisión del coordinador. Sin prácticas no ocupa sitio.
+ * Las prácticas de una persona con la tableta. Solo informan: registrar la
+ * ruta como aprendida es decisión del coordinador. Sin prácticas no ocupa
+ * sitio, salvo que se diga qué poner en `vacio`.
  */
-export function Practicas({ procesoId }: { procesoId: string }) {
+export function Practicas({ de, vacio }: { de: DeQuien; vacio?: string }) {
+  const clave = JSON.stringify(de);
   const [estado, setEstado] = useState<{ de: string; practicas: PracticaVista[]; error: string | null } | null>(null);
   const [abriendo, setAbriendo] = useState<string | null>(null);
   const [visto, setVisto] = useState<{ practica: PracticaVista; puntos: PuntoRecorrido[]; ruta: RecorridoVista["ruta"] } | null>(null);
 
   useEffect(() => {
     let sigue = true;
-    pedir(procesoId)
-      .then((r) => sigue && setEstado({ de: procesoId, practicas: r.success ? r.data : [], error: r.success ? null : r.error }))
-      .catch((e: Error) => sigue && setEstado({ de: procesoId, practicas: [], error: e.message }));
+    pedir(clave)
+      .then((r) => sigue && setEstado({ de: clave, practicas: r.success ? r.data : [], error: r.success ? null : r.error }))
+      .catch((e: Error) => sigue && setEstado({ de: clave, practicas: [], error: e.message }));
     return () => {
       sigue = false;
     };
-  }, [procesoId]);
+  }, [clave]);
 
   const ver = async (practica: PracticaVista) => {
     setAbriendo(practica.id);
@@ -65,9 +67,9 @@ export function Practicas({ procesoId }: { procesoId: string }) {
     }
   };
 
-  const datos = estado?.de === procesoId ? estado : null;
+  const datos = estado?.de === clave ? estado : null;
   if (datos?.error) return <p className="text-sm text-red-700">No se pudieron leer las prácticas: {datos.error}</p>;
-  if (!datos?.practicas.length) return null;
+  if (!datos?.practicas.length) return vacio ? <p className="text-sm text-gray-600">{datos ? vacio : "Buscando las prácticas…"}</p> : null;
 
   return (
     <div>

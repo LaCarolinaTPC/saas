@@ -8,7 +8,7 @@ import { horaDeAvisar, sinDevolver, ultimoCorte, type PrestamoEquipo } from "./p
 
 const falla = (tabla: string, e: { message: string }) => new Error(`${tabla}: ${e.message}`);
 /** Sin la migración no hay préstamos, y lo demás sigue sirviendo. */
-const sinTabla = (e: { code?: string }) => e.code === "42P01" || e.code === "PGRST205";
+const sinTabla = (e: { code?: string }) => e.code === "42P01" || e.code === "42703" || e.code === "PGRST205";
 
 export type EstadoRecibido = "bien" | "con_problema";
 export interface Prestamo extends PrestamoEquipo {
@@ -34,19 +34,22 @@ export async function listarPrestamos(): Promise<Prestamo[]> {
     if (sinTabla(error)) return [];
     throw falla("ruta_prestamos", error);
   }
-  const abiertos = data.filter((x) => !x.recibido_at && x.proceso_id);
-  let subidas: { tableta_id: string | null; proceso_id: string; recibido_at: string }[] = [];
+  const abiertos = data.filter((x) => !x.recibido_at);
+  let subidas: { tableta_id: string | null; proceso_id: string | null; prestamo_id: string | null; recibido_at: string }[] = [];
   if (abiertos.length) {
     const r = await db
-      .from("ruta_practicas").select("tableta_id, proceso_id, recibido_at")
+      .from("ruta_practicas").select("tableta_id, proceso_id, prestamo_id, recibido_at")
       .in("tableta_id", abiertos.map((x) => x.tableta_id)).gte("recibido_at", abiertos.map((x) => x.entregado_at as string).sort()[0]);
     if (r.error && !sinTabla(r.error)) throw falla("ruta_practicas", r.error);
     subidas = r.data ?? [];
   }
+  // De un aspirante cuentan las que subió este equipo desde que se le entregó.
+  const suya = (x: (typeof data)[number], s: (typeof subidas)[number]) =>
+    s.prestamo_id === x.id || (x.proceso_id != null && s.proceso_id === x.proceso_id && s.tableta_id === x.tableta_id && Date.parse(s.recibido_at) >= Date.parse(x.entregado_at));
   return data.map((x) => ({
     id: x.id, tabletaId: x.tableta_id, procesoId: x.proceso_id, esConductor: x.persona_tipo === "conductor", nombre: x.nombre, ruta: x.ruta, entregadoPor: x.entregado_por, entregadoAt: x.entregado_at,
     recibidoPor: x.recibido_por, recibidoAt: x.recibido_at, estadoEquipo: x.estado_equipo as EstadoRecibido | null, nota: x.nota,
-    practicas: x.recibido_at ? 0 : subidas.filter((s) => s.tableta_id === x.tableta_id && s.proceso_id === x.proceso_id && Date.parse(s.recibido_at) >= Date.parse(x.entregado_at)).length,
+    practicas: x.recibido_at ? 0 : subidas.filter((s) => suya(x, s)).length,
   }));
 }
 

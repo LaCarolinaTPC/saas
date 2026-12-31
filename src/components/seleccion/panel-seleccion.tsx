@@ -879,7 +879,7 @@ export function PanelSeleccion({
       {/* Entrega 3: exámenes médicos y rutas, después de lo del profesor. */}
       {!sinCitas && ver("citas") && <SeccionExamenesRutas procesoId={proceso.id} abierto={abierto} version={recarga + version} />}
       {/* Puede practicar antes de que lo citen: no depende del estado del reconocimiento. */}
-      {!sinCitas && ver("citas") && <Practicas procesoId={proceso.id} />}
+      {!sinCitas && ver("citas") && <Practicas de={{ procesoId: proceso.id }} />}
       {/* Lo que respondió a las preguntas de los mensajes de exámenes (24-nov-2026). */}
       {!sinCitas && ver("citas") && (proceso.banco_preguntado_at || proceso.rutas_preguntado_at || proceso.reconocimiento_estado) && (
         <section className="rounded-lg border border-[#F1F5F9] p-3 text-sm">

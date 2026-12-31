@@ -1,14 +1,16 @@
 /**
- * Gestivo Ruta: las prácticas de los aspirantes. La tableta las sube al volver
- * al wifi (`POST /api/ruta/practicas`) y se ven en Reconocimiento y en la
- * ficha. Solo servidor; quien llama revisa los permisos.
+ * Gestivo Ruta: las prácticas de los aspirantes y de los conductores. La tableta
+ * las sube al volver al wifi (`POST /api/ruta/practicas`). Las del aspirante se
+ * ven en Reconocimiento y en su ficha; las del conductor, en Tabletas y en la
+ * suya. Solo servidor; quien llama revisa los permisos.
  *
- * Tabla `ruta_practicas` y bucket privado `ruta-recorridos` (migración 20261231212103).
+ * Tabla `ruta_practicas` y bucket privado `ruta-recorridos` (migraciones
+ * 20261231212103 y gestivo_ruta_practicas_de_los_conductores).
  */
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Coord } from "@/lib/operativo/rutas-kml-reglas";
 import type { PuntoPaquete } from "./paquete";
-import type { AspiranteLista, Practica } from "./practica-reglas";
+import type { AspiranteLista, Practica, Quien } from "./practica-reglas";
 import { leerPaquete } from "./publicadas-servidor";
 
 const BUCKET = "ruta-recorridos";
@@ -26,23 +28,40 @@ export async function aspirantesParaEquipo(): Promise<AspiranteLista[]> {
     .map((p) => ({ procesoId: p.id as string, nombre: p.nombre as string }));
 }
 
-/** «sin_proceso»: borraron al candidato; la tableta ya no debe guardarla. */
-export async function guardarPractica(equipoId: string, p: Practica, recorrido: Buffer | null): Promise<"guardada" | "sin_proceso"> {
+/** De quién queda en la base; null si ya no existe. La cédula del conductor sale de su préstamo. */
+async function duenoDe(p: Quien): Promise<{ proceso_id: string } | { cedula: string; prestamo_id: string } | null> {
   const db = createAdminClient();
-  const { data: proceso, error } = await db.from("procesos_contratacion").select("id").eq("id", p.procesoId).maybeSingle();
-  if (error) throw new Error(`procesos_contratacion: ${error.message}`);
-  if (!proceso) return "sin_proceso";
+  if (p.procesoId != null) {
+    const { data, error } = await db.from("procesos_contratacion").select("id").eq("id", p.procesoId).maybeSingle();
+    if (error) throw new Error(`procesos_contratacion: ${error.message}`);
+    return data && { proceso_id: p.procesoId };
+  }
+  const cedula = await cedulaDePrestamo(p.prestamoId);
+  return cedula == null ? null : { cedula, prestamo_id: p.prestamoId };
+}
+/** Null si no existe o no se le entregó a un conductor. */
+async function cedulaDePrestamo(id: string): Promise<string | null> {
+  const { data, error } = await createAdminClient().from("ruta_prestamos").select("cedula").eq("id", id).eq("persona_tipo", "conductor").maybeSingle();
+  if (error) throw new Error(`ruta_prestamos: ${error.message}`);
+  return (data?.cedula as string | null | undefined) ?? null;
+}
+
+/** «sin_persona»: borraron al candidato o el préstamo; la tableta ya no debe guardarla. */
+export async function guardarPractica(equipoId: string, p: Practica, recorrido: Buffer | null): Promise<"guardada" | "sin_persona"> {
+  const db = createAdminClient();
+  const dueno = await duenoDe(p);
+  if (!dueno) return "sin_persona";
   const { data: ya, error: e1 } = await db.from("ruta_practicas").select("id").eq("id", p.id).maybeSingle();
   if (e1) throw new Error(`ruta_practicas: ${e1.message}`);
   if (ya) return "guardada";
   // Primero el archivo: una fila que lo nombra siempre lo tiene.
-  const archivo = recorrido ? `${p.procesoId}/${p.id}.json.gz` : null;
+  const archivo = recorrido ? `${p.procesoId ?? `conductores/${p.prestamoId}`}/${p.id}.json.gz` : null;
   if (recorrido && archivo) {
     const s = await db.storage.from(BUCKET).upload(archivo, recorrido, { contentType: "application/gzip", upsert: true });
     if (s.error) throw new Error(`No se pudo guardar el recorrido: ${s.error.message}`);
   }
   const { error: e2 } = await db.from("ruta_practicas").insert({
-    id: p.id, tableta_id: equipoId, proceso_id: p.procesoId, ruta: p.ruta, version: p.version, modo: p.modo, inicio: p.inicio, fin: p.fin, porcentaje: p.porcentaje, termino: p.termino,
+    ...dueno, id: p.id, tableta_id: equipoId, ruta: p.ruta, version: p.version, modo: p.modo, inicio: p.inicio, fin: p.fin, porcentaje: p.porcentaje, termino: p.termino,
     distancia_m: p.distanciaM, hora_despacho: p.hora, llovia: p.llovia, puntos: p.puntos, tramos: p.tramos, salidas: p.salidas, recorrido_archivo: archivo, recorrido_tamano: recorrido?.length ?? null,
     app_version: p.app,
   });
@@ -53,16 +72,34 @@ export async function guardarPractica(equipoId: string, p: Practica, recorrido: 
 
 // ── Desde Gestivo ──
 
-export type PracticaVista = Omit<Practica, "procesoId" | "app"> & { tieneRecorrido: boolean; equipo: string | null };
+/** De quién se quieren ver: el préstamo muestra todas las de ese conductor. */
+export type DeQuien = { procesoId: string } | { cedula: string } | { prestamoId: string };
+export type PracticaVista = Omit<Practica, "procesoId" | "prestamoId" | "app"> & { tieneRecorrido: boolean; equipo: string | null };
 
-export async function practicasDeProceso(procesoId: string): Promise<PracticaVista[]> {
+/** Sin la migración no hay prácticas: la pantalla sigue sirviendo. */
+const sinMigracion = (e: { code?: string }) => ["42P01", "42703", "PGRST205"].includes(e.code ?? "");
+
+export async function hayPracticasDeConductor(cedula: string): Promise<boolean> {
+  const { data, error } = await createAdminClient().from("ruta_practicas").select("id").eq("cedula", cedula).limit(1);
+  if (error && !sinMigracion(error)) throw new Error(`ruta_practicas: ${error.message}`);
+  return Boolean(data?.length);
+}
+/** Null si no existe. */
+export async function esDeConductor(practicaId: string): Promise<boolean | null> {
+  const { data, error } = await createAdminClient().from("ruta_practicas").select("proceso_id").eq("id", practicaId).maybeSingle();
+  if (error) throw new Error(`ruta_practicas: ${error.message}`);
+  return data && data.proceso_id == null;
+}
+
+export async function practicasDe(q: DeQuien): Promise<PracticaVista[]> {
+  const [columna, valor] = "procesoId" in q ? ["proceso_id", q.procesoId] : ["cedula", "cedula" in q ? q.cedula : await cedulaDePrestamo(q.prestamoId)];
+  if (!valor) return [];
   const { data, error } = await createAdminClient()
     .from("ruta_practicas")
     .select("id, ruta, version, modo, inicio, fin, porcentaje, termino, distancia_m, hora_despacho, llovia, puntos, tramos, salidas, recorrido_archivo, ruta_tabletas(numero, nombre)")
-    .eq("proceso_id", procesoId).order("inicio", { ascending: false }).limit(100);
-  // Sin la migración no hay prácticas: la pantalla sigue sirviendo.
+    .eq(columna, valor).order("inicio", { ascending: false }).limit(100);
   if (error) {
-    if (error.code === "42P01" || error.code === "PGRST205") return [];
+    if (sinMigracion(error)) return [];
     throw new Error(`ruta_practicas: ${error.message}`);
   }
   return data.map((x) => {

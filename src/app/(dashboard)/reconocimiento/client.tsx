@@ -383,7 +383,7 @@ function DetalleAspirante({
         </div>
       )}
 
-      <Practicas procesoId={a.procesoId} />
+      <Practicas de={{ procesoId: a.procesoId }} />
 
       {a.estado === "finalizado" ? (
         <div className="space-y-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">

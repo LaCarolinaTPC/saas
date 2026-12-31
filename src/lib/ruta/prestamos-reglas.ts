@@ -5,7 +5,7 @@
 /** Lo que la app necesita: con quién y con qué ruta abrir. */
 export interface PrestamoEquipo {
   id: string;
-  /** Null: un conductor. Sus prácticas todavía no se guardan. */
+  /** Null: un conductor. Sus prácticas van con el `id` del préstamo. */
   procesoId: string | null;
   nombre: string;
   ruta: string;
@@ -28,9 +28,9 @@ export const sinDevolver = (entregadoAt: string, ahora: number): boolean => Date
 export const horaDeAvisar = (ahora: number): boolean => ultimoCorte(ahora) > ahora - (24 - HORA_DEVOLVER) * 3_600_000;
 
 /** Lo que falta por subir al devolverlo; null si no hay nada que decir. */
-export function avisoAlRecibir(p: { procesoId: string | null; entregadoAt: string; vistoAt: string | null; practicas: number }): string | null {
+export function avisoAlRecibir(p: { entregadoAt: string; vistoAt: string | null; practicas: number }): string | null {
   if (!p.vistoAt || Date.parse(p.vistoAt) <= Date.parse(p.entregadoAt)) return "No se ha conectado desde que se entregó. Antes de guardarlo, abra la app con wifi para que suba lo que tenga.";
-  if (p.procesoId && !p.practicas) return "No ha subido ninguna práctica desde que se entregó. Si practicó, abra la app con wifi antes de guardarlo.";
+  if (!p.practicas) return "No ha subido ninguna práctica desde que se entregó. Si practicó, abra la app con wifi antes de guardarlo.";
   return null;
 }
 

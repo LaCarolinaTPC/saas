@@ -25,12 +25,11 @@ test("el correo solo sale de 6 p. m. a medianoche", () => {
   assert.equal(horaDeAvisar(t("2027-01-01T00:00:00")), false);
 });
 test("qué decir al recibirlo", () => {
-  const b = { procesoId: "p", entregadoAt: iso("2026-12-31T08:00:00"), vistoAt: iso("2026-12-31T11:00:00"), practicas: 1 };
+  const b = { entregadoAt: iso("2026-12-31T08:00:00"), vistoAt: iso("2026-12-31T11:00:00"), practicas: 1 };
   assert.equal(avisoAlRecibir(b), null);
   assert.match(avisoAlRecibir({ ...b, vistoAt: iso("2026-12-31T07:00:00") })!, /No se ha conectado/);
   assert.match(avisoAlRecibir({ ...b, vistoAt: null })!, /No se ha conectado/);
   assert.match(avisoAlRecibir({ ...b, practicas: 0 })!, /ninguna práctica/);
-  assert.equal(avisoAlRecibir({ ...b, procesoId: null, practicas: 0 }), null);
 });
 test("el préstamo que lee la app", () => {
   assert.deepEqual(leerPrestamo({ id: "1", procesoId: null, nombre: "Ana", ruta: "A", otra: 1 }), { id: "1", procesoId: null, nombre: "Ana", ruta: "A" });

@@ -20,7 +20,7 @@ const paquete: PaqueteRuta = {
   tiempo: { aviso: "tarde_y_adelanto", margenMin: 2 }, sol: { aviso: true }, baseVersion: null, medios: [],
 };
 const ID = "0b9d1c52-3c1f-4c7a-9a51-1f2e3d4c5b6a";
-const base = { id: ID, procesoId: ID.replace("0b", "1c"), version: 3, app: "0.1.0", paquete };
+const base = { id: ID, quien: { procesoId: ID.replace("0b", "1c"), prestamoId: null }, version: 3, app: "0.1.0", paquete };
 
 /** Anda la ruta a 36 km/h, una lectura por segundo. */
 function andar(hastaM: number) {
@@ -93,5 +93,14 @@ describe("práctica", () => {
     const r = practicaDeCalle({ ...base, ...andar(3000), hora: "12:00", llueve: false })!;
     for (const x of [null, "x", {}, { ...r, id: "1" }, { ...r, porcentaje: 101 }, { ...r, modo: "simulada" }, { ...r, fin: "ayer" }, { ...r, puntos: [null] }, { ...r, hora: "4:50" }, { ...r, fin: "2020-01-01T00:00:00Z" }]) assert.equal(leerPractica(x), null);
     assert.deepEqual(leerPractica({ ...r, otra: 1 }), r);
+  });
+  it("es de un aspirante o de un conductor, nunca de los dos ni de nadie", () => {
+    const quien = { procesoId: null, prestamoId: ID.replace("0b", "2d") };
+    const r = practicaDeCalle({ ...base, quien, ...andar(3000), hora: "12:00", llueve: false })!;
+    assert.deepEqual([r.procesoId, r.prestamoId], [null, quien.prestamoId]);
+    assert.deepEqual(leerPractica(JSON.parse(JSON.stringify(r))), r);
+    assert.equal(leerPractica({ ...r, procesoId: ID }), null);
+    assert.equal(leerPractica({ ...r, prestamoId: null }), null);
+    assert.equal(leerPractica({ ...r, prestamoId: "1" }), null);
   });
 });

@@ -15,7 +15,7 @@ import { sinDevolver } from "@/lib/ruta/prestamos-reglas";
 import type { Prestamo } from "@/lib/ruta/prestamos-servidor";
 import type { Equipo } from "@/lib/ruta/tabletas-servidor";
 import { editar, ponerSituacion, vincular, type Resultado } from "./actions";
-import { Devueltos, Entregar, Recibir } from "./prestar";
+import { Devueltos, Entregar, PracticasConductor, Recibir } from "./prestar";
 
 const CHIP: Record<EstadoEquipo, string> = {
   esperando: "bg-amber-100 text-amber-800",
@@ -48,6 +48,8 @@ export function TabletasClient({ equipos, publicadas, siguiente, prestamos, aspi
   const [error, setError] = useState<string | null>(null);
   /** El equipo que se está entregando o recibiendo. */
   const [mano, setMano] = useState<{ equipo: Equipo; prestamo: Prestamo | null } | null>(null);
+  /** El conductor del que se ven las prácticas. */
+  const [conductor, setConductor] = useState<Prestamo | null>(null);
 
   // El equipo recoge su clave y baja las rutas en segundos: se ve sin recargar.
   const cambiando = equipos.some((e) => e.estado === "esperando" || (e.estado === "por_actualizar" && !e.actualizadoAt));
@@ -126,6 +128,7 @@ export function TabletasClient({ equipos, publicadas, siguiente, prestamos, aspi
                 {p && (
                   <p className="mt-2 text-gray-900">
                     La tiene <strong className="font-medium">{p.nombre}</strong>{p.esConductor && " (conductor)"} desde el {cuando(p.entregadoAt)}, para la ruta {p.ruta}.
+                    {p.esConductor && <> <button type="button" onClick={() => setConductor(p)} className="font-medium text-[#4F46E5] hover:underline">Ver prácticas</button></>}
                   </p>
                 )}
                 <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-gray-600">
@@ -171,7 +174,8 @@ export function TabletasClient({ equipos, publicadas, siguiente, prestamos, aspi
         </ul>
       )}
 
-      <Devueltos prestamos={prestamos.filter((x) => x.recibidoAt)} equipos={equipos} />
+      <Devueltos prestamos={prestamos.filter((x) => x.recibidoAt)} equipos={equipos} onPracticas={setConductor} />
+      {conductor && <PracticasConductor prestamo={conductor} onCerrar={() => setConductor(null)} />}
 
       {mano?.prestamo && <Recibir equipo={mano.equipo} prestamo={mano.prestamo} onCerrar={() => setMano(null)} />}
       {mano && !mano.prestamo && <Entregar equipo={mano.equipo} aspirantes={aspirantes} rutas={publicadas.map((x) => x.ruta)} onCerrar={() => setMano(null)} />}

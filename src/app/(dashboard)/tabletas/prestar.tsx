@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
+import { Practicas } from "@/components/ruta/practicas";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -62,7 +63,7 @@ export function Entregar({ equipo, aspirantes, rutas, onCerrar }: { equipo: Equi
             <div className="space-y-1.5">
               <Label htmlFor="cedula">Cédula del conductor</Label>
               <Input id="cedula" required inputMode="numeric" autoComplete="off" maxLength={15} value={cedula} onChange={(e) => setCedula(e.target.value)} />
-              <p className="text-xs text-gray-500">Las prácticas de los conductores todavía no se guardan.</p>
+              <p className="text-xs text-gray-500">Sus prácticas quedan en su ficha de Conductores.</p>
             </div>
           )}
           <div className="space-y-1.5">
@@ -88,7 +89,7 @@ export function Recibir({ equipo, prestamo, onCerrar }: { equipo: Equipo; presta
   const [estado, setEstado] = useState<"bien" | "con_problema">("bien");
   const [nota, setNota] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const aviso = avisoAlRecibir({ procesoId: prestamo.procesoId, entregadoAt: prestamo.entregadoAt, vistoAt: equipo.vistoAt, practicas: prestamo.practicas });
+  const aviso = avisoAlRecibir({ entregadoAt: prestamo.entregadoAt, vistoAt: equipo.vistoAt, practicas: prestamo.practicas });
   const guardar = () =>
     start(async () => {
       const r = await recibir(prestamo.id, estado, nota);
@@ -143,8 +144,23 @@ export function Recibir({ equipo, prestamo, onCerrar }: { equipo: Equipo; presta
 
 const cuando = (iso: string) => new Date(iso).toLocaleString("es-CO", { timeZone: "America/Bogota", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
+/** Todas las del conductor, no solo las de este préstamo. Las de un aspirante se ven en Reconocimiento. */
+export function PracticasConductor({ prestamo, onCerrar }: { prestamo: Prestamo; onCerrar: () => void }) {
+  return (
+    <Dialog open onOpenChange={(o) => !o && onCerrar()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{prestamo.nombre}</DialogTitle>
+          <DialogDescription>Lo que ha practicado con las tabletas, en esta y otras entregas.</DialogDescription>
+        </DialogHeader>
+        <Practicas de={{ prestamoId: prestamo.id }} vacio="Todavía no hay prácticas. Suben solas cuando la tableta vuelve al wifi." />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** Los últimos que volvieron: quién tuvo cada equipo. */
-export function Devueltos({ prestamos, equipos }: { prestamos: Prestamo[]; equipos: Equipo[] }) {
+export function Devueltos({ prestamos, equipos, onPracticas }: { prestamos: Prestamo[]; equipos: Equipo[]; onPracticas: (p: Prestamo) => void }) {
   if (!prestamos.length) return null;
   return (
     <section className="rounded-xl border border-[#E2E8F0] bg-white p-4">
@@ -160,7 +176,7 @@ export function Devueltos({ prestamos, equipos }: { prestamos: Prestamo[]; equip
               return (
                 <tr key={p.id}>
                   <td className="whitespace-nowrap py-1.5 pr-4">{e ? `${e.numero}. ${e.nombre}` : "—"}</td>
-                  <td className="py-1.5 pr-4">{p.nombre}{p.esConductor && " (conductor)"}</td>
+                  <td className="py-1.5 pr-4">{p.nombre}{p.esConductor && <> (conductor) <button type="button" onClick={() => onPracticas(p)} className="whitespace-nowrap font-medium text-[#4F46E5] hover:underline">Ver prácticas</button></>}</td>
                   <td className="py-1.5 pr-4">{p.ruta}</td>
                   <td className="whitespace-nowrap py-1.5 pr-4" title={p.entregadoPor ? `Entregó ${p.entregadoPor}` : undefined}>{cuando(p.entregadoAt)}</td>
                   <td className="whitespace-nowrap py-1.5 pr-4" title={p.recibidoPor ? `Recibió ${p.recibidoPor}` : undefined}>{p.recibidoAt ? cuando(p.recibidoAt) : "—"}</td>

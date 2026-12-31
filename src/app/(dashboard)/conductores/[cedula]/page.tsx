@@ -12,6 +12,8 @@ import { FichaRetiro } from "../causa-retiro";
 import { PestanasFicha } from "./pestanas-ficha";
 import { tieneAccesoDisciplinarios } from "@/lib/disciplinarios/data";
 import { ResumenDisciplinarioConductor } from "@/components/disciplinarios/resumen-conductor";
+import { Practicas } from "@/components/ruta/practicas";
+import { hayPracticasDeConductor } from "@/lib/ruta/practicas-servidor";
 import { ResumenModulosConductor } from "@/components/conductores/resumen-modulos";
 import { SeccionSimitConductor } from "@/components/conductores/seccion-simit";
 import { esPersona } from "@/lib/biometrico/plantilla";
@@ -137,11 +139,12 @@ export default async function ConductorFichaPage({
   if (!c) notFound();
 
   const retirado = (c.estado ?? "").toUpperCase() === "RETIRADO";
-  const [perms, retiros, anteriores, verDisciplinarios] = await Promise.all([
+  const [perms, retiros, anteriores, verDisciplinarios, hayPracticas] = await Promise.all([
     getCurrentPermissions(),
     getRetirosDe(c.cedula),
     getVinculacionesAnteriores(c.cedula, c.fecha_retiro),
     tieneAccesoDisciplinarios().catch(() => false),
+    hayPracticasDeConductor(c.cedula).catch(() => false),
   ]);
   const st = estadoStyle(c.estado);
   const fmt = (d: string | null) => (d ? formatDateBogota(d) : "—");
@@ -329,6 +332,10 @@ export default async function ConductorFichaPage({
             // Las fichas comodín de GEMA (99999999, 999999991) no son personas: sin SIMIT.
             ...(esPersona(c.cedula)
               ? [{ id: "simit", texto: "SIMIT", contenido: <SeccionSimitConductor cedula={c.cedula} puedeConsultar={puedeEditarEn(perms, "conductores")} /> }]
+              : []),
+            // Lo que practicó con la tableta (Gestivo Ruta): solo si hay algo.
+            ...(hayPracticas
+              ? [{ id: "practicas", texto: "Prácticas de ruta", contenido: <section className="rounded-xl border border-[#E2E8F0] bg-white p-5"><Practicas de={{ cedula: c.cedula }} vacio="No hay prácticas." /></section> }]
               : []),
             // Llamados de atención y descargos: solo con el módulo `disciplinarios`.
             ...(verDisciplinarios
